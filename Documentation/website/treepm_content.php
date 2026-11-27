@@ -63,6 +63,7 @@ output_redshifts   = 1, 0
 <p>
 SimulationCode's TreePM reference runs are frozen in <tt>ShortRangeGravity/tests/simcode_reference</tt> ($32^3$ particles in 64 Mpc/$h$ from $z = 19$). They were run without deconvolving the CIC window of the force (SimulationCode's default <tt>force_deconvolve_window = false</tt>). That suppresses the long-range force near $r_s$, so their result depends on the split. With <tt>deconvolve = false</tt> TreePMCode reproduces them to 0.3% at all $k$. With the window deconvolved, as in GADGET-2, the result no longer depends on the split: PM grids of $64^3$ and $256^3$ agree to 0.5%. Against SimulationCode run with the window deconvolved (1024 steps), max $|P/P_{\rm ref} - 1|$ is:
 </p>
+<div class="table-responsive">
 <table class="table table-striped table-condensed">
 <tr><th></th><th>$z = 1$, $k \leq 1\,h$/Mpc</th><th>$z = 0$, $k \leq 1\,h$/Mpc</th><th>$z = 0$, up to $k_{\rm Ny}$</th><th>time (2 cores)</th></tr>
 <tr><td>TreePMCode, cell list</td><td>0.01%</td><td>0.11%</td><td>0.7%</td><td>8.7 min</td></tr>
@@ -70,6 +71,7 @@ SimulationCode's TreePM reference runs are frozen in <tt>ShortRangeGravity/tests
 <tr><td>TreePMCode, tree, relative criterion 0.005</td><td>0.03%</td><td>0.16%</td><td>2.0%</td><td>5.3 min</td></tr>
 <tr><td>The frozen reference (window not deconvolved)</td><td>7.2%</td><td>4.9%</td><td>6.6%</td><td></td></tr>
 </table>
+</div>
 <p>
 Against <a href="https://arxiv.org/abs/2010.11288" style="display: inline">EuclidEmulator2</a> ($64^3$ in 128 Mpc/$h$, $z = 0$), $P/P_{\rm EE2}$ at $k = 0.5$, 1 and $1.5\,h$/Mpc is 1.02, 0.89 and 0.86 with GADGET steps and 0.86, 0.54 and 0.33 with 40 common steps. For comparison it is 0.92, 0.73 and 0.63 for AMRCode with RAMSES steps, and 0.98, 0.78 and 0.62 for SimulationCode's PM on $128^3$. Above $k \sim 1\,h$/Mpc the mass resolution of $64^3$ particles limits every code. See the <a href="https://github.com/HAWinther/FML/blob/master/FML/TreePMCode/README.md" style="display: inline">TreePMCode README</a> for the details and timings.
 </p>

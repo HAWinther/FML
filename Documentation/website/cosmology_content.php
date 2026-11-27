@@ -263,6 +263,7 @@ double Pk  = power.get_matter_power_spectrum(0.0, k);    // x = ln a, k in 1/m</
 </header>
 <hr/>
 
+<div class="table-responsive">
 <table class="table table-striped table-condensed">
 <thead><tr><th>Quantity</th><th>Agreement with CLASS (same physics, RECFAST)</th></tr></thead>
 <tbody>
@@ -277,6 +278,7 @@ double Pk  = power.get_matter_power_spectrum(0.0, k);    // x = ln a, k in 1/m</
 <tr><td>Tensor $BB$ (lensed total)</td><td>$0.1\%$ for $\ell = 50$&ndash;$300$</td></tr>
 </tbody>
 </table>
+</div>
 <p>
 The physics, numerics and validation of every module are described in <tt>Cosmology/EinsteinBoltzmannSolver/report/paper.pdf</tt>.
 </p>

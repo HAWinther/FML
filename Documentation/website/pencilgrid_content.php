@@ -92,6 +92,7 @@ The methods have the names and meaning of $\texttt{FFTWGrid}$. The differences: 
 </header>
 <hr/>
 
+<div class="table-responsive">
 <table class="table table-striped table-condensed">
 <thead><tr><th>Code</th><th>How to get pencils</th></tr></thead>
 <tbody>
@@ -106,6 +107,7 @@ The methods have the names and meaning of $\texttt{FFTWGrid}$. The differences: 
 <tr><td>Flat-sky weak lensing</td><td><tt>shear_from_convergence</tt> on a <tt>PencilGrid&lt;2&gt;</tt>.</td></tr>
 </tbody>
 </table>
+</div>
 <p>
 Not yet on pencils: the field-level inference code (only its distributed mesh assignment).
 </p>

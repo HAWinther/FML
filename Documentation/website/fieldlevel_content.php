@@ -123,6 +123,7 @@ For the linear model the marginal posterior of $\beta$ is known exactly, $\ln\ma
 <p>
 The whole chain (forward model, gradients and sampler) is tested statistically with simulation-based calibration (Talts et al. 2018): for each mock, $\beta$ is drawn from the prior, the initial field from its prior and the data from the forward model plus noise, and the posterior is sampled. If everything is correct, $z = (\bar\beta - \beta_{\rm true})/\sigma_\beta$ is distributed as $\mathcal{N}(0,1)$ and the posterior quantile of $\beta_{\rm true}$ is uniform.
 </p>
+<div class="table-responsive">
 <table class="table table-striped table-condensed">
 <thead><tr><th>Model (32$^3$, $k_{\rm max} = 0.095\,h$/Mpc)</th><th>Mocks</th><th>mean $z$</th><th>std $z$</th><th>KS $p$ (quantiles uniform)</th><th>$\sigma_\beta$</th></tr></thead>
 <tbody>
@@ -132,6 +133,7 @@ The whole chain (forward model, gradients and sampler) is tested statistically w
 <tr><td>2LPT + $b_2$ + $b_{G_2}$ + RSD (HMC)</td><td>20</td><td>$-0.20\pm 0.24$</td><td>1.05</td><td>0.57</td><td>0.035</td></tr>
 </tbody>
 </table>
+</div>
 <p style="text-align: center">
 <img src="images/fieldlevel_calibration_2lpt.png" alt="Calibration of the 2LPT model" style="max-width: 900px; width: 100%;"><br/>
 <i>Simulation-based calibration of the 2LPT + Lagrangian bias + redshift-space model.</i>

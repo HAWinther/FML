@@ -16,6 +16,10 @@ body {
   padding-top: 56px; /* space for fixed navbar */
   position: relative;
   min-height: 100vh;
+  /* Footer stays at the bottom of short pages whatever its height (it wraps to more lines on phones) */
+  display: flex;
+  flex-direction: column;
+  height: auto;   /* grow with the page (html, body { height: 100% } above would squeeze the flex items) */
 }
 
 /* === NAVBAR === */
@@ -97,9 +101,13 @@ body {
 /* === HEADER BANNER === */
 .my-header-block {
   text-align: center;
-  height: 220px;
+  width: 100%;          /* body is a flex column: without this the banner shrinks to its content */
+  flex-shrink: 0;
+  min-height: 220px;
+  padding: 24px 15px;
   margin: 0 auto;
   background-image: url('../images/frattonstation5.jpg');
+  background-color: #0f172a;   /* shown if the image is missing or still loading */
   background-size: cover;
   background-position: center 40%;
   display: flex;
@@ -288,14 +296,7 @@ tbody tr:hover td {
 
 .page-wrap {
   position: relative;
-  min-height: 100%;
-  margin-bottom: -200px;
-}
-
-.page-wrap:after {
-  height: 200px;
-  content: "";
-  display: block;
+  flex: 1 0 auto;
 }
 
 img {
@@ -369,6 +370,15 @@ figure.cinematic-figure .cinematic-credit {
   color: #a9bdc9;
 }
 
+/* Tablets: the full menu is shown but the screen is narrow, so tighten the links to keep it on one line */
+@media (min-width: 768px) and (max-width: 991px) {
+  .navbar-brand { padding: 16px 12px 16px 15px; }
+  .navbar-nav > li > a {
+    padding: 18px 8px;
+    font-size: 13px;
+  }
+}
+
 @media (max-width: 600px) {
   figure.cinematic-figure {
     margin: 18px auto 24px;
@@ -384,10 +394,37 @@ figure.cinematic-figure .cinematic-credit {
 .footer-wrapper {
   background: #0f172a;
   border-top: 1px solid rgba(255,255,255,0.06);
-  height: 200px;
+  flex-shrink: 0;
   max-width: 100%;
   margin-top: 15px;
   padding-top: 22px;
+  padding-bottom: 22px;
+}
+
+.footer-wrapper .footer-contact {
+  text-align: center;
+  margin: 14px 0 0;
+}
+
+.footer-wrapper .footer-contact img {
+  width: 25px;
+  height: 25px;
+  border: 1px solid #000;
+  vertical-align: middle;
+  margin-right: 6px;
+}
+
+.footer-wrapper .footer-search {
+  display: flex;
+  justify-content: center;
+  gap: 6px;
+  margin: 14px auto 0;
+  max-width: 420px;
+}
+
+.footer-wrapper .footer-search input[type="text"] {
+  flex: 1 1 auto;
+  min-width: 0;
 }
 
 .footer-wrapper h4 {
@@ -439,4 +476,157 @@ figure.cinematic-figure .cinematic-credit {
   display: block;
   margin: 0 auto;
   border: none;
+}
+
+/* === TABLE OF CONTENTS === one entry per line; sub-sections indented */
+.body-text-markup .page-toc a,
+.page-toc .toc-group {
+  display: inline-block;   /* (beats ".body-text-markup p a { display: inline }") so wrapped lines keep the indent */
+  line-height: 1.5;
+  padding: 1px 0;
+}
+.page-toc .toc-group {
+  font-weight: 600;
+  color: #0f172a;
+}
+.body-text-markup .page-toc .toc-sub  { padding-left: 1.4em; }
+.body-text-markup .page-toc .toc-sub2 { padding-left: 2.8em; }
+
+/* === MOBILE / NARROW SCREENS ===
+   Wide content (display equations, code, tables, fixed-width boxes) must scroll inside its own box rather than
+   widening the whole page, which on phones zooms the page out and makes the text tiny. */
+
+/* MathJax display equations: scroll sideways when wider than the screen */
+.MJXc-display,
+.MathJax_Display,
+.MathJax_SVG_Display {
+  max-width: 100%;
+  overflow-x: auto;
+  overflow-y: hidden;
+  -webkit-overflow-scrolling: touch;
+}
+
+/* Long inline equations and long words / URLs may wrap */
+.body-text-markup {
+  overflow-wrap: break-word;
+}
+
+/* Code examples sit in inline-block wrappers with fixed widths of 600-760px (inline styles in the
+   *_content.php pages): cap them at the screen width so the code scrolls inside instead */
+.body-text-markup div[style*="inline-block"],
+.body-text-markup div[style*="width"] {
+  max-width: 100%;
+}
+.body-text-markup pre {
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+/* Form fields never wider than their cell */
+.body-text-markup input[type="text"],
+.body-text-markup input[type="number"],
+.body-text-markup select,
+.body-text-markup textarea {
+  max-width: 100%;
+}
+
+/* Images, videos and iframes inside the text scale with the screen */
+.body-text-markup video,
+.body-text-markup iframe,
+.body-text-markup embed,
+.body-text-markup object {
+  max-width: 100%;
+}
+
+/* The collapsed menu on phones: full-width rows, dropdowns open inline, and a long menu scrolls */
+@media (max-width: 767px) {
+  .navbar-fixed-top .navbar-collapse {
+    border-top: 1px solid rgba(255,255,255,0.08);
+    box-shadow: none;
+    max-height: calc(100vh - 56px);
+  }
+  .navbar-nav {
+    margin: 4px -15px 8px;
+  }
+  .navbar-nav > li > a {
+    padding: 11px 20px;
+    font-size: 15px;
+  }
+  .navbar-nav .open .dropdown-menu {
+    background: rgba(255,255,255,0.03);
+    border: none;
+    box-shadow: none;
+  }
+  .navbar-nav .open .dropdown-menu > li > a {
+    color: #cbd5e1;
+    font-size: 14.5px;
+    padding: 9px 20px 9px 34px;
+  }
+  .navbar-nav .open .dropdown-menu > li > a:hover,
+  .navbar-nav .open .dropdown-menu > li > a:focus {
+    color: #ffffff;
+    background: rgba(255,255,255,0.07);
+  }
+  .navbar-nav .open .dropdown-menu .divider {
+    background-color: rgba(255,255,255,0.10);
+  }
+}
+
+@media (max-width: 600px) {
+  body { font-size: 15.5px; }
+
+  /* Banner: shorter, with the text box filling the width */
+  .my-header-block {
+    min-height: 160px;
+    padding: 18px 12px;
+  }
+  .my-header-block > div {
+    padding: 14px 18px;
+    max-width: 100%;
+  }
+  .my-header-block h1 { font-size: 22px; }
+  .my-header-block h3 { font-size: 13px; }
+  .my-header-block h4 { font-size: 12px; }
+
+  h1, h1.entry-title { font-size: 21px; }
+  h2, h2.entry-title { font-size: 18px; }
+
+  .body-text-markup {
+    margin-top: 18px;
+  }
+  .body-text-markup p,
+  .body-text-markup ul,
+  .body-text-markup ol {
+    font-size: 15.5px;
+    line-height: 1.7;
+  }
+  .body-text-markup ul,
+  .body-text-markup ol {
+    padding-left: 22px;
+  }
+
+  pre.prettyprint {
+    padding: 12px 12px;
+    font-size: 12.5px;
+  }
+  pre, code { font-size: 12.5px; }
+
+  /* Tables: tighter cells, and text fields sized to their content rather than the browser default */
+  .body-text-markup table {
+    font-size: 14px;
+  }
+  .body-text-markup td input[type="text"] {
+    width: 9em;
+  }
+  .body-text-markup td textarea {
+    width: 100%;
+  }
+  thead th, tbody td,
+  .body-text-markup th, .body-text-markup td {
+    padding: 6px 7px;
+    overflow-wrap: anywhere;
+  }
+
+  .footer-wrapper p, .footer-wrapper p a { font-size: 12.5px; }
+  .footer-wrapper .footer-contact a { display: inline-block; }
 }
