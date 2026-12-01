@@ -528,6 +528,10 @@ ic_reverse_phases = false
 ic_random_field_type = "gaussian"
 -- The grid-size used to generate the IC
 ic_nmesh = particle_Npart_1D
+-- N-GenIC / 2LPTic Nsample: keep only the modes with all |k_i| <= Nsample/2 (a cube in k-space, their SphereMode = 0).
+-- With ic_nmesh = their Nmesh, the ngenic backend, GSL and the same seed this gives their IC also when Nmesh > Nsample.
+-- 0: keep all the modes of the ic_nmesh grid
+ic_ngenic_nsample = 0
 -- Offset of the particle lattice from the force grid nodes: fiducial (half a force-grid cell if
 -- force_nmesh > particle_Npart_1D, see EVOLUTION.md), none, half_force_cell, quarter_force_cell
 ic_lattice_offset = "fiducial"

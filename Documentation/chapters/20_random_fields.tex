@@ -54,7 +54,10 @@ In SimulationCode: \param{ic_fix_amplitude} (default \code{true}) and \param{ic_
 L-PICOLA and MG-PICOLA: the random numbers are drawn line by line along the last dimension, with one seed per line
 drawn from the supplied stateful generator (GSL or MT19937, \param{ic_random_generator}) and communicated so that the
 result is independent of the number of MPI tasks and threads. A given seed therefore gives exactly the initial
-conditions of those codes. The scheme has a known defect, kept for compatibility: the line seeds are
+conditions of those codes. Those codes draw the random numbers of all the modes of their $N_{\rm mesh}$ grid but
+keep only the modes with all $|n_i|\le N_{\rm sample}/2$ (a cube in $k$-space, their \code{SphereMode = 0}), so the
+phases depend on $N_{\rm mesh}$; in SimulationCode \param{ic_ngenic_nsample} $=N_{\rm sample}$ with
+\param{ic_nmesh} $=N_{\rm mesh}$ does the same (default 0: keep all the modes). The scheme has a known defect, kept for compatibility: the line seeds are
 $\lfloor\code{INT_MAX}\cdot U\rfloor$, so there are only $\sim2^{31}$ of them and, by the birthday problem, about
 $N_{\rm mesh}^{2N-2}/2^{32}$ lines get the same seed and perfectly correlated random numbers (13, 225 and 4136
 duplicated lines for $N_{\rm mesh}=512$, 1024 and 2048 in 3D).
@@ -99,6 +102,7 @@ generate_gaussian_random_field_fourier<3>(grid, nullptr, Pofk_of_kBox_over_volum
 ic_random_field_backend = "philox"   -- default "ngenic": reproduces 2LPTic / L-PICOLA / MG-PICOLA
 ic_random_seed          = 1234
 ic_random_generator     = "GSL"      -- ngenic only: GSL or MT19937
+ic_ngenic_nsample       = 0          -- ngenic: N-GenIC's Nsample (only |k_i| <= Nsample/2); 0 = all modes
 ic_fix_amplitude        = true
 ic_reverse_phases       = false
 \end{paramfile}

@@ -36,9 +36,12 @@ from z = 1e7 is as good as 2LPT at the final redshift.
 The initial field can be generated in Fourier space or from a white-noise field in real space, with a choice of
 random number generator. `ic_random_field_backend = "ngenic"` (the default) is the generator of 2LPTic, L-PICOLA and
 MG-PICOLA, so runs can start from exactly the same initial conditions as those codes (including their line seeding
-with repeated seeds); `ic_random_generator` (`GSL` or `MT19937`) applies to it. `"philox"` is the mode-keyed
-alternative, independent of the number of MPI tasks and threads. See [RandomFields](../RandomFields/README.md) for
-the reproducibility conventions.
+with repeated seeds); `ic_random_generator` (`GSL` or `MT19937`) applies to it. Those codes draw the random numbers
+of all the modes of their `Nmesh` grid but keep only the modes with all |k_i| <= `Nsample`/2 (a cube in k-space,
+their `SphereMode = 0`), so their phases depend on `Nmesh`; `ic_ngenic_nsample` = their `Nsample` (with `ic_nmesh` =
+their `Nmesh`) does the same and gives their initial conditions also when `Nmesh > Nsample` (default 0: keep all
+the modes). `"philox"` is the mode-keyed alternative, independent of the number of MPI tasks and threads. See
+[RandomFields](../RandomFields/README.md) for the reproducibility conventions.
 
 Amplitude-fixed fields (Angulo & Pontzen 2016, arXiv:1603.05253; Villaescusa-Navarro et al. 2018,
 arXiv:1806.01871) are an option, and the phases can be inverted for paired-fixed simulations.

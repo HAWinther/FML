@@ -5,6 +5,12 @@ The entries below are relative to upstream commit `f9f666a` (April 2026).
 
 ## [Unreleased]
 
+### SimulationCode: N-GenIC / 2LPTic `Nsample` for the initial conditions
+- `ic_ngenic_nsample` (default 0: all modes): as `Nsample` of N-GenIC / 2LPTic, the random numbers of all the modes of
+  the `ic_nmesh` grid are drawn but only the modes with all |k_i| <= Nsample/2 are kept (a cube in k-space, their
+  `SphereMode = 0`). With `ic_nmesh` = their `Nmesh`, `ic_random_field_backend = "ngenic"`, `ic_random_generator =
+  "GSL"` and the same seed this gives their initial conditions also when `Nmesh > Nsample`.
+
 ### Domains: the default particle domain and the decomposition of grids
 - `FML::domain` is renamed `FML::default_particle_domain` (with `set_default_particle_domain` /
   `get_default_particle_domain`): the default domain of particle sets and particle methods. The old names
