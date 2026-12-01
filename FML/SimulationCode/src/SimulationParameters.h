@@ -466,6 +466,7 @@ namespace SIMCODE {
         std::string lattice_offset;          // Offset of the particle lattice from the force grid nodes
         int random_seed;                     // The random seed
         RandomFieldBackend random_field_backend;
+        int ngenic_nsample{0}; // N-GenIC/2LPTic Nsample: keep only modes with all |k_i| <= Nsample/2 (0 = all)
         RandomGeneratorType random_generator; // The generator: GSL or MT19937
         int LPT_order;                        // The LPT order to use to make IC (1,2,3)
         bool LPT_dealiasing{false};           // Dealiased 2LPT/3LPT sources (padding)
@@ -556,6 +557,14 @@ namespace SIMCODE {
                      "independent mode counters",
                      {{"ngenic", RandomFieldBackend::NGenIC}, {"philox", RandomFieldBackend::Philox}});
             f.required("ic_nmesh", nmesh, 0, "The grid size used to generate the IC", check::positive());
+            f.always_optional("ic_ngenic_nsample",
+                              ngenic_nsample,
+                              0,
+                              "Nsample of N-GenIC / 2LPTic: keep only the modes with |k_i| <= Nsample/2 in every "
+                              "direction (a cube in k-space, as their SphereMode = 0). With ic_nmesh = their Nmesh, "
+                              "ic_random_field_backend = ngenic, ic_random_generator = GSL and the same seed this "
+                              "gives their initial conditions when Nmesh > Nsample. 0: keep all modes",
+                              check::non_negative());
             f.always_optional(
                 "ic_lattice_offset",
                 lattice_offset,

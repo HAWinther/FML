@@ -331,6 +331,32 @@ SimulationGrid<NDIM> NBodySimulation<NDIM, T>::make_initial_density_field() {
         });
     }
 
+    // N-GenIC / 2LPTic Nsample: they draw the random numbers of all the modes of the Nmesh grid (so the phases depend
+    // on Nmesh) but only keep the modes with all |k_i| <= Nsample/2
+    if (ic.ngenic_nsample > 0) {
+        const int nmax = ic.ngenic_nsample / 2;
+        const int nmesh = delta_ini_fourier.get_nmesh();
+#ifdef USE_OMP
+#pragma omp parallel for
+#endif
+        for (FML::IndexIntType irow = 0; irow < delta_ini_fourier.get_local_nrows_fourier(); irow++) {
+            for (auto && fourier_index : delta_ini_fourier.get_fourier_range_of_rows(irow, irow + 1)) {
+                auto coord = delta_ini_fourier.get_fourier_coord_from_index(fourier_index);
+                bool keep = true;
+                for (int idim = 0; idim < NDIM; idim++) {
+                    int n = int(coord[idim]);
+                    if (idim == 0)
+                        n += int(delta_ini_fourier.get_local_x_start());
+                    if (n > nmesh / 2)
+                        n -= nmesh;
+                    keep = keep and std::abs(n) <= nmax;
+                }
+                if (not keep)
+                    delta_ini_fourier.set_fourier_from_index(fourier_index, 0.0);
+            }
+        }
+    }
+
     // Reverse the phases? For doing pair-fixed simulations
     if (ic.reverse_phases) {
         FML::RANDOM::GAUSSIAN::reverse_phases<NDIM>(delta_ini_fourier);
