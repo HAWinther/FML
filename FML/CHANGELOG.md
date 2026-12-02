@@ -5,6 +5,29 @@ The entries below are relative to upstream commit `f9f666a` (April 2026).
 
 ## [Unreleased]
 
+### FieldLevel: cubic Eulerian bias; bias prior on amplitude-scaled coefficients
+- `EulerianBias<Grid, Order>` (`EulerianBias.h`; `QuadraticBias` = order 2, `CubicBias` = order 3). Order 3 adds
+  delta^3, delta K^2, tr K^3 = K_ij K_jk K_ki and the time-derivative operator O_td = 8/21 K_ij D_ij[delta^2 - 3/2 K^2]
+  (D_ij = d_i d_j / d^2 - delta_ij / 3 without band cut; Mirbabayi, Schmidt & Zaldarriaga 2015), all mean-subtracted
+  and built from the band-filtered evolved delta, with their reverse (adjoint) pass. Products of three band-limited
+  fields reach 3 Lambda; the existing requirements (Lambda <= k_N / 2, likelihood cutoff <= matter cutoff) keep the
+  aliased modes outside the likelihood.
+- `DistributedEulerianLPTModelT<Grid, BiasOrder = 2>` (`NBias` = 4 or 8 bias parameters, names `b_delta3`,
+  `b_delta_K2`, `b_K3`, `b_td`) and `BiasMarginalizedPosterior<Grid, BiasOrder = 2>` (all `NBias` coefficients
+  integrated out); `PosteriorFieldMetric`, `fixed_noise_posterior` and `sample_bias_marginalized` take the order too.
+  Order 2 is the default and unchanged (bit-identical results). `EulerianCheckpoint.h` remains order 2 only.
+- `BiasMarginalizedPosterior::set_bias_scaling(powers, index)`: the Gaussian bias prior is put on
+  c_a = theta[index]^powers[a] b_a (e.g. sigma8-scaled coefficients: powers 1, 2, 2, 1, and 3 for the cubic
+  operators), which removes the prior volume theta^-sum(powers) that priors on b_a put on the amplitude. An exact
+  reparametrization of the bias columns, with gradients.
+- `test_eulerian_bias`: order 3 against order 2 for the quadratic columns, cubic columns against analytic wave-pair
+  sums (2e-13), O_td = 0 for a plane wave, Richardson-extrapolated finite differences of all 8 columns (1e-9),
+  linearity and the mean-subtraction transpose of the reverse pass; serial, slabs and pencils (104 / 302 / 400
+  checks at 1 / 2 / 4 ranks).
+- Motivation: on a 1 Gpc/h HOD mock with known initial conditions (b1 = 2.3, z = 1, kmax = 0.1 h/Mpc, free phases),
+  quadratic bias gives a convex sigma8 log-likelihood (the posterior is pushed to the prior edges); with cubic bias
+  it is concave (fixed-sigma8 thermodynamic integration against a model mock).
+
 ### SimulationCode: N-GenIC / 2LPTic `Nsample` for the initial conditions
 - `ic_ngenic_nsample` (default 0: all modes): as `Nsample` of N-GenIC / 2LPTic, the random numbers of all the modes of
   the `ic_nmesh` grid are drawn but only the modes with all |k_i| <= Nsample/2 are kept (a cube in k-space, their

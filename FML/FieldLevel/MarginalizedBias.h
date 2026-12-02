@@ -16,19 +16,26 @@
 //
 // The sampled target is (white field s, spectrum parameters theta); b given (s, theta, d) is Gaussian with
 // mean b_hat and covariance A^-1 (conditional_bias), so exact bias draws can be added to every sample.
+//
+// Optional amplitude-scaled bias prior (set_bias_scaling): the Gaussian prior is placed on c_a = theta_j^p_a b_a
+// instead of b_a, with theta_j one spectrum parameter (e.g. the sigma8 ratio). Then d_pred = sum_a c_a C'_a with
+// C'_a = theta_j^-p_a C_a, and the same exact marginal is taken over c. The explicit theta_j dependence of the
+// columns adds sum_a (-p_a / theta_j) <G'_a, C'_a> to the gradient, and the column cotangents are G_a =
+// theta_j^-p_a G'_a. conditional_bias still reports b (mean and Cholesky factor scaled back).
 #include <FML/FieldLevel/DistributedEulerianLPT.h>
 #include <FML/FieldLevel/FixedIC.h>
 
 namespace FML::FIELDLEVEL::FRAMEWORK {
-    template <class Grid = FML::GRID::FFTWGrid<3>>
+    template <class Grid = FML::GRID::FFTWGrid<3>, int BiasOrder = 2>
     class BiasMarginalizedPosterior {
       public:
-        using Model = DistributedEulerianLPTModelT<Grid>;
+        using Model = DistributedEulerianLPTModelT<Grid, BiasOrder>;
+        static constexpr int N = int(Model::NBias);
         using Workspace = typename Model::Workspace;
         struct Conditional {
-            std::array<double, 4> mean{};
-            std::array<double, 16> covariance{}; // row-major A^-1
-            std::array<double, 16> cholesky{};   // lower L with L L^T = A^-1
+            std::array<double, N> mean{};
+            std::array<double, N * N> covariance{}; // row-major A^-1
+            std::array<double, N * N> cholesky{};   // lower L with L L^T = A^-1
         };
 
       private:
@@ -36,7 +43,29 @@ namespace FML::FIELDLEVEL::FRAMEWORK {
         Modes data_;
         double noise_power_, variance_;
         size_t spectrum_size_;
-        std::array<double, 4> mean_{}, precision_{};
+        std::array<double, N> mean_{}, precision_{};
+        std::array<double, N> scaling_powers_{};
+        size_t scaling_index_{};
+        bool scaled_{false};
+        // Column scales s_a = theta_j^-p_a (all 1 without set_bias_scaling).
+        std::array<double, N> column_scales(const std::vector<double> & theta) const {
+            std::array<double, N> sc;
+            sc.fill(1.);
+            if (scaled_)
+                for (int a = 0; a < N; ++a)
+                    sc[a] = std::pow(theta[scaling_index_], -scaling_powers_[a]);
+            return sc;
+        }
+        void scale_columns(std::array<Modes, N> & columns, const std::array<double, N> & sc) const {
+            if (scaled_)
+                FML::COMMUNICATION::collective_try(
+                    [&] {
+                        for (int a = 0; a < N; ++a)
+                            for (auto & x : columns[a])
+                                x *= sc[a];
+                    },
+                    "[MarginalizedBias] Column scaling");
+        }
         std::vector<double> weights_;
         GaussianFieldLikelihood metric_likelihood_;
         mutable std::size_t evaluations_{};
@@ -45,76 +74,76 @@ namespace FML::FIELDLEVEL::FRAMEWORK {
                 throw std::invalid_argument(message);
         }
         struct Solve {
-            std::array<double, 4> b_hat{};
-            std::array<double, 16> inverse{}, lower{};
+            std::array<double, N> b_hat{};
+            std::array<double, N * N> inverse{}, lower{};
             double log_det{}, value{};
         };
-        // A = G + Lambda (4x4, SPD): Cholesky, inverse and log determinant; b_hat from the cached quadratic.
-        Solve solve(const FixedNoiseLinearBiasLikelihood<4> & like) const {
+        // A = G + Lambda (N x N, SPD): Cholesky, inverse and log determinant; b_hat from the cached quadratic.
+        Solve solve(const FixedNoiseLinearBiasLikelihood<N> & like) const {
             const auto g0 = like.gradient(mean_); // dU/db at b = mu (the cache's reference point)
-            std::array<double, 16> A = like.gram();
-            for (int a = 0; a < 4; ++a)
-                A[a * 4 + a] += precision_[a];
+            std::array<double, N * N> A = like.gram();
+            for (int a = 0; a < N; ++a)
+                A[a * N + a] += precision_[a];
             Solve r;
             auto & L = r.lower;
-            for (int i = 0; i < 4; ++i)
+            for (int i = 0; i < N; ++i)
                 for (int j = 0; j <= i; ++j) {
-                    long double v = A[i * 4 + j];
+                    long double v = A[i * N + j];
                     for (int k = 0; k < j; ++k)
-                        v -= (long double)L[i * 4 + k] * L[j * 4 + k];
+                        v -= (long double)L[i * N + k] * L[j * N + k];
                     if (i == j) {
                         if (!(v > 0) || !std::isfinite(double(v)))
                             throw UnrepresentableState("[MarginalizedBias] Bias precision not positive definite");
-                        L[i * 4 + i] = std::sqrt(double(v));
-                        r.log_det += 2 * std::log(L[i * 4 + i]);
+                        L[i * N + i] = std::sqrt(double(v));
+                        r.log_det += 2 * std::log(L[i * N + i]);
                     } else
-                        L[i * 4 + j] = double(v) / L[j * 4 + j];
+                        L[i * N + j] = double(v) / L[j * N + j];
                 }
-            auto solve_vector = [&](std::array<double, 4> x) {
-                for (int i = 0; i < 4; ++i) {
+            auto solve_vector = [&](std::array<double, N> x) {
+                for (int i = 0; i < N; ++i) {
                     for (int k = 0; k < i; ++k)
-                        x[i] -= L[i * 4 + k] * x[k];
-                    x[i] /= L[i * 4 + i];
+                        x[i] -= L[i * N + k] * x[k];
+                    x[i] /= L[i * N + i];
                 }
-                for (int i = 3; i >= 0; --i) {
-                    for (int k = i + 1; k < 4; ++k)
-                        x[i] -= L[k * 4 + i] * x[k];
-                    x[i] /= L[i * 4 + i];
+                for (int i = N - 1; i >= 0; --i) {
+                    for (int k = i + 1; k < N; ++k)
+                        x[i] -= L[k * N + i] * x[k];
+                    x[i] /= L[i * N + i];
                 }
                 return x;
             };
             const auto step = solve_vector(g0);
-            for (int a = 0; a < 4; ++a)
+            for (int a = 0; a < N; ++a)
                 r.b_hat[a] = mean_[a] - step[a];
-            for (int b = 0; b < 4; ++b) {
-                std::array<double, 4> e{};
+            for (int b = 0; b < N; ++b) {
+                std::array<double, N> e{};
                 e[b] = 1;
                 const auto column = solve_vector(e);
-                for (int a = 0; a < 4; ++a)
-                    r.inverse[a * 4 + b] = column[a];
+                for (int a = 0; a < N; ++a)
+                    r.inverse[a * N + b] = column[a];
             }
             r.value = like.value(r.b_hat);
-            for (int a = 0; a < 4; ++a)
+            for (int a = 0; a < N; ++a)
                 r.value += .5 * precision_[a] * (r.b_hat[a] - mean_[a]) * (r.b_hat[a] - mean_[a]);
             return r;
         }
-        std::vector<double> parameters_for(const std::vector<double> & theta, const std::array<double, 4> & b) const {
+        std::vector<double> parameters_for(const std::vector<double> & theta, const std::array<double, N> & b) const {
             std::vector<double> p(theta);
             p.insert(p.end(), b.begin(), b.end());
             return p;
         }
 
       public:
-        // The model's four bias priors must be Gaussian and unbounded (the marginal is then exact).
+        // The model's bias priors must be Gaussian and unbounded (the marginal is then exact).
         BiasMarginalizedPosterior(const Model & model, Modes data, double noise_power)
             : model_(model), data_(std::move(data)), noise_power_(noise_power),
               variance_(noise_power / model.volume()),
-              spectrum_size_(model.parameters().size() - 4),
+              spectrum_size_(model.parameters().size() - N),
               metric_likelihood_(Execution<Model>::template likelihood<GaussianFieldLikelihood>(model, data_)) {
             require(std::isfinite(noise_power) && noise_power > 0, "[MarginalizedBias] Invalid noise power");
             model.controls({noise_power});
             bool gaussian = true;
-            for (int a = 0; a < 4; ++a) {
+            for (int a = 0; a < N; ++a) {
                 const auto & prior = model.parameters()[spectrum_size_ + a];
                 gaussian &= prior.prior == Prior::Gaussian && std::isinf(prior.lower) && std::isinf(prior.upper);
                 mean_[a] = prior.mean;
@@ -136,6 +165,16 @@ namespace FML::FIELDLEVEL::FRAMEWORK {
         size_t parameter_count() const { return spectrum_size_; }
         // Number of evaluate() calls (forward + adjoint) made through this object.
         std::size_t evaluations() const { return evaluations_; }
+        // Gaussian prior on c_a = theta[index]^powers[a] b_a instead of b_a (the model's bias prior means and
+        // widths are then read as those of c). theta[index] must stay positive (its prior support).
+        void set_bias_scaling(const std::array<double, N> & powers, size_t index = 0) {
+            require(index < spectrum_size_, "[MarginalizedBias] Scaling parameter index");
+            scaling_powers_ = powers;
+            scaling_index_ = index;
+            scaled_ = false;
+            for (double x : powers)
+                scaled_ |= x != 0;
+        }
         const std::vector<Parameter> spectrum_parameters() const {
             return {model_.parameters().begin(), model_.parameters().begin() + spectrum_size_};
         }
@@ -143,17 +182,23 @@ namespace FML::FIELDLEVEL::FRAMEWORK {
         Conditional conditional_bias(const Field & white, const std::vector<double> & theta, Workspace & w) const {
             require(theta.size() == spectrum_size_, "[MarginalizedBias] Spectrum parameter dimension");
             model_.predict(white, parameters_for(theta, mean_), w);
-            const FixedNoiseLinearBiasLikelihood<4> like(model_.bias_modes(w), data_, weights_, variance_, mean_);
+            const auto sc = column_scales(theta);
+            auto columns = model_.bias_modes(w);
+            scale_columns(columns, sc);
+            const FixedNoiseLinearBiasLikelihood<N> like(columns, data_, weights_, variance_, mean_);
             const auto r = solve(like);
             Conditional c;
-            c.mean = r.b_hat;
-            c.covariance = r.inverse;
-            for (int i = 0; i < 4; ++i)
+            for (int a = 0; a < N; ++a) {
+                c.mean[a] = sc[a] * r.b_hat[a]; // b = s c
+                for (int b = 0; b < N; ++b)
+                    c.covariance[a * N + b] = sc[a] * r.inverse[a * N + b] * sc[b];
+            }
+            for (int i = 0; i < N; ++i)
                 for (int j = 0; j <= i; ++j) {
-                    double v = c.covariance[i * 4 + j];
+                    double v = c.covariance[i * N + j];
                     for (int k = 0; k < j; ++k)
-                        v -= c.cholesky[i * 4 + k] * c.cholesky[j * 4 + k];
-                    c.cholesky[i * 4 + j] = i == j ? std::sqrt(v) : v / c.cholesky[j * 4 + j];
+                        v -= c.cholesky[i * N + k] * c.cholesky[j * N + k];
+                    c.cholesky[i * N + j] = i == j ? std::sqrt(v) : v / c.cholesky[j * N + j];
                 }
             return c;
         }
@@ -172,31 +217,43 @@ namespace FML::FIELDLEVEL::FRAMEWORK {
             double U = 0;
             try {
                 model_.predict(white, p, w);
-                const auto columns = model_.bias_modes(w);
-                const FixedNoiseLinearBiasLikelihood<4> like(columns, data_, weights_, variance_, mean_);
+                const auto sc = column_scales(theta);
+                auto columns = model_.bias_modes(w);
+                scale_columns(columns, sc);
+                const FixedNoiseLinearBiasLikelihood<N> like(columns, data_, weights_, variance_, mean_);
                 const auto r = solve(like);
                 U = r.value + .5 * r.log_det; // replicated (statistics are reduced)
-                std::array<Modes, 4> g;
+                std::array<Modes, N> g;
+                double explicit_theta = 0; // local: sum_a (-p_a / theta_j) <G'_a, C'_a>
                 FML::COMMUNICATION::collective_try(
                     [&] {
                         for (auto & column : g)
                             column.assign(data_.size(), Complex(0));
                         for (size_t k = 0; k < data_.size(); ++k) {
                             Complex residual = -data_[k];
-                            for (int a = 0; a < 4; ++a)
+                            for (int a = 0; a < N; ++a)
                                 residual += r.b_hat[a] * columns[a][k];
-                            for (int a = 0; a < 4; ++a) {
+                            for (int a = 0; a < N; ++a) {
                                 Complex value = r.b_hat[a] * residual;
-                                for (int b = 0; b < 4; ++b)
-                                    value += r.inverse[a * 4 + b] * columns[b][k];
+                                for (int b = 0; b < N; ++b)
+                                    value += r.inverse[a * N + b] * columns[b][k];
                                 g[a][k] = value / variance_;
                             }
                         }
+                        if (scaled_)
+                            for (int a = 0; a < N; ++a)
+                                for (size_t k = 0; k < data_.size(); ++k) {
+                                    explicit_theta -= scaling_powers_[a] / theta[scaling_index_] * weights_[k] *
+                                                      std::real(std::conj(g[a][k]) * columns[a][k]);
+                                    g[a][k] *= sc[a]; // cotangent of the unscaled column
+                                }
                     },
                     "[MarginalizedBias] Column cotangents");
                 std::vector<double> gp;
                 model_.pullback_columns(p, g, w, gs, gp);
                 gtheta.assign(gp.begin(), gp.begin() + spectrum_size_);
+                if (scaled_)
+                    gtheta[scaling_index_] += explicit_theta;
             } catch (const UnrepresentableState &) {
                 gs.assign(white.size(), 0);
                 gtheta.assign(theta.size(), 0);
@@ -219,7 +276,7 @@ namespace FML::FIELDLEVEL::FRAMEWORK {
         }
         // The Eulerian posterior-aware field metric at the given bias values (frozen by the sampler).
         Field apply_field_metric(const Field & input, const std::vector<double> & theta,
-                                 const std::array<double, 4> & bias, Workspace & w, double exponent) const {
+                                 const std::array<double, N> & bias, Workspace & w, double exponent) const {
             return model_.apply_gaussian_field_metric(input, parameters_for(theta, bias), w, exponent,
                                                       metric_likelihood_, std::log(noise_power_));
         }
@@ -228,12 +285,12 @@ namespace FML::FIELDLEVEL::FRAMEWORK {
     // HMC on (white field, spectrum parameters) of the bias-marginalized posterior. The field metric is the
     // Eulerian one at the initial point with the bias at its conditional mean (frozen, as for sample()).
     // The sink receives (white, theta, draw); draw exact bias samples with conditional_bias if needed.
-    template <class Grid>
-    FML::MCMC::HMCResult sample_bias_marginalized(const BiasMarginalizedPosterior<Grid> & posterior, Field white,
+    template <class Grid, int BiasOrder>
+    FML::MCMC::HMCResult sample_bias_marginalized(const BiasMarginalizedPosterior<Grid, BiasOrder> & posterior, Field white,
                                                   std::vector<double> theta, FML::MCMC::HMCOptions options,
                                                   FieldSink sink = {}) {
         const auto & model = posterior.model();
-        using E = Execution<typename BiasMarginalizedPosterior<Grid>::Model>;
+        using E = Execution<typename BiasMarginalizedPosterior<Grid, BiasOrder>::Model>;
         E::hmc_controls(model, true, options);
         auto w = model.workspace();
         const size_t n = model.cells(), np = theta.size();
