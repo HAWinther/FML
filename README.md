@@ -248,6 +248,8 @@ a method in a new regime.
 FML is developed by Hans A. Winther. Many people have helped improve it, among them Bartolomeo Fiorini, Guilherme
 Brando, Kazuya Koyama, Daniela Saadeh, Herman Sletmoen and Renate Mauland-Hus. The two main developers these days are Claude and Codex.
 
+Contributions are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md).
+
 ## Licence
 
 Except for third-party code carrying separate license notices, FML's original source code is licensed under the GNU
