@@ -414,6 +414,7 @@ class NBodySimulation {
     void add_nbody_gauge_source(FFTWGrid<NDIM> & density_grid_fourier, double a);
     void add_neutrino_particles(FFTWGrid<NDIM> & density_grid_fourier, double a);
     void add_linear_neutrinos(FFTWGrid<NDIM> & density_grid_fourier, double a);
+    void add_supereasy_neutrinos(FFTWGrid<NDIM> & density_grid_fourier, double a);
     const FFTWGrid<NDIM> & initial_density_in_particle_frame() {
         return initial_density_field.in_particle_frame(early_force, density_shift);
     }

@@ -9,6 +9,7 @@
 //                  the linear N-body gauge source             (force_nbody_gauge)
 //                  the neutrino particles                     (particle_neutrinos)
 //                  linear massive neutrinos                   (force_linear_massive_neutrinos)
+//                  the SuperEasy neutrino response            (force_supereasy_massive_neutrinos)
 //
 // The P(k) of the particles (and of each species and the total) is binned up at every step on the way.
 //=============================================================================
@@ -53,6 +54,8 @@ void NBodySimulation<NDIM, T>::compute_density_field_fourier(FFTWGrid<NDIM> & de
             total_shotnoise_value = total_shotnoise(a);
     } else if (force.linear_massive_neutrinos and cosmo->get_fMNu() > 0.0 and transfers) {
         add_linear_neutrinos(density_grid_fourier, a);
+    } else if (force.supereasy_massive_neutrinos and grav->supereasy_response()) {
+        add_supereasy_neutrinos(density_grid_fourier, a);
     } else {
         has_total = false;
     }
@@ -205,6 +208,23 @@ void NBodySimulation<NDIM, T>::add_neutrino_particles(FFTWGrid<NDIM> & density_g
                                                 density_nu,
                                                 1.0 - fMNu,
                                                 fMNu * neutrino_energy_factor(a));
+}
+
+/// SuperEasy massive neutrinos (Chen, Upadhye & Wong 2021, arXiv:2011.12504, eq. 3.20): delta_m = (1 - f_nu) delta_cb +
+/// f_nu delta_nu with delta_nu = delta_cb nu_over_cb(k, a) of the response (Neutrinos.h), the same as in the growth
+/// factors. No transfer functions and no stored initial field. With force_neutrino_energy_density the neutrino term
+/// is f_nu <E/m>(a) delta_nu, as for the linear neutrinos
+template <int NDIM, class T>
+void NBodySimulation<NDIM, T>::add_supereasy_neutrinos(FFTWGrid<NDIM> & density_grid_fourier, double a) {
+    if (FML::ThisTask == 0)
+        std::cout << "Adding on the massive neutrinos to the densityfield using the SuperEasy linear response\n";
+    const auto & response = *grav->supereasy_response();
+    const double fMNu = cosmo->get_fMNu();
+    const double fMNu_source = fMNu * neutrino_energy_factor(a);
+    const double koverkBox = 1.0 / params.simulation.boxsize;
+    FML::GRID::transform_fourier_modes<NDIM>(density_grid_fourier, [&](double kmag, auto delta_cb) {
+        return delta_cb * FML::GRID::FloatType((1.0 - fMNu) + fMNu_source * response.nu_over_cb(kmag * koverkBox, a));
+    });
 }
 
 /// Linear massive neutrinos: delta_m = (1 - f_nu) delta_cb + f_nu delta_cb(k,zini) T_nu(k,z) / T_cb(k,zini)

@@ -5,6 +5,19 @@ The entries below are relative to upstream commit `f9f666a` (April 2026).
 
 ## [Unreleased]
 
+### SimulationCode: SuperEasy massive neutrinos
+- New `force_supereasy_massive_neutrinos` (default false): massive neutrinos from the SuperEasy linear response of
+  Chen, Upadhye & Wong 2021 (arXiv:2011.12504, eq. 3.20), delta_m = (1 - f_nu) / (1 - f_nu sum_i w_i k_FS,i^2 /
+  (k + k_FS,i)^2) delta_cb, in the force and in the growth factors (as their eq. 4.1). No transfer functions: works
+  with `ic_type_of_input = powerspectrum`. Several masses with appendix A (`SIMCODE::NEUTRINOS::SuperEasyResponse`,
+  src/Neutrinos.h).
+- Only one massive neutrino option: it is an error together with `force_linear_massive_neutrinos`,
+  `particle_neutrinos` or `force_nbody_gauge`.
+- `test_models`: the response against eq. 3.19, the matrix solution of appendix A, k_FS and the limits, and the growth
+  factors without transfer functions. `tests/check_supereasy_neutrinos.py`: 0.4 eV from z = 19, P_cb(z = 0) within
+  0.44% and P_m(z = 0) within 0.98% of `force_linear_massive_neutrinos` (the neutrino effect on P_cb: up to 10%), on
+  1 and 2 MPI tasks; the conflicting options are refused.
+
 ### FieldLevel: fewer FFTs in the Eulerian bias operators
 - `EulerianBias`: each input is transformed once and each output once. delta, its Laplacian and the K_ij share one
   r2c (as do the D_ij X of O_td); the reverse pass sums all filtered terms in Fourier space before one c2r. The

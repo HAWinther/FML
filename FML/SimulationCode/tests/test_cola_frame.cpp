@@ -51,6 +51,7 @@ namespace {
         p["ic_type_of_input"] = std::string("powerspectrum");
         p["force_use_finite_difference_force"] = false;
         p["force_finite_difference_stencil_order"] = 4;
+        p["force_supereasy_massive_neutrinos"] = false;
         p["gravity_model_dgp_rcH0overc"] = 1.0;
         p["gravity_model_dgp_exact_solution"] = false;
         p["gravity_model_screening_enforce_largescale_linear"] = false;

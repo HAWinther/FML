@@ -102,6 +102,22 @@ species share the frame of the total CDM+baryon field; Tassev's modified operato
 three equal masses from \param{cosmology_OmegaMNu}, or individual masses \param{cosmology_neutrino_masses_eV}. The
 background treats them exactly (\cref{sec:bg-ncdm}).
 
+\paragraph*{The ways of including massive neutrinos.} Only one is used at a time:
+\begin{itemize}
+\item \param{force_linear_massive_neutrinos}: linear neutrinos from the transfer functions (CAMB, CLASS or the internal
+solver), $\delta_\nu=\delta_{cb}(k,a_{\rm ini})T_\nu(k,a)/T_{cb}(k,a_{\rm ini})$ on the force grid; no extra cost.
+\item \param{force_supereasy_massive_neutrinos}: the SuperEasy linear response \cite{Chen2021SuperEasy}, $\delta_\nu$ from
+$\delta_{cb}$ at each step with no transfer functions (any input); no extra cost.
+\item \param{particle_neutrinos}: particles with $\delta f$ weights \cite{Elbers2021}, nonlinear neutrinos (needs the
+transfer functions, Quinn time stepping and no COLA); \param{particle_neutrino_deltaf}${}=$\code{false} gives plain
+particles, much noisier (for testing).
+\item \param{force_nbody_gauge}: the neutrinos are part of the linear $N$-body gauge source, with the radiation and GR,
+for the largest scales.
+\item None of these: $\delta_m=\delta_{cb}$, the neutrinos cluster like the CDM in the force (only for comparisons).
+\end{itemize}
+With the linear, SuperEasy and particle neutrinos \param{force_neutrino_energy_density} sources the Poisson equation
+with their energy density instead of their mass density.
+
 \paragraph*{Linear massive neutrinos} (\param{force_linear_massive_neutrinos}). The neutrinos are a linearly evolved
 field: the force is sourced by
 \begin{equation}
@@ -121,6 +137,17 @@ begin (in the growth factors and in the force), and back-scaled initial conditio
 neutrinos become non-relativistic. Converged runs from $z=1000$ and $z=10^7$ then agree with a start at $z=50$ to
 $\approx0.1\%$ at $z=18$. FastPM and BullFrog take their growth from one scale; FastPM with the scale-dependent kick
 (\cref{sec:nbody-timestepping}) is exact for every linear mode.
+
+\paragraph*{SuperEasy massive neutrinos} (\param{force_supereasy_massive_neutrinos}). The linear response of Chen, Upadhye
+\& Wong \cite{Chen2021SuperEasy} without transfer functions: each neutrino species follows the total matter on large scales
+and free streams on small scales, $\delta_{\nu,i}=k_{{\rm FS},i}^2/(k+k_{{\rm FS},i})^2\,\delta_m$ with
+$k_{{\rm FS},i}=\sqrt{3\Om_m/2a}\,H_0/c_{\nu,i}$ and $c_{\nu,i}=\sqrt{3\zeta(3)/2\ln 2}\,T_{\nu0}/(a\,m_i)$, so that
+\begin{equation}
+\delta_m(\vk,a)=\frac{1-f_\nu}{1-f_\nu\sum_i (m_i/\textstyle\sum m)\,k_{{\rm FS},i}^2/(k+k_{{\rm FS},i})^2}\,\delta_{cb}(\vk,a)
+\end{equation}
+sources the force. The growth factors use the same response, so it needs no transfer functions and works with any
+input. $P_{cb}$ agrees with \param{force_linear_massive_neutrinos} to $0.4\%$ and $P_m$ to $1\%$ at $z=0$ for 0.4\,eV
+(\file{tests/check_supereasy_neutrinos.py}). Only one of the massive neutrino options can be on.
 
 \paragraph*{Neutrino particles: the $\delta f$ method} \cite{Elbers2021} (\param{particle_neutrinos}). The bulk part of
 the initial conditions is made like the CDM, $\delta_\nu=\delta_{cb}T_\nu/T_{cb}$ with the neutrino growth rate; each

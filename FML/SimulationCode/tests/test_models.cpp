@@ -12,6 +12,10 @@
 //  5. JBD beyond the end of its splines (a > 10): H(a) consistent with dlogH/dloga
 //  6. The growth factors reach a = 10 (the end of the spline range; they used to stop at a = 9.886). Test 1 also
 //     checks phi(a = 5) of the m(a),beta(a) model (the phi spline used to end at a = 1)
+//  7. SuperEasy massive neutrinos (Chen, Upadhye & Wong 2021, arXiv:2011.12504): the response against eq. 3.19
+//     (one species), the matrix solution of appendix A (unequal masses), k_FS ~ 1.5 sqrt(a OmegaM0) m (eq. 3.10) and
+//     the limits; the growth factors with it need no transfer functions and are suppressed on small scales by about
+//     (a / aini)^(-3 f_nu / 5) relative to large scales
 //
 // Build and run: make test_models && ./test_models (in this folder)
 //==========================================================================
@@ -64,6 +68,7 @@ int main() {
         auto param = cosmology_parameters(0.25);
         param["force_use_finite_difference_force"] = false;
         param["force_finite_difference_stencil_order"] = 4;
+        param["force_supereasy_massive_neutrinos"] = false;
         param["gravity_model_screening"] = true;
         param["gravity_model_screening_enforce_largescale_linear"] = false;
         param["gravity_model_screening_linear_scale_hmpc"] = 0.1;
@@ -224,6 +229,7 @@ int main() {
         auto param = cosmology_parameters(0.25);
         param["force_use_finite_difference_force"] = false;
         param["force_finite_difference_stencil_order"] = 4;
+        param["force_supereasy_massive_neutrinos"] = false;
         auto cosmo = std::make_shared<Cosmology>("LCDM");
         auto grav = std::make_shared<GravityModelGR<NDIM>>(cosmo);
         quietly([&]() {
@@ -237,6 +243,117 @@ int main() {
         check_local(std::fabs(dlogD / expected - 1.0) < 1e-3,
                     "GR growth: log(D(10)/D(9.9)) = " + std::to_string(dlogD) +
                         " (f dloga = " + std::to_string(expected) + ")");
+    }
+
+    // 7. SuperEasy massive neutrinos
+    {
+        using SIMCODE::NEUTRINOS::SuperEasyResponse;
+        const double OmegaM = 0.31, Tnu0 = 1.676e-4, fnu = 0.02, a = 0.5;
+        // One species: eq. 3.19, delta_m / delta_cb = (k + kfs)^2 (1 - f) / ((k + kfs)^2 - kfs^2 f)
+        const SuperEasyResponse one({0.3}, OmegaM, Tnu0, fnu);
+        const double kfs = one.kfs(0, a);
+        const double kfs_paper = 1.5 * std::sqrt(a * OmegaM) * 0.3;
+        check_local(std::fabs(kfs / kfs_paper - 1.0) < 0.02,
+                    "SuperEasy: k_FS = " + std::to_string(kfs) + " h/Mpc (eq. 3.10: ~" + std::to_string(kfs_paper) +
+                        ")");
+        double maxerr = 0.0;
+        for (double k : {1e-4, 0.01, 0.1, 1.0, 10.0}) {
+            const double kk = (k + kfs) * (k + kfs);
+            maxerr =
+                std::max(maxerr, std::fabs(one.total_over_cb(k, a) / (kk * (1 - fnu) / (kk - kfs * kfs * fnu)) - 1));
+        }
+        check_local(maxerr < 1e-14,
+                    "SuperEasy: one species against eq. 3.19 (max rel. error " + std::to_string(maxerr) + ")");
+        // Limits: clustering (delta_m = delta_nu = delta_cb) and free streaming (delta_m = (1 - f) delta_cb, delta_nu =
+        // (kfs / k)^2 delta_m)
+        const double kbig = 1e4 * kfs;
+        check_local(std::fabs(one.total_over_cb(0.0, a) - 1.0) < 1e-14 and
+                        std::fabs(one.nu_over_cb(0.0, a) - 1.0) < 1e-12 and
+                        std::fabs(one.total_over_cb(kbig, a) / (1.0 - fnu) - 1.0) < 1e-5 and
+                        std::fabs(one.nu_over_cb(kbig, a) / (kfs * kfs / (kbig * kbig) * (1.0 - fnu)) - 1.0) < 1e-3,
+                    "SuperEasy: the clustering (k = 0) and free-streaming (k >> k_FS) limits");
+        // Three equal masses are one species of that mass
+        const SuperEasyResponse three({0.1, 0.1, 0.1}, OmegaM, Tnu0, fnu), single({0.1}, OmegaM, Tnu0, fnu);
+        maxerr = 0.0;
+        for (double k : {1e-3, 0.03, 0.3, 3.0})
+            maxerr = std::max(maxerr, std::fabs(three.total_over_cb(k, a) / single.total_over_cb(k, a) - 1.0));
+        check_local(maxerr < 1e-14, "SuperEasy: three equal masses = one species of that mass");
+        // Unequal masses: appendix A, delta_nu = [1 - M]^-1 xi f_cb delta_cb with K_i = kfs_i^2 / ((k + kfs_i)^2 -
+        // kfs_i^2 f_i), M_ij = K_i f_j (i != j), solved here by Gaussian elimination
+        const std::vector<double> masses{0.05, 0.1, 0.25};
+        const SuperEasyResponse unequal(masses, OmegaM, Tnu0, fnu);
+        maxerr = 0.0;
+        for (double k : {1e-3, 0.02, 0.2, 2.0}) {
+            std::array<double, 3> f{}, K{};
+            std::array<std::array<double, 4>, 3> A{};
+            for (int i = 0; i < 3; i++) {
+                const double kf = unequal.kfs(i, a);
+                f[i] = fnu * masses[i] / 0.4;
+                K[i] = kf * kf / ((k + kf) * (k + kf) - kf * kf * f[i]);
+            }
+            for (int i = 0; i < 3; i++) {
+                for (int j = 0; j < 3; j++)
+                    A[i][j] = (i == j) ? 1.0 : -K[i] * f[j];
+                A[i][3] = K[i] * (1.0 - fnu);
+            }
+            for (int c = 0; c < 3; c++)
+                for (int r = c + 1; r < 3; r++) {
+                    const double m = A[r][c] / A[c][c];
+                    for (int j = c; j < 4; j++)
+                        A[r][j] -= m * A[c][j];
+                }
+            std::array<double, 3> dnu{};
+            for (int i = 2; i >= 0; i--) {
+                double sum = A[i][3];
+                for (int j = i + 1; j < 3; j++)
+                    sum -= A[i][j] * dnu[j];
+                dnu[i] = sum / A[i][i];
+            }
+            const double dm = (1.0 - fnu) + f[0] * dnu[0] + f[1] * dnu[1] + f[2] * dnu[2];
+            maxerr = std::max(maxerr, std::fabs(unequal.total_over_cb(k, a) / dm - 1.0));
+        }
+        check_local(maxerr < 1e-12,
+                    "SuperEasy: unequal masses against the matrix solution of appendix A (max rel. "
+                    "error " +
+                        std::to_string(maxerr) + ")");
+
+        // The growth factors with the SuperEasy response: no transfer functions (ic_type_of_input = powerspectrum).
+        // On large scales the neutrinos cluster (D as without free streaming), well inside k_FS they do not and the
+        // growth is suppressed by about (a / aini)^(-3 f_nu / 5) (matter domination; Lambda changes it a little)
+        auto param = cosmology_parameters(0.25);
+        param["cosmology_OmegaMNu"] = 0.3 / 93.14 / (0.7 * 0.7); // Mnu = 0.3 eV
+        param["force_use_finite_difference_force"] = false;
+        param["force_finite_difference_stencil_order"] = 4;
+        param["force_supereasy_massive_neutrinos"] = true;
+        auto cosmo = std::make_shared<Cosmology>("LCDM");
+        auto grav = std::make_shared<GravityModelGR<NDIM>>(cosmo);
+        bool ok = true;
+        try {
+            quietly([&]() {
+                cosmo->read_parameters(param);
+                cosmo->init();
+                grav->read_parameters(param);
+                grav->init();
+            });
+        } catch (const std::exception & e) {
+            ok = false;
+            std::cout << e.what() << "\n";
+        }
+        check_local(ok and grav->supereasy_response() != nullptr and grav->is_growth_scaledependent(),
+                    "SuperEasy: growth factors without transfer functions");
+        if (ok) {
+            const double H0 = grav->H0_hmpc, aini = 1.0 / 20.0, f = cosmo->get_fMNu();
+            const double suppression = grav->get_D_1LPT(1.0, 10.0 / H0) / grav->get_D_1LPT(1.0, 1e-4 / H0);
+            const double expected = std::pow(1.0 / aini, -0.6 * f);
+            check_local(suppression < 1.0 and std::fabs(suppression / expected - 1.0) < 0.01,
+                        "SuperEasy: D(k = 10) / D(k = 1e-4) at z = 0 = " + std::to_string(suppression) +
+                            " (~(a/aini)^(-3 f_nu/5) = " + std::to_string(expected) + ")");
+            const double Dnu = grav->get_Dmnu_1LPT(1.0, 10.0 / H0) / grav->get_D_1LPT(1.0, 10.0 / H0);
+            check_local(Dnu > 0.0 and Dnu < 0.01,
+                        "SuperEasy: the neutrino growth is suppressed well inside k_FS (D_nu/D_cb "
+                        "= " +
+                            std::to_string(Dnu) + " at k = 10 h/Mpc)");
+        }
     }
 
     return FML::TESTS::summary("model");

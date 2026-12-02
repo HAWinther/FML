@@ -393,7 +393,17 @@ For the LPT specific functions see Winther et al. (COLA with scale-dependent gro
 <hr/>  
 
 <p>
-The massive neutrinos as computed by storing the initial density field $\delta_{\rm cb}(k,a_{\rm ini})$ and the neutrino density at other times is then found as
+There are several ways of including massive neutrinos (only one is used at a time; see <tt>SPECIES.md</tt>):
+</p>
+<ul>
+<li><tt>force_linear_massive_neutrinos</tt>: linear neutrinos from the transfer functions (CAMB, CLASS or the internal solver), described below. No extra cost.</li>
+<li><tt>force_supereasy_massive_neutrinos</tt>: the SuperEasy linear response of <a href="https://arxiv.org/abs/2011.12504">Chen, Upadhye &amp; Wong (2021)</a>, $\delta_m = \frac{1-f_\nu}{1 - f_\nu \sum_i (m_i/\sum m)\, k_{{\rm FS},i}^2/(k+k_{{\rm FS},i})^2}\,\delta_{\rm cb}$, also in the growth factors. Needs no transfer functions; no extra cost.</li>
+<li><tt>particle_neutrinos</tt>: particles with the $\delta f$ method of <a href="https://arxiv.org/abs/2010.07321">Elbers et al. (2021)</a>, nonlinear neutrinos (<tt>particle_neutrino_deltaf = false</tt>: plain particles, for testing).</li>
+<li><tt>force_nbody_gauge</tt>: the neutrinos are part of the linear N-body gauge source, together with the radiation and GR.</li>
+<li>None of these: $\delta_m = \delta_{\rm cb}$, the neutrinos cluster like the CDM in the force (only for comparisons).</li>
+</ul>
+<p>
+<b>Linear neutrinos.</b> The massive neutrinos as computed by storing the initial density field $\delta_{\rm cb}(k,a_{\rm ini})$ and the neutrino density at other times is then found as
 $$\delta_{\nu}(k,a) = \delta_{\rm cb}(k,a_{\rm ini}) \frac{T_{\nu}(k,a)}{T_{\rm cb}(k,a_{\rm ini})}$$
 where $T_{\nu}$ is the massive neutrino transfer function and $T_{\rm cb}$ is the CDM+baryon transfer function (obtained from an Einstein-Boltzmann solver).
 

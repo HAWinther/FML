@@ -82,6 +82,10 @@ jobs:
         if: always()
         run: python3 FML/SimulationCode/tests/check_nbody_gauge.py FML/SimulationCode/nbody "$OUT/nbgauge"
 
+      - name: SuperEasy massive neutrinos against the linear neutrinos (2 MPI tasks)
+        if: always()
+        run: python3 FML/SimulationCode/tests/check_supereasy_neutrinos.py FML/SimulationCode/nbody "$OUT/supereasy"
+
       - name: Snapshot baryonification and unchanged subsequent evolution
         if: always()
         run: python3 FML/SimulationCode/tests/check_baryonification.py FML/SimulationCode/nbody "$OUT/baryonification"

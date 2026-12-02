@@ -674,6 +674,11 @@ force_nufft_epsilon = 1e-5
 -- Requires: ic_type_of_input = camb, class, internal or tables above (we need all T(k,z)); not used without
 -- massive neutrinos
 force_linear_massive_neutrinos = true
+-- Or: massive neutrinos from the SuperEasy linear response (Chen, Upadhye & Wong 2021, arXiv:2011.12504):
+-- delta_m(k) = R(k, a) delta_cb(k) in the Poisson equation and in the growth factors. Needs no transfer functions
+-- (works with ic_type_of_input = powerspectrum). Only one of the massive neutrino options can be on
+-- (set force_linear_massive_neutrinos = false to use it)
+force_supereasy_massive_neutrinos = false
 -- Source the Poisson equation with the energy density of the massive neutrinos instead of their mass
 -- density (f_nu <E/m>(a) delta_nu; matters at high redshift for light neutrinos)
 force_neutrino_energy_density = false

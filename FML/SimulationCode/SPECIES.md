@@ -3,6 +3,23 @@
 By default the particles are CDM+baryons (one species, "cb") and massive neutrinos are a linearly evolved grid
 (`force_linear_massive_neutrinos`). CDM and baryons can be separate species, and the neutrinos can be particles.
 
+## The ways of including massive neutrinos
+
+| Option | The neutrinos in the force | Needs | Notes |
+| --- | --- | --- | --- |
+| `force_linear_massive_neutrinos` (on in the example `parameterfile.lua`) | Linear: delta_nu = delta_cb(k,zini) T_nu(k,z) / T_cb(k,zini) on the force grid | Transfer functions (`ic_type_of_input = camb`, `class`, `internal` or `tables`) | No extra cost. See [Neutrino masses](#neutrino-masses) |
+| `force_supereasy_massive_neutrinos` | The SuperEasy linear response, delta_nu from delta_cb at each step (Chen, Upadhye & Wong 2021) | Nothing (any `ic_type_of_input`, also `powerspectrum`) | No extra cost. P_cb within ~0.5%, P_m within ~1% of the linear neutrinos. See [SuperEasy](#supereasy-massive-neutrinos) |
+| `particle_neutrinos` | Particles with delta-f weights (Elbers et al. 2021): nonlinear neutrinos | Transfer functions, `timestep_method = Quinn`, no COLA | The cost of the neutrino particles. See [particles](#massive-neutrinos-as-particles-delta-f-method) |
+| `particle_neutrinos` with `particle_neutrino_deltaf = false` | Plain particles (no delta-f weights) | As above | Much noisier; for testing |
+| `force_nbody_gauge` | Part of the linear N-body gauge source, with the radiation and GR | `ic_type_of_input = internal` or `tables` (or `camb` with `scripts/make_nbody_gauge_transfer.py`, LCDM) | For the largest scales (k < ~0.01 h/Mpc). See [N-body gauge](#radiation-neutrinos-and-gr-the-n-body-gauge) |
+| None of these | delta_m = delta_cb: the neutrinos cluster like the CDM in the force (they are still in the background and the growth factors) | | Only for comparisons |
+
+Only one of them can be on: `force_supereasy_massive_neutrinos` is an error together with any of the others,
+`particle_neutrinos` with `force_linear_massive_neutrinos`, and with `force_nbody_gauge` the linear neutrinos are
+ignored (the source already has them). With the linear, SuperEasy and particle neutrinos,
+`force_neutrino_energy_density = true` sources the Poisson equation with the neutrino energy density instead of their
+mass density (it matters at high redshift for light neutrinos).
+
 ## CDM and baryons as separate particles
 
 By default CDM and baryons are one set of particles ("cb"). With `particle_baryons = true` they are two sets (one MPIParticles container each, `particle_Npart_1D^3` of each) with masses in the ratio Omegab / OmegaCDM. Both feel the gravity of the total CDM+baryon density delta_cb = (OmegaCDM delta_cdm + Omegab delta_b) / OmegaCB (plus linear massive neutrinos), so the baryons are collisionless (no hydrodynamics). What this gets right is the difference between baryons and CDM left over from before decoupling (the baryons lag behind the CDM and catch up). The initial conditions are made from the CDM and baryon transfer functions at zini (`ic_type_of_input = camb`, `class`, `internal` or `tables`):
@@ -167,6 +184,31 @@ all the neutrinos together, so they work for any masses as long as the transfer 
 masses cost more: an estimated 1.3-2x the solver time of one mass). CAMB and CLASS input must be made with the same
 masses (the code only checks that both have massive neutrinos). The nonlinear EuclidEmulator2 boost takes the total mass.
 Neutrino particles with different masses: see below.
+
+## SuperEasy massive neutrinos
+
+`force_supereasy_massive_neutrinos = true` includes the massive neutrinos with the SuperEasy linear response of Chen,
+Upadhye & Wong 2021 ([arXiv:2011.12504](https://arxiv.org/abs/2011.12504), eq. 3.20) instead of the transfer functions.
+Each species (mass m_i) follows the total matter with delta_nu_i = k_FS,i^2 / (k + k_FS,i)^2 delta_m, the interpolation
+between clustering (k << k_FS) and free streaming (k >> k_FS), with the free-streaming wavenumber
+k_FS,i = sqrt(3/2 OmegaM / a) H0 / c_nu,i and c_nu,i = sqrt(3 zeta(3) / (2 ln 2)) T_nu0 / (a m_i) (~1.5 sqrt(a OmegaM)
+m_i / eV h/Mpc). This gives
+
+    delta_m / delta_cb = (1 - f_nu) / (1 - f_nu sum_i (m_i / sum m) k_FS,i^2 / (k + k_FS,i)^2)
+
+(eq. 3.19 for one species, appendix A for several masses; src/Neutrinos.h, `SuperEasyResponse`). The force is computed
+from delta_m = (1 - f_nu) delta_cb + f_nu delta_nu with this delta_nu (f_nu <E/m>(a) delta_nu with
+`force_neutrino_energy_density`), and the growth factors (initial conditions, back-scaling, COLA, time stepping) use the
+same response in their source, (1 - f_nu(a)) + f_nu(a) delta_nu / delta_cb (as eq. 4.1 of the paper). No transfer
+functions are needed: it works with any `ic_type_of_input`, including `powerspectrum` (P_cb as input).
+
+Accuracy: the paper finds P_cb within ~0.1% and P_m within ~1% (an overshoot near k ~ 0.1 h/Mpc at z = 0, larger for
+larger masses) of a full linear-response treatment; delta_nu itself is only approximate (up to ~20% off near k_FS).
+In `tests/check_supereasy_neutrinos.py` (0.4 eV, from z = 19, the same initial conditions) P_cb(z = 0) is within 0.44%
+and P_m(z = 0) within 0.98% of `force_linear_massive_neutrinos`, where the neutrino effect on P_cb is up to 10%.
+It assumes non-relativistic neutrinos: start where they are (z <~ 50 for 0.1 eV). Only one massive neutrino option can be on:
+`force_supereasy_massive_neutrinos` cannot be combined with `force_linear_massive_neutrinos`, `particle_neutrinos` or
+`force_nbody_gauge`.
 
 ## Massive neutrinos as particles (delta-f method)
 

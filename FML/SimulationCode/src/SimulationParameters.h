@@ -250,6 +250,7 @@ namespace SIMCODE {
         int nmesh;                             // The gridsize to bin particles to and compute PM forces
         std::string density_assignment_method; // Density assignment (CIC,TSC,PCS,PQS; not NGP)
         bool linear_massive_neutrinos;         // Include the effects of massive neutrinos using linear theory
+        bool supereasy_massive_neutrinos;      // Massive neutrinos from the SuperEasy linear response (2011.12504)
         bool neutrino_energy_density;          // Source the Poisson equation with the neutrino energy density
         bool nbody_gauge;                      // Add the linear N-body gauge source (radiation, neutrinos, GR)
         std::string nbody_gauge_filename;      // The table T_extra(k,z) (from scripts/make_nbody_gauge_transfer.py)
@@ -426,6 +427,14 @@ namespace SIMCODE {
                        false,
                        "Include massive neutrinos in the density field using linear theory (requires "
                        "ic_type_of_input = camb, class, internal or tables)");
+            f.always_optional("force_supereasy_massive_neutrinos",
+                              supereasy_massive_neutrinos,
+                              false,
+                              "Include massive neutrinos with the SuperEasy linear response (Chen, Upadhye & Wong "
+                              "2021, arXiv:2011.12504, eq. 3.20): delta_m(k) = R(k, a) delta_cb(k) in the Poisson "
+                              "equation and the same response in the growth factors. Needs no transfer functions "
+                              "(any ic_type_of_input). Instead of force_linear_massive_neutrinos (only one of the "
+                              "neutrino options can be on)");
             f.always_optional(
                 "force_neutrino_energy_density",
                 neutrino_energy_density,
@@ -1781,6 +1790,18 @@ namespace SIMCODE {
                 fail("ic_input_filename is needed for ic_type_of_input = " + ic.type_of_input_name());
             // N-body gauge: the IC must be the N-body gauge transfer functions at the initial redshift (internal: the
             // solver gives them; camb: the tables of scripts/make_nbody_gauge_transfer.py)
+            // Only one way of including the massive neutrinos
+            if (force.supereasy_massive_neutrinos) {
+                if (force.linear_massive_neutrinos)
+                    fail("force_supereasy_massive_neutrinos and force_linear_massive_neutrinos cannot both be true "
+                         "(only one of the massive neutrino options can be on)");
+                if (particle.neutrinos)
+                    fail("force_supereasy_massive_neutrinos and particle_neutrinos cannot both be true (only one of "
+                         "the massive neutrino options can be on)");
+                if (force.nbody_gauge)
+                    fail("force_supereasy_massive_neutrinos and force_nbody_gauge cannot both be true (the N-body "
+                         "gauge source already includes the massive neutrinos)");
+            }
             if (force.nbody_gauge) {
                 if (ic.type_of_input != ICInputType::CambFiles and not ic.from_internal_solver())
                     fail("force_nbody_gauge = true needs ic_type_of_input = internal or tables (the N-body gauge "
