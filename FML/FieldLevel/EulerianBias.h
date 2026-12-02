@@ -49,6 +49,8 @@ namespace FML::FIELDLEVEL::EULERIAN {
         static constexpr size_t size = Order == 2 ? 4 : 8;
         using Field = std::vector<double>;
         using Columns = std::array<Field, size>;
+        using ComplexType = FML::GRID::ComplexType;
+        using Spectrum = std::vector<ComplexType>;
         enum Column { Density, DensitySquared, TidalSquared, Laplacian, DensityCubed, DensityTidal, TidalCubed, TimeDerivative };
         static constexpr double time_derivative_norm = 8. / 21;
 
@@ -119,6 +121,7 @@ namespace FML::FIELDLEVEL::EULERIAN {
             std::array<Field, 6> tidal;
             std::array<Field, 6> td; // Order 3: D_ij [delta^2 - 3/2 K^2] (unfiltered)
             Field tidal_raw;         // Order 3: uncentered K^2
+            Spectrum spectrum, sum;  // local Fourier coefficients (get_fourier_range order)
             bool valid = false;
             Workspace(const EulerianBias * o, const Grid & prototype)
                 : owner(o), scratch(make_grid_like(prototype, o->mesh_, 0, 0)) {}
@@ -127,34 +130,64 @@ namespace FML::FIELDLEVEL::EULERIAN {
             Workspace(Workspace && other) noexcept
                 : owner(std::exchange(other.owner, nullptr)), scratch(std::move(other.scratch)),
                   columns(std::move(other.columns)), tidal(std::move(other.tidal)), td(std::move(other.td)),
-                  tidal_raw(std::move(other.tidal_raw)), valid(std::exchange(other.valid, false)) {}
+                  tidal_raw(std::move(other.tidal_raw)), spectrum(std::move(other.spectrum)),
+                  sum(std::move(other.sum)), valid(std::exchange(other.valid, false)) {}
             Workspace(const Workspace &) = delete;
         };
 
       private:
         void check(const Workspace & w) const { require(w.owner == this, "[EulerianBias] Foreign workspace"); }
+        // Fourier multipliers (band mask times kernel) per local Fourier index, tabulated once in the constructor.
         // Real, even multipliers and the sharp band are self-adjoint under the global cell dot product.
-        template <class Kernel>
-        Field transform(const Field & f, Workspace & w, Kernel kernel) const {
-            return transform(f, w, kernel, band_);
-        }
-        template <class Kernel>
-        Field transform(const Field & f, Workspace & w, Kernel kernel, const SharpKBand & band) const {
+        enum Multiplier { Identity, Laplacian_, Tidal0, TidalUnfiltered0 = Tidal0 + 6, multipliers = TidalUnfiltered0 + 6 };
+        std::array<std::vector<double>, multipliers> mult_;
+        // Each input is transformed once (forward) and each output once (inverse): the operators that share an
+        // input (delta for delta, lap delta, K_ij; X for the six D_ij X) share one r2c, and the reverse sums all
+        // filtered terms in Fourier space before a single c2r.
+        void forward(const Field & f, Workspace & w, Spectrum & out) const {
             size_t q = 0;
             for (auto i : w.scratch.get_real_range())
                 w.scratch.set_real_from_index(i, f[q++]);
             w.scratch.set_grid_status_real(true);
             w.scratch.fftw_r2c();
+            out.resize(mult_[Identity].size());
+            q = 0;
+            for (auto i : w.scratch.get_fourier_range())
+                out[q++] = w.scratch.get_fourier_from_index(i);
+        }
+        // sum += multiplier * FFT(f)
+        void accumulate(const Field & f, int multiplier, Workspace & w) const {
+            const auto & m = mult_[multiplier];
+            size_t q = 0;
+            for (auto i : w.scratch.get_real_range())
+                w.scratch.set_real_from_index(i, f[q++]);
+            w.scratch.set_grid_status_real(true);
+            w.scratch.fftw_r2c();
+            q = 0;
             for (auto i : w.scratch.get_fourier_range()) {
-                auto n = w.scratch.get_fourier_integer_wavevector_from_index(i);
-                const double mult = band.contains(n, boxsize_, mesh_) ? kernel(n) : 0.;
-                w.scratch.set_fourier_from_index(i, w.scratch.get_fourier_from_index(i) * FML::GRID::FloatType(mult));
+                w.sum[q] += w.scratch.get_fourier_from_index(i) * FML::GRID::FloatType(m[q]);
+                ++q;
             }
+        }
+        // Inverse of spectrum * multiplier (multiplier < 0: the spectrum as is).
+        Field inverse(const Spectrum & s, int multiplier, Workspace & w) const {
+            size_t q = 0;
+            for (auto i : w.scratch.get_fourier_range()) {
+                w.scratch.set_fourier_from_index(
+                    i, multiplier < 0 ? s[q] : s[q] * FML::GRID::FloatType(mult_[multiplier][q]));
+                ++q;
+            }
+            w.scratch.set_grid_status_real(false);
             w.scratch.fftw_c2r();
             Field out = allocate();
             q = 0;
             for (auto i : w.scratch.get_real_range())
                 out[q++] = w.scratch.get_real_from_index(i);
+            return out;
+        }
+        Field inverse_sum(Workspace & w) const {
+            auto out = inverse(w.sum, -1, w);
+            w.sum.assign(w.sum.size(), ComplexType(0));
             return out;
         }
         double tidal_kernel(const std::array<int, 3> & n, int a) const {
@@ -204,6 +237,16 @@ namespace FML::FIELDLEVEL::EULERIAN {
             MPI_Allreduce(v, hi, 4, MPI_DOUBLE, MPI_MAX, FML::communicator);
             require(std::equal(lo, lo + 4, hi), "[EulerianBias] Configuration differs across ranks");
 #endif
+            for (auto i : prototype.get_fourier_range()) {
+                const auto n = prototype.get_fourier_integer_wavevector_from_index(i);
+                const bool in = band_.contains(n, boxsize_, mesh_), all = unfiltered_.contains(n, boxsize_, mesh_);
+                mult_[Identity].push_back(in ? 1. : 0.);
+                mult_[Laplacian_].push_back(in ? laplacian_kernel(n) : 0.);
+                for (int a = 0; a < 6; ++a) {
+                    mult_[Tidal0 + a].push_back(in ? tidal_kernel(n, a) : 0.);
+                    mult_[TidalUnfiltered0 + a].push_back(all ? tidal_kernel(n, a) : 0.);
+                }
+            }
         }
         // The prototype must have the same real-space domain/layout as the constructor's grid.
         Workspace workspace(const Grid & prototype) const {
@@ -222,11 +265,63 @@ namespace FML::FIELDLEVEL::EULERIAN {
             check(w);
             w.valid = false;
             validate(matter);
+            forward(matter, w, w.spectrum);
+            return evaluate_spectrum(w);
+        }
+        // Same, from the matter overdensity in Fourier space: a grid with the constructor's layout whose Fourier
+        // coefficients are those of the real field (FML convention), so no forward transform is needed.
+        const Columns & evaluate_fourier(const Grid & matter, Workspace & w) const {
+            check(w);
+            w.valid = false;
+            require(matter.get_nmesh() == mesh_ && ranges(matter) == ranges_, "[EulerianBias] Fourier input layout mismatch");
+            w.spectrum.resize(mult_[Identity].size());
+            size_t q = 0;
+            bool ok = true;
+            for (auto i : matter.get_fourier_range()) {
+                w.spectrum[q] = matter.get_fourier_from_index(i);
+                ok &= std::isfinite(w.spectrum[q].real()) && std::isfinite(w.spectrum[q].imag());
+                ++q;
+            }
+            require(ok, "[EulerianBias] Nonfinite Fourier input");
+            return evaluate_spectrum(w);
+        }
+        // Transpose Jacobian of all columns at the latest successful evaluate().
+        // Cotangents are local real-cell derivatives; no Fourier/volume factors are implicit.
+        Field pullback(const Columns & cotangent, Workspace & w) const {
+            pullback_sum(cotangent, w);
+            Field result = inverse_sum(w);
+            validate(result);
+            return result;
+        }
+        // Same, left in Fourier space: writes the Fourier coefficients of pullback() into `out` (same layout).
+        void pullback_fourier(const Columns & cotangent, Workspace & w, Grid & out) const {
+            require(out.get_nmesh() == mesh_ && ranges(out) == ranges_, "[EulerianBias] Fourier output layout mismatch");
+            pullback_sum(cotangent, w);
+            size_t q = 0;
+            bool ok = true;
+            for (auto i : out.get_fourier_range()) {
+                ok &= std::isfinite(w.sum[q].real()) && std::isfinite(w.sum[q].imag());
+                out.set_fourier_from_index(i, w.sum[q++]);
+            }
+            out.set_grid_status_real(false);
+            w.sum.assign(w.sum.size(), ComplexType(0));
+            require(ok, "[EulerianBias] Nonfinite pullback");
+        }
+
+      private:
+        // K_22 = -K_00 - K_11 (the diagonal kernels n_i^2/n^2 - 1/3 sum to zero on every mode), likewise D_22.
+        void trace_free_22(std::array<Field, 6> & k) const {
+            FML::COMMUNICATION::collective_try([&] { k[2].resize(cells_); }, "[EulerianBias] Allocate tidal column");
+            for (size_t q = 0; q < cells_; ++q)
+                k[2][q] = -(k[0][q] + k[1][q]);
+        }
+        const Columns & evaluate_spectrum(Workspace & w) const {
             auto & c = w.columns;
-            c[Density] = transform(matter, w, [](auto) { return 1.; });
-            c[Laplacian] = transform(matter, w, [&](auto n) { return laplacian_kernel(n); });
-            for (int a = 0; a < 6; ++a)
-                w.tidal[a] = transform(matter, w, [&](auto n) { return tidal_kernel(n, a); });
+            c[Density] = inverse(w.spectrum, Identity, w);
+            c[Laplacian] = inverse(w.spectrum, Laplacian_, w);
+            for (int a : {0, 1, 3, 4, 5})
+                w.tidal[a] = inverse(w.spectrum, Tidal0 + a, w);
+            trace_free_22(w.tidal);
             FML::COMMUNICATION::collective_try(
                 [&] {
                     c[DensitySquared].resize(cells_);
@@ -259,8 +354,11 @@ namespace FML::FIELDLEVEL::EULERIAN {
                         c[TidalCubed][q] += (a < 3 ? 1 : 2) * t[a][q] * tidal_product(t, q, a);
                     x[q] = d[q] * d[q] - 1.5 * w.tidal_raw[q];
                 }
+                forward(x, w, w.spectrum);
+                for (int a : {0, 1, 3, 4, 5})
+                    w.td[a] = inverse(w.spectrum, TidalUnfiltered0 + a, w);
+                trace_free_22(w.td);
                 for (int a = 0; a < 6; ++a) {
-                    w.td[a] = transform(x, w, [&](auto n) { return tidal_kernel(n, a); }, unfiltered_);
                     for (size_t q = 0; q < cells_; ++q)
                         c[TimeDerivative][q] += time_derivative_norm * (a < 3 ? 1 : 2) * t[a][q] * w.td[a][q];
                 }
@@ -274,9 +372,8 @@ namespace FML::FIELDLEVEL::EULERIAN {
             w.valid = true;
             return c;
         }
-        // Transpose Jacobian of all columns at the latest successful evaluate().
-        // Cotangents are local real-cell derivatives; no Fourier/volume factors are implicit.
-        Field pullback(const Columns & cotangent, Workspace & w) const {
+        // The Fourier coefficients of the column pullback, left in w.sum.
+        void pullback_sum(const Columns & cotangent, Workspace & w) const {
             check(w);
             require(w.valid, "[EulerianBias] Pullback requires a successful evaluate");
             for (const auto & c : cotangent)
@@ -300,15 +397,18 @@ namespace FML::FIELDLEVEL::EULERIAN {
                 const auto gk3 = centered(cotangent[TidalCubed]);
                 const auto gtd = centered(cotangent[TimeDerivative]);
                 // O_td = c sum_a w_a t_a D_a X, X = d^2 - 3/2 K^2: X_bar = sum_a D_a (c w_a t_a g_td).
-                Field xbar = allocate(), y = allocate();
-                for (int a = 0; a < 6; ++a) {
+                // D_22 = -D_00 - D_11: sum_a D_a y_a = D_00 (y_0 - y_2) + D_11 (y_1 - y_2) + off-diagonal terms.
+                Field y = allocate(), y2 = allocate();
+                w.sum.assign(mult_[Identity].size(), ComplexType(0));
+                for (size_t q = 0; q < cells_; ++q)
+                    y2[q] = time_derivative_norm * t[2][q] * gtd[q];
+                for (int a : {0, 1, 3, 4, 5}) {
                     const double wa = time_derivative_norm * (a < 3 ? 1 : 2);
                     for (size_t q = 0; q < cells_; ++q)
-                        y[q] = wa * t[a][q] * gtd[q];
-                    auto term = transform(y, w, [&](auto n) { return tidal_kernel(n, a); }, unfiltered_);
-                    for (size_t q = 0; q < cells_; ++q)
-                        xbar[q] += term[q];
+                        y[q] = wa * t[a][q] * gtd[q] - (a < 3 ? y2[q] : 0.);
+                    accumulate(y, TidalUnfiltered0 + a, w);
                 }
+                const Field xbar = inverse_sum(w);
                 for (size_t q = 0; q < cells_; ++q) {
                     source[q] += 3 * d[q] * d[q] * g3[q] + w.tidal_raw[q] * gdk[q] + 2 * d[q] * xbar[q];
                     for (int a = 0; a < 6; ++a) {
@@ -318,17 +418,16 @@ namespace FML::FIELDLEVEL::EULERIAN {
                     }
                 }
             }
-            Field result = transform(source, w, [](auto) { return 1.; });
-            auto lap = transform(cotangent[Laplacian], w, [&](auto n) { return laplacian_kernel(n); });
-            for (size_t q = 0; q < cells_; ++q)
-                result[q] += lap[q];
-            for (int a = 0; a < 6; ++a) {
-                auto term = transform(tidal_source[a], w, [&](auto n) { return tidal_kernel(n, a); });
-                for (size_t q = 0; q < cells_; ++q)
-                    result[q] += term[q];
+            // K_22 = -K_00 - K_11: fold the 22 cotangent into 00 and 11.
+            for (size_t q = 0; q < cells_; ++q) {
+                tidal_source[0][q] -= tidal_source[2][q];
+                tidal_source[1][q] -= tidal_source[2][q];
             }
-            validate(result);
-            return result;
+            w.sum.assign(mult_[Identity].size(), ComplexType(0));
+            accumulate(source, Identity, w);
+            accumulate(cotangent[Laplacian], Laplacian_, w);
+            for (int a : {0, 1, 3, 4, 5})
+                accumulate(tidal_source[a], Tidal0 + a, w);
         }
     };
     template <class Grid = FML::GRID::FFTWGrid<3>>

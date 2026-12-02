@@ -5,6 +5,22 @@ The entries below are relative to upstream commit `f9f666a` (April 2026).
 
 ## [Unreleased]
 
+### FieldLevel: fewer FFTs in the Eulerian bias operators
+- `EulerianBias`: each input is transformed once and each output once. delta, its Laplacian and the K_ij share one
+  r2c (as do the D_ij X of O_td); the reverse pass sums all filtered terms in Fourier space before one c2r. The
+  band masks and kernels are tabulated per Fourier mode at construction. K_22 = -K_00 - K_11 and D_22 = -D_00 - D_11
+  (the diagonal kernels n_i^2/n^2 - 1/3 sum to zero), saving one transform each way.
+- New `EulerianBias::evaluate_fourier(grid, w)` and `pullback_fourier(cotangent, w, grid)` take and return the
+  matter field in Fourier space; `DistributedEulerianLPTModelT` uses them, removing a c2r/r2c pair in each direction.
+  The real-space `evaluate`/`pullback` are unchanged in meaning.
+- Operator-mesh FFTs per gradient: quadratic 34 -> 14, cubic 58 -> 26. Gradient time on a 1 Gpc/h box (product
+  mesh 96, density mesh 192, 8 MPI tasks): cubic 1.17 -> 0.99 s, quadratic 1.04 -> 0.92 s; with product mesh 192
+  and density mesh 384 (cubic): 5.60 -> 4.67 s on 16 tasks, 3.52 -> 2.96 s on 32. Of that, the Fourier hand-off and
+  K_22/D_22 give about 1% at product 96 and 3% at 192; the rest is the one-transform-per-input change. Values and gradients
+  agree with the previous code to 12 significant digits (rounding only; order 2 is no longer bit-identical to
+  upstream). Eulerian bias, marginalized bias, Eulerian LPT, compact Eulerian LPT, metric and fixed-IC tests pass
+  at 1, 2 and 4 ranks.
+
 ### FieldLevel: cubic Eulerian bias; bias prior on amplitude-scaled coefficients
 - `EulerianBias<Grid, Order>` (`EulerianBias.h`; `QuadraticBias` = order 2, `CubicBias` = order 3). Order 3 adds
   delta^3, delta K^2, tr K^3 = K_ij K_jk K_ki and the time-derivative operator O_td = 8/21 K_ij D_ij[delta^2 - 3/2 K^2]

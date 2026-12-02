@@ -331,8 +331,8 @@ namespace FML::FIELDLEVEL::FRAMEWORK {
             for (size_t j = 0; j < mk.size(); ++j)
                 w.grid.set_fourier_from_index(matter_.modes()[j].fourier_index, FML::GRID::ComplexType(mk[j]));
             w.grid.set_grid_status_real(false);
-            w.grid.fftw_c2r();
-            const auto & columns = bias_.evaluate(real_field(w.grid), w.bias);
+            // The bias operators start from the matter modes directly (no c2r here and r2c in the bias).
+            const auto & columns = bias_.evaluate_fourier(w.grid, w.bias);
             Field tracer;
             local([&] {
                 tracer.assign(matter_.cells(), 0.);
@@ -437,9 +437,7 @@ namespace FML::FIELDLEVEL::FRAMEWORK {
         void operator_pullback(const typename Bias::Columns & cb, const std::vector<double> & p, Workspace & w,
                                Field & gs, std::vector<double> & gp) const {
             const double n3 = double(matter_.layout().global_cells);
-            const auto matter_bar = bias_.pullback(cb, w.bias);
-            to_grid(matter_bar, w.grid);
-            w.grid.fftw_r2c();
+            bias_.pullback_fourier(cb, w.bias, w.grid); // Fourier coefficients of the matter cotangent
             Modes gm;
             local([&] {
                 gm.resize(matter_.modes().size());
