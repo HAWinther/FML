@@ -1,5 +1,5 @@
 \chapter{Growth factors, transfer functions and linear input}\label{ch:growth-transfer}
-\chapterstatus{written}{2026-11-14}
+\chapterstatus{written}{2026-12-02}
 
 Initial conditions for simulations, the time stepping of COLA and LPT, and many analytic predictions need two things
 from linear theory: the growth factors of Lagrangian perturbation theory as functions of time (and of scale when
@@ -235,8 +235,11 @@ as the columns allow: a synchronous CLASS run never has \code{t_cdm}, a Newtonia
 bicubic interpolation in $(\ln a,\ln k)$ with four or more redshifts (bilinear with two or three), growth rates from
 the derivative of a 4-point Lagrange polynomial in $\ln a$ through the tables (so CAMB and CLASS give the same growth
 rates from the same redshift sampling), and a \code{RangePolicy}: \code{Reject} (outside the tables is an error) or
-\code{SourceExtrapolation} (default; a power law in $k$ above $k_{\max}$ through the last $0.1$ in $\ln k$, and the end
-values elsewhere). The tables must be finely sampled in redshift and extend past the redshifts where growth rates are
+\code{SourceExtrapolation} (default; a power law in $k$ above $k_{\max}$ through the last $0.1$ in $\ln k$, and the
+value at $k_{\min}$ below it). A scale factor outside the tables is an error with both policies
+(\code{check_scale_factor}): the value at the end of the tables, which was returned before, gave one-fluid initial
+conditions at a $z_{\rm ini}$ before the tables the amplitude of the earliest table (55\% too much power from $z=49$ with
+tables to $z=39$). The tables must be finely sampled in redshift and extend past the redshifts where growth rates are
 used: with 7 redshifts between $z=49$ and 0 the growth rate was off by up to 29\% at the top of the table; with 40
 redshifts up to $z=60$ CAMB and CLASS agree to $2\times10^{-4}$. The scripts' default (60 redshifts uniform in
 $\ln(1+z)$ up to $z=200$) is safe.

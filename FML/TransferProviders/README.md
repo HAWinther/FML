@@ -125,8 +125,12 @@ T = δ/k² in Mpc² and −θ/(aH k²): the CAMB provider returns T k² and −T
 - **Interpolation** is bicubic in (log a, log k) with 4 or more redshifts (bilinear with 2–3), for both readers.
 - **Outside the tables**: `RangePolicy::Reject` makes it an error. `RangePolicy::SourceExtrapolation` (the default of
   `TransferSourceSettings`) uses a power law in k above k_max
-  through the last 0.1 in log k (as the old `LinearTransferData` did), and the value at the end below k_min and outside the
-  redshift range (growth rates: the value at the end of the redshift range).
+  through the last 0.1 in log k (as the old `LinearTransferData` did), and the value at k_min below it. **Outside the
+  redshift range of the tables every query is an error**, with both policies (`TransferProvider::check_scale_factor`).
+  It used to return the value at the end of the tables: one-fluid initial conditions at a z_ini before the tables got
+  the amplitude of the earliest table (TreePMCode from z = 49 with tables to z = 39: P(k) 55% too large, ((1 + 49) /
+  (1 + 39))^2 = 1.56). Make the tables reach the initial redshift (SimulationCode's internal tables and
+  `nbody --write-transfers` start at half the initial scale factor of their parameter file).
 - **Growth rates** come from the derivative of a 4-point Lagrange polynomial in log a through the tables around a,
   for both readers, so CAMB and CLASS give the same growth rates from the same redshift sampling. The tables must be finely sampled and extend past the redshifts where growth rates are used
   (e.g. the initial redshift). With 7 redshifts between z = 49 and 0, f_cb was off by up to 29% at the top end of

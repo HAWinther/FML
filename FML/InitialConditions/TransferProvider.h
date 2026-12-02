@@ -9,6 +9,10 @@ namespace FML::INITIALCONDITIONS {
     /// NBody: the N-body gauge (Fidler et al. 2015, 2016): the CDM+baryon particles follow the Newtonian equations
     /// of motion to linear order in GR, with the extra source nbody_gauge_source in the Poisson equation
     enum class Gauge { Newtonian, SynchronousCDM, NBody };
+    /// Outside the k-range of the tables: Reject (an error) or SourceExtrapolation (a power law above k_max, the value
+    /// at k_min below it). Outside the redshift range of the tables a query is always an error: the value at the end of
+    /// the tables is not the transfer function at another time (initial conditions from tables that end after zini
+    /// would get the amplitude of the earliest table: P too large by ((1 + zini) / (1 + z_max))^2)
     enum class RangePolicy { Reject, SourceExtrapolation };
     struct TransferRange {
         double kmin_hmpc, kmax_hmpc, amin, amax;
@@ -63,8 +67,20 @@ namespace FML::INITIALCONDITIONS {
                 throw std::invalid_argument("[TransferProvider] k_hmpc and a must be positive and finite");
             if (!(velocity ? has_velocity(species) : has_density(species)))
                 throw std::invalid_argument("[TransferProvider] Requested species/quantity is unavailable");
+            check_scale_factor(a);
             if (range_policy() == RangePolicy::Reject && !range().contains(k_hmpc, a))
                 throw std::out_of_range("[TransferProvider] Query outside the supported k/a range");
+        }
+        /// A scale factor outside the redshift range of the tables is an error with every RangePolicy
+        void check_scale_factor(double a) const {
+            const auto r = range();
+            const double eps = 16 * std::numeric_limits<double>::epsilon();
+            if (a >= r.amin * (1 - eps) && a <= r.amax * (1 + eps))
+                return;
+            throw std::out_of_range("[TransferProvider] z = " + std::to_string(1.0 / a - 1.0) +
+                                    " is outside the redshift range of the transfer functions (z = " +
+                                    std::to_string(1.0 / r.amax - 1.0) + " - " + std::to_string(1.0 / r.amin - 1.0) +
+                                    "); they are only extrapolated in k. Make tables that reach the initial redshift");
         }
         /// The particle initial conditions need CDM-synchronous densities (or the N-body gauge, whose densities the
         /// particles then follow with the N-body gauge source)

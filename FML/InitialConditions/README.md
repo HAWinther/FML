@@ -68,7 +68,8 @@ model. Isocurvature modes and running (`alpha_s`) are rejected before solving.
 Independent gauge views share the solved state.
 
 The table providers of TransferProviders own their tables. Their `SourceExtrapolation`
-policy extrapolates above k_max as a power law and uses the end values elsewhere.
+policy extrapolates above k_max as a power law and uses the value at k_min below it; a scale
+factor outside the tables is an error with every policy (`check_scale_factor`).
 Choose `RangePolicy::Reject` for strict coverage checks. Unavailable species and
 velocity columns are reported explicitly. Adapters do not launch independent
 random fields for different species: IC generation still uses one shared

@@ -1,5 +1,5 @@
 \chapter{SimulationCode}\label{ch:simulation-code}
-\chapterstatus{written}{2026-11-20}
+\chapterstatus{written}{2026-12-02}
 
 SimulationCode is the complete particle--mesh and COLA simulation program of \fml{}: one parameter file sets up the
 initial conditions, the evolution and the analysis during the run. It uses the slab decomposition, so it is not meant
@@ -96,7 +96,11 @@ Both species start from the same lattice (\param{particle_baryon_lattice} \code{
 large spurious relative mode in a PM code (+8\% at $k=0.4\hMpc$ in linear theory). With the same lattice the
 two-species CDM+baryon $P(k)$ equals the one-species one, and the relative mode follows linear theory. In COLA both
 species share the frame of the total CDM+baryon field; Tassev's modified operators get the relative velocity wrong
-($+30\%$ in $P_{b-c}$ with 20 linear steps), so they are not allowed with two species.
+($+30\%$ in $P_{b-c}$ with 20 linear steps), so they are not allowed with two species. A force grid finer than about
+twice the particle grid resolves the attraction of the CDM and baryon particles that start at the same point and
+damps the relative mode; even with a $2\times$ grid part of a split that a fifth force on the CDM builds up is lost
+(Fading Dark Sector, $c'=0.1$, COLA: 56\% of the linear split on large scales at $z=0$; the CDM+baryon $P(k)$ is not
+affected; \file{SPECIES.md}). \file{TreePMCode} softens the force between these partners instead (\cref{sec:sr-treepm}).
 
 \paragraph*{Neutrino masses.} Three species of temperature $T_\nu=T_{\rm CMB}(N_{\rm eff}/3)^{1/4}(4/11)^{1/3}$:
 three equal masses from \param{cosmology_OmegaMNu}, or individual masses \param{cosmology_neutrino_masses_eV}. The

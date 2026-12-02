@@ -37,6 +37,8 @@ int main(int argc, char ** argv) {
     par.deconvolve = pf.get("deconvolve", true);
     par.asmth = pf.get("asmth", 1.25);
     par.softening = pf.get("softening", 1.0 / 30.0);
+    if (par.baryons)
+        par.softening_bc = pf.get("softening_bc", 0.5);
     par.cutoff_tolerance = pf.get("cutoff_tolerance", 1e-4);
     par.backend = pf.get("backend", std::string("tree"));
     par.opening_angle = pf.get("opening_angle", 0.5);
@@ -73,7 +75,11 @@ int main(int argc, char ** argv) {
         std::cout << "\nTreePM (" << par.gravity_model << "): " << s.Npart_1D << "^3 particles"
                   << (par.baryons ? " of each species" : "") << ", box " << s.box << " Mpc/h, PM grid " << par.Nmesh
                   << "^3, split r_s = " << par.asmth * cell << " Mpc/h, softening (Plummer) "
-                  << par.softening * s.box / s.Npart_1D << " Mpc/h, " << par.backend << ", z = " << s.zini << " -> "
+                  << par.softening * s.box / s.Npart_1D << " Mpc/h"
+                  << (par.baryons ? " (partner pairs " +
+                                        std::to_string(std::max(par.softening, par.softening_bc) * s.box / s.Npart_1D) + " Mpc/h)"
+                                  : std::string(""))
+                  << ", " << par.backend << ", z = " << s.zini << " -> "
                   << s.zout.back() << "\n";
     }
 

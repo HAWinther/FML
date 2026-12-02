@@ -5,6 +5,50 @@ The entries below are relative to upstream commit `f9f666a` (April 2026).
 
 ## [Unreleased]
 
+### TreePMCode: partner softening for CDM and baryons
+- CDM and baryons start from the same lattice, so every baryon starts on top of its CDM partner. With a force that
+  resolves the spacing (softening 1/30) the pair was a harmonic oscillator ~160 times faster than the fluid's restoring
+  force: each baryon locked onto its partner. LCDM, 256^3 of each species in 512 Mpc/h: P_b / P_c = 1.000 from z = 3 on
+  (linear 0.974-0.99), and the total CDM+baryon P(k) 2.6% above a one-fluid run at z = 0 (the baryons caught up early).
+  With a fifth force on the CDM (coupled quintessence, FDS) the split it builds up was lost, and on the plane wave with
+  40 fixed steps the run became unstable.
+- New parameter `softening_bc` (default 0.5 mean spacings, Plummer-equivalent): the softening of the force between a
+  particle and its partner (ID +- N); all other pairs keep `softening`. Implemented as a correction to the tree force
+  (the difference of the two softened pair forces; the partner is among the sources within the cutoff). Softening all
+  CDM-baryon pairs instead was tried and rejected: it suppressed the baryons at k ~ 1 / spacing (the total 3-4% low at
+  k = 0.2 h/Mpc for 64^3 in 512 Mpc/h) and made the species differ in LCDM.
+- Validation: plane wave with softening 1/30 and coupled quintessence beta = 0.3: D_b / D_c = 0.7814 (linear 0.7848;
+  without the fix unstable, 0.19-0.45); LCDM species together to 1e-16. 64^3 in 512 Mpc/h: P_b / P_c within 0.2% of
+  linear for LCDM at z = 3-0 and for FDS c' = 0.1 at z = 3 and 1 (1% weaker split at z = 0), total = one-fluid to
+  < 0.4%. 256^3: P_b / P_c = linear to 1e-3 (k < 0.25 h/Mpc), total = one-fluid to 1e-4. New test
+  `test_two_fluid_resolved` (`testtreepm twofluid`). README section "CDM and baryons: the partner softening".
+- README: set `OMP_NUM_THREADS=1` with one MPI task per core (the code is built with OpenMP).
+
+### TransferProviders: no extrapolation in time
+- A query of a tabulated transfer provider (FML tables, CAMB, CLASS) at a scale factor outside the tables is now an
+  error with both range policies (`TransferProvider::check_scale_factor`); `SourceExtrapolation` extrapolates in k only.
+  It used to return the value at the end of the tables, so one-fluid initial conditions at a z_ini before the tables
+  silently got the amplitude of the earliest table (TreePMCode from z = 49 with tables to z = 39: P(k) 55% too large).
+  Two-species initial conditions already checked this.
+- SimulationCode, the two places that read the tables outside their range on purpose: the diagnostic column D1_Tk(a,k)
+  of `gravitymodel_*.txt` is NaN outside the tables (the growth factors start deep in the radiation era; it used to
+  repeat the end values), and the massive-neutrino growth D1mnu(k, a) and the neutrino source of the growth ODE clamp
+  the scale factor to the tables explicitly (the growth can start before the tables while the neutrinos are
+  relativistic, and an ODE step can end just after them), with the same values as before.
+- `tests/regression/cases.py`: `BASE` has the `ic_axion_*` parameters, which `all_parameters_must_be_in_file = true`
+  requires with `ic_type_of_input = internal` or `tables` (`check_initial_conditions.py` and
+  `check_internal_transfers.py` failed at their first such case).
+
+### Documentation
+- SimulationCode `SPECIES.md`: the baryon-CDM split with COLA and a fifth force on the CDM (FDS c' = 0.1, 2x grid:
+  56% of the linear split at z = 0; the CDM+baryon P(k) not affected). AMRCode README: the tables must reach zini; the
+  large-scale coupled-quintessence split may be partly discreteness (untested). TransferProviders and
+  InitialConditions READMEs: the range policies.
+- The book: chapters 15 (range policies), 23 (TreePMCode partner softening, validation, OpenMP) and 24 (two species
+  and the force grid). The website: TreePMCode page (new section "CDM and baryons: the partner softening") and the
+  SimulationCode page (two species, tables only extrapolated in k).
+- DEVELOPMENT_BACKLOG.md: items 62 (AMRCode split: discreteness?) and 63 (PM/COLA split with a fifth force).
+
 ### SimulationCode: SuperEasy massive neutrinos
 - New `force_supereasy_massive_neutrinos` (default false): massive neutrinos from the SuperEasy linear response of
   Chen, Upadhye & Wong 2021 (arXiv:2011.12504, eq. 3.20), delta_m = (1 - f_nu) / (1 - f_nu sum_i w_i k_FS,i^2 /

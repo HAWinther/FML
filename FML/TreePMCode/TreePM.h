@@ -49,6 +49,7 @@
 #include <iostream>
 #include <memory>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 namespace FML {
@@ -91,6 +92,12 @@ namespace FML {
                 bool deconvolve{true};          // Divide out the window of the assignment and interpolation
                 double asmth{1.25};             // The split scale r_s in PM cells (GADGET-2's ASMTH)
                 double softening{1.0 / 30.0};   // Plummer-equivalent softening (comoving) / mean particle spacing
+                // CDM and baryons (baryons = true): the softening of the pair force between a particle and its partner,
+                // the particle of the other species from the same lattice point (the larger of it and softening; all
+                // other pairs have softening). The partners start on top of each other, and a force that resolves the
+                // spacing makes each pair a harmonic oscillator with omega^2 ~ G m / eps^3, (spacing / eps)^3 times the
+                // fluid's 4 pi G rho: each baryon locks onto its CDM partner and the baryon-CDM split is lost
+                double softening_bc{0.5};
                 double cutoff_tolerance{1e-4};  // The short-range pair force at the cutoff / Newton (GADGET-2: ~4.5 r_s)
                 std::string backend{"tree"};    // The short-range sum: tree (monopole octree) or cell (cell list)
                 double opening_angle{0.5};      // The tree's opening angle (0: exact)
@@ -153,6 +160,14 @@ namespace FML {
                     assert_mpi(p.backend == "tree" or p.backend == "cell", "TreePM: backend must be tree or cell");
                     npart_total = (long long)part.get_npart_total();
                     npart_species = p.baryons ? npart_total / 2 : npart_total;
+                    if (split_softening()) {
+                        // The pair kernels share the cutoff (and the ghosts), which must cover the CDM-baryon softening
+                        const double cutoff = make_kernel(1.0).cutoff();
+                        const std::string msg = "TreePM: the CDM-baryon softening support (2.8 softening_bc / Npart_1D = " +
+                                                std::to_string(softening_support_bc()) + " of the box) exceeds the "
+                                                "short-range cutoff (" + std::to_string(cutoff) + "): increase asmth";
+                        assert_mpi(softening_support_bc() <= cutoff, msg.c_str());
+                    }
                     cdm_fifth = p.baryons and cosmo.has_cdm_fifth_force();
                     assert_mpi(p.timestep_method == "fixed" or p.gadget(), "TreePM: timestep_method must be fixed or gadget");
                     for (size_t i = 0; i < part.get_npart(); i++)
@@ -182,6 +197,10 @@ namespace FML {
                 /// The split scale, cutoff and softening support in box units
                 double split_scale() const { return p.asmth / double(p.Nmesh); }
                 double softening_support() const { return 2.8 * p.softening / double(p.Npart_1D); }
+                /// The softening support of the force between partners (CDM and baryon from the same lattice point; box units)
+                double softening_support_bc() const { return 2.8 * std::max(p.softening, p.softening_bc) / double(p.Npart_1D); }
+                /// Whether the partner pairs have their own softening
+                bool split_softening() const { return p.baryons and softening_support_bc() > softening_support(); }
 
                 /// The acceleration -D phi (box units) of every local particle from the sources with weight w(particle)
                 /// (D^2 phi = delta of those sources, normalized to their mean): the PM long-range part plus the
@@ -221,12 +240,13 @@ namespace FML {
                     return [](const TreePMParticle &) { return 1.0; };
                 }
                 static double cdm_weight(const TreePMParticle & q) { return q.species == 0 ? 1.0 : 0.0; }
-                /// The kernel of the short-range force for a total source mass
-                SR::Kernel make_kernel(double total_mass) const {
+                /// The kernel of the short-range force for a total source mass (with the softening support of the
+                /// same-species pairs, or support if given)
+                SR::Kernel make_kernel(double total_mass, double support = 0.0) const {
                     SR::Options o;
                     o.boxsize = 1.0;
                     o.split_scale = split_scale();
-                    o.softening_support = softening_support();
+                    o.softening_support = support > 0.0 ? support : softening_support();
                     o.cutoff_tolerance = p.cutoff_tolerance;
                     o.coupling = SR::fml_acceleration_coupling(1.0, total_mass, 1.0);
                     return SR::Kernel(o);
@@ -354,17 +374,19 @@ namespace FML {
                 const auto & targets = active ? subset : owned;
                 std::vector<Vector> acc(n, Vector{0.0, 0.0, 0.0});
                 long long pairs = 0, nodes = 0;
-                auto add = [&](const std::vector<Vector> & r) {
-                    for (size_t k = 0; k < r.size(); k++) {
-                        const size_t i = active ? index[k] : k;
-                        acc[i] = r[k];
+                // The force of the sources src on the targets tgt (local index tix) with kernel k, added to acc
+                auto sum_force = [&](const std::vector<SR::Particle> & src, const std::vector<SR::Particle> & tgt,
+                                     const std::vector<size_t> & tix, const SR::Kernel & k) {
+                    if (src.empty() or tgt.empty())
+                        return;
+                    if (p.backend == "cell") {
+                        const auto r = SR::CellList(src, k).compute(tgt);
+                        for (size_t j = 0; j < r.acceleration.size(); j++)
+                            for (int d = 0; d < NDIM; d++)
+                                acc[tix[j]][d] += r.acceleration[j][d];
+                        pairs += (long long)r.statistics.accepted_pairs;
+                        return;
                     }
-                };
-                if (p.backend == "cell") {
-                    const auto r = SR::CellList(sources.particles, kernel).compute(targets);
-                    add(r.acceleration);
-                    pairs = (long long)r.statistics.accepted_pairs;
-                } else {
                     SR::TreeOptions to;
                     to.opening_angle = p.opening_angle;
                     to.leaf_capacity = size_t(p.leaf_size);
@@ -373,15 +395,51 @@ namespace FML {
                     if (p.opening_criterion == "relative") {
                         to.criterion = SR::TreeOptions::Opening::relative;
                         to.relative_tolerance = p.relative_tolerance;
-                        for (size_t k = 0; k < targets.size(); k++) {
-                            const auto & q = part[active ? index[k] : k];
+                        for (size_t j = 0; j < tgt.size(); j++) {
+                            const auto & q = part[tix[j]];
                             reference.push_back(std::sqrt(q.Acc[0] * q.Acc[0] + q.Acc[1] * q.Acc[1] + q.Acc[2] * q.Acc[2]));
                         }
                     }
-                    const auto r = SR::Octree(sources.particles, kernel, to).compute(targets, reference.empty() ? nullptr : &reference);
-                    add(r.acceleration);
-                    pairs = (long long)r.statistics.accepted_pairs;
-                    nodes = (long long)r.accepted_nodes;
+                    const auto r = SR::Octree(src, k, to).compute(tgt, reference.empty() ? nullptr : &reference);
+                    for (size_t j = 0; j < r.acceleration.size(); j++)
+                        for (int d = 0; d < NDIM; d++)
+                            acc[tix[j]][d] += r.acceleration[j][d];
+                    pairs += (long long)r.statistics.accepted_pairs;
+                    nodes += (long long)r.accepted_nodes;
+                };
+                std::vector<size_t> tix(targets.size());
+                for (size_t k = 0; k < targets.size(); k++)
+                    tix[k] = active ? index[k] : k;
+                sum_force(sources.particles, targets, tix, kernel);
+                if (split_softening()) {
+                    // CDM and baryons from the same lattice: the force between a particle and its partner (the particle
+                    // of the other species that started at the same lattice point, ID +- npart_species) with the
+                    // softening support of softening_bc instead: add the difference of the two pair forces (the same
+                    // long-range part, so only the softened Newtonian parts differ, inside the larger support, which
+                    // is within the cutoff: a partner that close is among the sources). All other pairs keep softening
+                    const SR::Kernel kernel_bc = make_kernel(total_mass, softening_support_bc());
+                    const double h2 = softening_support_bc() * softening_support_bc();
+                    std::unordered_map<std::uint64_t, size_t> where;
+                    where.reserve(sources.particles.size());
+                    for (size_t j = 0; j < sources.particles.size(); j++)
+                        where.emplace(sources.particles[j].id, j);
+                    const std::uint64_t N = std::uint64_t(npart_species);
+                    for (size_t k = 0; k < targets.size(); k++) {
+                        const auto & t = targets[k];
+                        const auto it = where.find(t.id >= N ? t.id - N : t.id + N);
+                        if (it == where.end())
+                            continue;
+                        const auto & q = sources.particles[it->second];
+                        if (q.mass == 0.0)
+                            continue;
+                        const auto dx = SR::detail::displacement(t.position, q.position, 1.0);
+                        const double r2 = dx[0] * dx[0] + dx[1] * dx[1] + dx[2] * dx[2];
+                        if (r2 >= h2)
+                            continue;
+                        const double factor = q.mass * (kernel_bc.fast_coefficient(r2) - kernel.fast_coefficient(r2));
+                        for (int d = 0; d < NDIM; d++)
+                            acc[tix[k]][d] += factor * dx[d];
+                    }
                 }
                 FML::SumOverTasks(&pairs);
                 FML::SumOverTasks(&nodes);

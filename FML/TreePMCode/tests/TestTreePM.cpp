@@ -12,7 +12,8 @@
 //             (opening angle 0) and the cell list
 //  zeldovich  A plane wave from z = 49 to just before shell crossing against the exact Zel'dovich solution
 //  twofluid   CDM and baryons as two sets of particles on a plane wave: LCDM (both on the Zel'dovich solution) and
-//             coupled quintessence (beta = 0.3: the split of CDM and baryons against the linear two-fluid growth)
+//             coupled quintessence (beta = 0.3: the split of CDM and baryons against the linear two-fluid growth),
+//             with softening 1 spacing and with 1/30 (GADGET-like; the partner pairs softened by softening_bc)
 //  gadget     Individual (GADGET-2) time steps: the plane wave against Zel'dovich and 160 common steps, two fluids
 //
 // Run: mpirun -np N ./testtreepm [blob|zeldovich|twofluid|gadget|all]
@@ -176,7 +177,8 @@ struct WaveResult {
 
 WaveResult run_wave(int n1, int nsteps, bool baryons, const std::string & model, double beta, double Db_end,
                     const std::string & backend = "tree", double softening = 0.25, double asmth = 1.25,
-                    const std::string & timestep_method = "fixed", int * finest_bin = nullptr) {
+                    const std::string & timestep_method = "fixed", int * finest_bin = nullptr,
+                    double softening_bc = 0.5) {
     TreePMParameters par;
     par.OmegaM = 0.3;
     par.OmegaB = 0.05;
@@ -188,6 +190,7 @@ WaveResult run_wave(int n1, int nsteps, bool baryons, const std::string & model,
     par.Npart_1D = n1;
     par.backend = backend;
     par.softening = softening;
+    par.softening_bc = softening_bc;
     par.asmth = asmth;
     par.timestep_method = timestep_method;
     const Cosmology cosmo = make_cosmology(par);
@@ -338,6 +341,34 @@ void test_two_fluid() {
 }
 
 //==========================================================================================
+// CDM and baryons with a force that resolves the spacing (softening 1/30, as GADGET): a particle and its partner (the
+// particle of the other species from the same lattice point, which starts on top of it) interact with the softening
+// softening_bc (0.5 spacing); all other pairs with softening. Without it (softening_bc = softening) the pair is a
+// harmonic oscillator ~30^(3/2) ~ 160 times faster than the fluid's restoring force: each baryon locks onto its CDM
+// partner, the split the fifth force builds up is lost (and 40 fixed steps cannot follow it: the run blows up)
+//==========================================================================================
+void test_two_fluid_resolved() {
+    if (FML::ThisTask == 0)
+        std::cout << "\nCDM and baryons with softening 1/30 of the spacing (plane wave, D b = 0.15 at a = 0.8)\n";
+    const double soft = 1.0 / 30.0;
+    auto l = run_wave(16, 40, true, "LCDM", 0.0, 0.15, "tree", soft);
+    check(std::abs(l.amp[1] / l.amp[0] - 1.0) < 1e-6, "LCDM: both species move together");
+    auto c = run_wave(16, 40, true, "CoupledQuintessence", 0.3, 0.15, "tree", soft);
+    const double split = c.amp[1] / c.amp[0], split_lin = c.lin[1] / c.lin[0];
+    auto o = run_wave(16, 40, true, "CoupledQuintessence", 0.3, 0.15, "tree", soft, 1.25, "fixed", nullptr, soft);
+    const double split_old = o.amp[1] / o.amp[0];
+    auto g = run_wave(16, 40, true, "CoupledQuintessence", 0.3, 0.15, "tree", soft, 1.25, "gadget");
+    const double split_g = g.amp[1] / g.amp[0];
+    if (FML::ThisTask == 0)
+        std::cout << "  coupled quintessence: D_b / D_c = " << split << " (gadget steps " << split_g << "; linear two-fluid "
+                  << split_lin << "); with the partners softened as the rest (softening_bc = softening): "
+                  << split_old << "\n";
+    check(std::abs(split / split_lin - 1.0) < 5e-3, "the baryon-CDM split agrees with linear theory (softening_bc)");
+    check(std::abs(split_g / split_lin - 1.0) < 5e-3, "the same with GADGET-2 time steps");
+    check(std::abs(split_old / split_lin - 1.0) > 2e-2, "without softening_bc the baryons lock onto the CDM (the test sees it)");
+}
+
+//==========================================================================================
 // GADGET-2 time steps: the plane wave with 40 PM steps and individual short-range steps (the sheets near shell crossing
 // get finer bins) against the Zel'dovich solution and the run with 160 common steps, and the two-fluid wave
 //==========================================================================================
@@ -371,8 +402,10 @@ int main(int argc, char ** argv) {
         test_blob();
     if (which == "zeldovich" or which == "all")
         test_zeldovich();
-    if (which == "twofluid" or which == "all")
+    if (which == "twofluid" or which == "all") {
         test_two_fluid();
+        test_two_fluid_resolved();
+    }
     if (which == "gadget" or which == "all")
         test_gadget_steps();
     if (FML::ThisTask == 0)

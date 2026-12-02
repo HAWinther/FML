@@ -132,6 +132,14 @@ between the CDM and baryon particles that start at the same point, which damps t
 builds up (CDM / baryons with Quinn: -6.01% / -1.22% with a 1x grid, -6.12% / -1.30% 2x, -5.90% / -2.62% 4x,
 -5.55% / -4.63% 8x).
 
+The same holds for a fifth force on the CDM. Fading Dark Sector c = 0, c' = 0.1 (CDM G_eff = 1 + 2 c'^2, plus the
+drag), 512^3 of each species in 512 Mpc/h, COLA 40 linear Quinn steps from z = 19, 2x TSC force grid: P_b / P_c at
+k = 0.016-0.04 h/Mpc is 0.948 / 0.957 / 0.968 at z = 2 / 1 / 0 against 0.940 / 0.941 / 0.943 from the solver, i.e. 86% /
+74% / 56% of the linear baryon-CDM split survive (LCDM: 0.994 / 0.996 / 0.998 against 0.993 / 0.995 / 0.997). Part of
+it is the loss of the relative mode carried by displacements described above. The CDM+baryon P(k) is not affected
+(one species / two species - 1 < 0.3% for k < 1 h/Mpc). TreePMCode with its partner softening (its README) keeps the
+linear split at z >= 1 and 85% of it at z = 0 (64^3 in 512 Mpc/h).
+
 Covariantised dark Thomson-like scattering (`cosmology_model = CovariantDarkScattering`, see [MODELS.md](MODELS.md)):
 as dark scattering with the drag Gamma = alpha a^3 / (Omega_c0 E) of the dark matter. The growth from z = 49 to 0
 relative to alpha = 0 (alpha = 1, w = -0.98, as arXiv:2510.12551; set up as above, k < 0.05 h/Mpc):

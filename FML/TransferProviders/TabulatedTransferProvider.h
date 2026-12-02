@@ -23,9 +23,9 @@
 //     ends of the table (f_cb 8% too large at the highest redshift).
 //   - RangePolicy::Reject: queries outside the tables are errors. RangePolicy::SourceExtrapolation: above k_max a power
 //     law in k through the last 0.1 in log k (as the old CAMBUtils reader did for CAMB tables; the slope limited to
-//     [-4, 2], the steepest decay when the two values have opposite signs), below k_min and
-//     outside the redshifts of the tables the value at the end (growth rates: the value at the end of the redshift
-//     range).
+//     [-4, 2], the steepest decay when the two values have opposite signs), below k_min the value at k_min. Outside
+//     the redshift range of the tables a query is an error with both policies (it used to return the value at the
+//     end: initial conditions at a zini before the tables got the amplitude of the earliest table).
 //=====================================================================================================================
 
 namespace FML::INITIALCONDITIONS {
@@ -175,8 +175,7 @@ namespace FML::INITIALCONDITIONS {
         }
 
         /// dlog(delta)/dlog(a): the derivative of the Lagrange polynomial in log(a) through the 4 tables around a
-        /// (fewer on one side at the ends of the table). With 2-3 tables: the slope between the two around a. Outside
-        /// the redshift range: the value at the end
+        /// (fewer on one side at the ends of the table). With 2-3 tables: the slope between the two around a
         double density_growth_rate(Species s, double k, double a) const override {
             check_query(s, k, a);
             const auto & spline = d[TransferTables::index(s)];
@@ -225,6 +224,7 @@ namespace FML::INITIALCONDITIONS {
                 return TransferProvider::nbody_gauge_source(k, a);
             if (not(k > 0) or not(a > 0))
                 throw std::invalid_argument("[" + name + "] k_hmpc and a must be positive");
+            check_scale_factor(a);
             if (policy == RangePolicy::Reject and not krange.contains(k, a))
                 throw std::out_of_range("[" + name + "] Query outside the supported k/a range");
             return eval(nbody_source, std::log(a), std::log(k));

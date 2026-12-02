@@ -25,6 +25,7 @@
 #include <functional>
 #include <iomanip>
 #include <iostream>
+#include <algorithm>
 #include <limits>
 #include <memory>
 #include <vector>
@@ -142,8 +143,12 @@ class GravityModel {
                                           {"D1(a,k)", [this](double a, double k) { return get_D_1LPT(a, k); }},
                                           {"D1mnu(a,k)", [this](double a, double k) { return get_Dmnu_1LPT(a, k); }}};
         if (transfers) {
-            // D1_Tk = T_cb(k, a) / T_cb(k, aini); D1mnu_Tk the same for the neutrinos (NaN without massive neutrinos)
+            // D1_Tk = T_cb(k, a) / T_cb(k, aini); D1mnu_Tk the same for the neutrinos (NaN without massive neutrinos,
+            // and outside the redshift range of the tables: the growth factors start deep in the radiation era)
             auto transfer_growth = [this](SIMCODE::TransferSpecies s, double a, double koverH0) {
+                const auto range = transfers->range();
+                if (a < range.amin or a > range.amax)
+                    return std::numeric_limits<double>::quiet_NaN();
                 const double k = koverH0 * H0_hmpc;
                 return transfers->density_over_k_mpc2(s, k, a) / transfers->density_over_k_mpc2(s, k, aini);
             };
@@ -390,10 +395,12 @@ class GravityModel {
                 // Before the tables (only with relativistic neutrinos at the start): not clustering
                 factor *= 1.0 - fnu;
             } else if (transfers) {
+                // (the growth ODE's steps can end a little after the tables: the value at their end)
+                const double at = std::min(a, transfers->range().amax);
                 const double T_nu =
-                    transfers->density_over_k_mpc2(SIMCODE::TransferSpecies::MassiveNeutrino, koverH0 * H0_hmpc, a);
+                    transfers->density_over_k_mpc2(SIMCODE::TransferSpecies::MassiveNeutrino, koverH0 * H0_hmpc, at);
                 const double T_cb =
-                    transfers->density_over_k_mpc2(SIMCODE::TransferSpecies::CDMBaryon, koverH0 * H0_hmpc, a);
+                    transfers->density_over_k_mpc2(SIMCODE::TransferSpecies::CDMBaryon, koverH0 * H0_hmpc, at);
                 factor *= (1.0 - fnu) + fnu * T_nu / T_cb;
             }
         }
@@ -598,10 +605,13 @@ class GravityModel {
             for (size_t i = 0; i < lks.size(); i++) {
                 const double k = std::exp(lks[i]) * H0_hmpc;
                 const double Tcb_ini = transfers->density_over_k_mpc2(SIMCODE::TransferSpecies::CDMBaryon, k, aini);
+                // The growth can start before the tables while the neutrinos are relativistic there (they do not
+                // cluster): the value at the start of the tables
+                const auto range = transfers->range();
                 for (size_t j = 0; j < xs.size(); j++)
-                    D1mnu[i][j] =
-                        transfers->density_over_k_mpc2(SIMCODE::TransferSpecies::MassiveNeutrino, k, std::exp(xs[j])) /
-                        Tcb_ini;
+                    D1mnu[i][j] = transfers->density_over_k_mpc2(SIMCODE::TransferSpecies::MassiveNeutrino, k,
+                                                                 std::clamp(std::exp(xs[j]), range.amin, range.amax)) /
+                                  Tcb_ini;
             }
             Dmnu_1LPT_of_logkoverH0_loga.create(lks, xs, D1mnu, "D1mnuLPT(log(k/H0),log(a))");
         }

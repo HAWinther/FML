@@ -10,7 +10,8 @@ cd tests && make run
 ```
 
 Needs MPI, FFTW and GSL (as the rest of FML, `../Makefile.config` / `Makefile.local`). The number of tasks must
-divide the PM grid `Nmesh`.
+divide the PM grid `Nmesh`. It is built with OpenMP (`USE_OMP = true`, the tree walk): with one MPI task per core
+set `OMP_NUM_THREADS=1`, else every task starts a thread per core (a node with 128 cores ran at a load of ~550).
 
 ## What it does
 
@@ -32,7 +33,9 @@ divide the PM grid `Nmesh`.
      `opening_angle`, or `relative` as GADGET-2 with `relative_tolerance` = ErrTolForceAcc) or the cell list
      (`backend = cell`) over local + ghost particles. Softening `softening` (Plummer-equivalent, in units of the mean
      particle spacing, comoving; the spline support is 2.8 times it), cutoff where the pair force is
-     `cutoff_tolerance` of Newton's.
+     `cutoff_tolerance` of Newton's. With CDM and baryon particles a particle and its *partner* (the particle of the
+     other species from the same lattice point, ID +- N) interact with the softening `softening_bc` (default 0.5
+     spacing; see below), all other pairs with `softening`.
 4. **Time stepping** (`timestep_method`):
    - `fixed` (default): kick-drift-kick with a common step, `nsteps` uniform in log(a) (plus the outputs), or
      `nsteps_between_outputs` (one number per output: uniform in log(a) from zini to the first output, then between
@@ -87,7 +90,9 @@ and `exchange_domain_ghosts` for a PeanoHilbert domain), with tests in `tests/te
   come closer than the spacing within a sheet, and the discrete lattice forces between them are not smoothed.
 - **Two fluids** (`twofluid`, 16^3 of each species, softening 1 spacing): LCDM: both species move together; coupled
   quintessence (beta = 0.3): D_b / D_c = 0.78396 against 0.78477 from the linear two-fluid growth; covariant dark
-  scattering (alpha = 1, w = -0.98): 1.0501 against 1.0514.
+  scattering (alpha = 1, w = -0.98): 1.0501 against 1.0514. The same with softening 1/30 and the partner softening
+  (`softening_bc = 0.5`): LCDM both species together, coupled quintessence 0.78142 (fixed and GADGET-2 steps); without
+  the partner softening the run is unstable (the test checks that it is off by more than 2%).
 - **GADGET-2 steps** (`gadget`): the plane wave with 40 PM steps and individual short-range steps follows Zel'dovich
   (2.2% in x, 2.5% in v) and the run with 160 common steps to 1.3e-3 of the amplitude; the two-fluid split with
   individual steps is the same as with common steps (0.78396). (Before the opening long-range kick was weighted for the
@@ -152,6 +157,44 @@ here (the geometric criterion accepts almost no nodes at this resolution: it is 
 cell list); the monopole alone biased the force low on the scale of the nodes (P(k) 4% low at k_Ny at z = 0), see
 `ShortRangeGravity/README.md`.
 
+## CDM and baryons: the partner softening (`softening_bc`)
+
+CDM and baryons start from the same lattice (`baryon_lattice = same`), so every baryon starts on top of its CDM
+partner, a few hundredths of a spacing away (the baryon-CDM difference of the displacements). With a force that resolves
+the spacing (softening 1/30) the pair is a harmonic oscillator with omega^2 ~ G m / eps^3, (spacing / eps)^3 ~ 3e4
+times the fluid's 4 pi G rho: each baryon locks onto its partner within a small fraction of a Hubble time. The
+baryon-CDM split is lost (P_b / P_c = 1.000 at z = 3 in LCDM, linear theory 0.96) and, as the baryons catch up early,
+the total CDM+baryon P(k) grows ~2% too much (256^3 in 512 Mpc/h). With a fifth force on the CDM (coupled
+quintessence, FDS) the physical split it builds up is suppressed too.
+
+The fix softens only the partner pair: the force of every particle is that of `softening`, plus, for its partner
+(within the cutoff, so among the sources), the difference of the pair force with the support 2.8 `softening_bc` / N
+and with `softening` (the long-range parts cancel). Softening *all* CDM-baryon pairs instead fixes the split on large
+scales only with a softening that smooths the baryon-CDM force over half a spacing, which suppresses the baryons at
+k ~ 1 / spacing (P_b / P_c 5% low and the total 3-4% low at k = 0.2 h/Mpc for 64^3 in 512 Mpc/h) and makes the species
+differ in LCDM. Tests (`twofluid`, plane wave, softening 1/30, coupled quintessence beta = 0.3; and 64^3 in 512 Mpc/h,
+z = 24 -> 0, LCDM and FDS c' = 0.1, against the linear P_b / P_c of the transfer tables and a one-fluid run):
+
+| `softening_bc` (spacing) | plane wave D_b / D_c (linear 0.785) | LCDM P_b / P_c, k = 0.05, z = 3 / 0 (linear 0.962 / 0.988) | FDS P_b / P_c, z = 3 / 1 / 0 (linear 0.911 / 0.927 / 0.935) | P_tot / P_1f - 1 (k <= 0.5 h/Mpc) |
+|---|---|---|---|---|
+| 1/30 (no partner softening) | 0.19-0.45 (unstable with 40 steps) | 1.026 / 0.991 | 1.042 / 1.008 / 0.996 | +1 to +8% |
+| 0.357 | 0.837 | 0.991 / 1.002 | 0.953 / 0.966 / 0.971 | < 0.2% |
+| **0.5 (default)** | **0.781** | **0.961 / 0.987** | **0.910 / 0.929 / 0.945** | **< 0.4%** |
+| 0.714 | 0.754 | 0.946 / 0.975 | 0.890 / 0.908 / 0.929 | < 0.6% |
+| 1.0 | 0.744 | 0.940 / 0.971 | 0.883 / 0.900 / 0.922 | < 0.6% |
+
+A smaller value leaves the partners locked, a larger one removes the partner's share of the physical (fluid) restoring
+force and the split overshoots. The support 2.8 `softening_bc` / N must be within the short-range cutoff (~5.5 r_s:
+`asmth` 1.25 with `Nmesh` = 2 N gives 3.4 spacings). In LCDM the partners stay together exactly (the plane wave: D_b =
+D_c to 1e-16). Particles from a GADGET file are one species (no partners).
+
+At production resolution (LCDM, 256^3 of each species in 512 Mpc/h, z = 24 -> 0, PM 512^3, softening 1/30, GADGET-2
+steps): P_b / P_c = 0.973 / 0.980 / 0.983 at z = 3 / 2 / 1.5 for k = 0.03-0.25 h/Mpc (linear 0.974 / 0.980 / 0.983),
+and the total P(k) equals that of a one-fluid run from the same initial conditions to 1e-4 for k < 0.75 h/Mpc and to
+0.3% up to k = 2 h/Mpc at all redshifts. Without the partner softening P_b / P_c was 1.000-1.002 and the total 1.0-1.8%
+(z = 3-1.5) and 2.6% (z = 0) above the one-fluid run. Costs: the partners are found in a hash map of the sources at
+each force evaluation; the run took 70 min on 128 tasks (one-fluid 30 min).
+
 ## Limitations / next steps
 
 - **Individual time steps:** the ghosts and the tree are rebuilt at every sub-step (GADGET-2 drifts the tree nodes
@@ -159,8 +202,4 @@ cell list); the monopole alone biased the force low on the scale of the nodes (P
 - **Tree performance:** the relative opening criterion (GADGET-2) is 1.6-1.8 times faster than the cell list on the
   reference runs; the walk itself (recursive, per target) and the ghosts / tree rebuilt at every (sub-)step are next.
   Full quadrupoles (only the trace is included) would allow larger nodes.
-- **CDM and baryons on the same lattice:** with a force that resolves the particle spacing each baryon is pulled back
-  to its CDM partner, which damps the CDM-baryon difference (the split of coupled quintessence is 0.916 instead of
-  0.785 with softening 1/4 spacing on the plane wave). Use a softening of about the spacing for two species, or the
-  offset lattice; a proper treatment (e.g. adaptive softening, Angulo et al. 2013) is open.
 - Load balancing by work (now by particle count), timings and memory at larger N, comparison with GADGET-4.

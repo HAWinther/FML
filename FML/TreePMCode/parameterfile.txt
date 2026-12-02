@@ -27,6 +27,8 @@ assignment = CIC       # PM density assignment and force interpolation (NGP, CIC
 deconvolve = true      # Divide out the window of the assignment and interpolation
 asmth      = 1.25      # The force split r_s in PM cells (GADGET-2's ASMTH)
 softening  = 0.0333    # Plummer-equivalent softening in units of the mean particle spacing (comoving)
+# softening_bc = 0.5    # CDM and baryons: the softening of a particle and its partner (the particle of the other
+                       # species from the same lattice point), in the same units; all other pairs have softening
 cutoff_tolerance = 1e-4 # Short-range pair force at the cutoff relative to Newton
 backend    = tree      # tree (monopole octree) or cell (cell list)
 opening_angle = 0.5    # Tree opening angle (0: exact)

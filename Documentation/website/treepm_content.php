@@ -10,7 +10,8 @@
 <a href="#Overview">1. TreePMCode: a TreePM N-body code</a><br>
 <a href="#Steps">2. Time stepping</a><br>
 <a href="#Reference">3. Against SimulationCode's TreePM and EuclidEmulator2</a><br>
-<a href="#Limitations">4. Tests and limitations</a><br>
+<a href="#Baryons">4. CDM and baryons: the partner softening</a><br>
+<a href="#Limitations">5. Tests and limitations</a><br>
 </p>
 
 <header class="entry-header text-center">
@@ -29,7 +30,7 @@ cd tests &amp;&amp; make run
 <ul>
 <li><b>Initial conditions</b>: 1LPT/2LPT from a linear $P(k)$ at $z = 0$ or from transfer functions (<tt>transfer_file</tt>, <tt>transfer_source = tables | camb | class</tt>), CDM and baryons from their own transfer functions (<tt>particle_baryons</tt>, <tt>baryon_lattice = same | offset</tt>), or the particles of a GADGET file (<tt>ic_gadget_file</tt>).</li>
 <li><b>Domain</b>: the particles live on a Peano&ndash;Hilbert domain, rebuilt with equal particles per task every (PM) step.</li>
-<li><b>Gravity</b>, split with a Gaussian of scale $r_s$ = <tt>asmth</tt> PM cells as in GADGET-2. The long range: the density deposited on the <tt>Nmesh</tt>$^3$ slab grid from the Hilbert domain, the filtered Poisson equation with the window deconvolved, and the force interpolated back by gathering the part of the grid each task needs. The short range, with the <a href="shortrange.php" style="display: inline">ShortRangeGravity</a> kernels, over the ghosts within the cutoff: the octree (<tt>backend = tree</tt>; <tt>opening_criterion = geometric</tt> with <tt>opening_angle</tt>, or <tt>relative</tt> as GADGET-2 with <tt>relative_tolerance</tt>) or the cell list (<tt>backend = cell</tt>). <tt>softening</tt> is Plummer-equivalent in units of the mean particle spacing.</li>
+<li><b>Gravity</b>, split with a Gaussian of scale $r_s$ = <tt>asmth</tt> PM cells as in GADGET-2. The long range: the density deposited on the <tt>Nmesh</tt>$^3$ slab grid from the Hilbert domain, the filtered Poisson equation with the window deconvolved, and the force interpolated back by gathering the part of the grid each task needs. The short range, with the <a href="shortrange.php" style="display: inline">ShortRangeGravity</a> kernels, over the ghosts within the cutoff: the octree (<tt>backend = tree</tt>; <tt>opening_criterion = geometric</tt> with <tt>opening_angle</tt>, or <tt>relative</tt> as GADGET-2 with <tt>relative_tolerance</tt>) or the cell list (<tt>backend = cell</tt>). <tt>softening</tt> is Plummer-equivalent in units of the mean particle spacing. With CDM and baryons a particle and its partner (the particle of the other species from the same lattice point) interact with <tt>softening_bc</tt> instead (see <a href="#Baryons" style="display: inline">below</a>).</li>
 <li><b>Models</b> (as AMRCode): $\Lambda$CDM, coupled quintessence and the Fading Dark Sector, and covariantised dark scattering. With two species the source is weighted by $f_c(a)$ and $f_b(a)$, and with coupled quintessence the CDM also feels $2\beta^2 f_c$ times the force of the CDM alone.</li>
 <li><b>Outputs</b>: $P(k)$ (of every species with two), GADGET files and images at the output redshifts.</li>
 </ul>
@@ -39,6 +40,7 @@ box        = 256.0
 Nmesh      = 512        # the number of tasks must divide it
 asmth      = 1.25       # r_s in PM cells
 softening  = 0.0333     # in units of the mean particle spacing
+softening_bc = 0.5      # CDM and baryons: the partner pairs
 backend    = tree
 opening_criterion  = relative
 relative_tolerance = 0.005
@@ -78,6 +80,24 @@ Against <a href="https://arxiv.org/abs/2010.11288" style="display: inline">Eucli
 
 <hr/>
 <header class="entry-header text-center">
+  <h1 class="entry-title" id="Baryons">CDM and baryons: the partner softening</h1>
+</header>
+<hr/>
+
+<p>
+With <tt>baryon_lattice = same</tt> every baryon starts on top of its CDM partner, a few hundredths of a particle spacing $\Delta$ away. With a force that resolves the spacing (softening $\epsilon = \Delta/30$) the pair is a harmonic oscillator with $\omega^2 \sim G m/\epsilon^3$, about $(\Delta/\epsilon)^3 \sim 3\times 10^4$ times the restoring force $4\pi G\bar\rho$ of the fluid. Each baryon then locks onto its partner within a small fraction of a Hubble time: the baryon&ndash;CDM split is lost ($P_b/P_c = 1.000$ at $z = 3$ in $\Lambda$CDM, linear theory 0.97), the baryons catch up too early and the total $P(k)$ grows about 2% too much. With a fifth force on the CDM (coupled quintessence, the Fading Dark Sector) the split it builds up is suppressed as well.
+</p>
+<p>
+TreePMCode therefore softens only the force between partners: every particle gets the force with <tt>softening</tt>, plus, for its partner, the difference between the pair force with <tt>softening_bc</tt> (default 0.5 spacing) and with <tt>softening</tt>. Softening all CDM&ndash;baryon pairs instead suppresses the baryons at $k \sim 1/\Delta$. Results:
+</p>
+<ul>
+<li>Plane wave, coupled quintessence $\beta = 0.3$, softening 1/30: $D_b/D_c = 0.781$ against 0.785 from linear theory (without the partner softening the run is unstable).</li>
+<li>$64^3$ in 512 Mpc/$h$: $P_b/P_c$ within 0.2% of linear theory for $\Lambda$CDM ($z = 3$&ndash;0) and for the Fading Dark Sector with $c' = 0.1$ at $z = 3$ and 1 (a 1% weaker split at $z = 0$); the total $P(k)$ equals a one-fluid run to 0.4%.</li>
+<li>$256^3$ in 512 Mpc/$h$ ($\Lambda$CDM): $P_b/P_c$ equal to linear theory to $10^{-3}$ for $k &lt; 0.25\,h$/Mpc, and the total $P(k)$ equal to the one-fluid run to $10^{-4}$.</li>
+</ul>
+
+<hr/>
+<header class="entry-header text-center">
   <h1 class="entry-title" id="Limitations">Tests and limitations</h1>
 </header>
 <hr/>
@@ -87,7 +107,7 @@ Against <a href="https://arxiv.org/abs/2010.11288" style="display: inline">Eucli
   <ul>
   <li>The force of a Gaussian blob against the exact periodic force: rms errors of 3.7% down to 0.4% (the particle noise).</li>
   <li>A Zel'dovich plane wave: 2.2% in $x$ and 2.5% in $v$, the same on 1, 2 and 4 tasks to 14 digits.</li>
-  <li>The CDM&ndash;baryon growth with coupled quintessence and dark scattering against the linear two-fluid growth: within 0.1%.</li>
+  <li>The CDM&ndash;baryon growth with coupled quintessence and dark scattering against the linear two-fluid growth: within 0.1%, also with softening 1/30 and the partner softening (0.4%).</li>
   <li>GADGET steps against 160 common steps.</li>
   </ul></li>
 <li><b>Limitations</b>:
@@ -95,6 +115,7 @@ Against <a href="https://arxiv.org/abs/2010.11288" style="display: inline">Eucli
   <li>The ghosts and the tree are rebuilt at every short-range sub-step (GADGET-2 drifts the tree nodes).</li>
   <li>The load is balanced by particle count, not by work.</li>
   <li>The number of tasks must divide <tt>Nmesh</tt>.</li>
-  <li>With CDM and baryons on the same lattice, a force that resolves the particle spacing damps the CDM&ndash;baryon relative mode. Use a softening of about the spacing, or the offset lattice.</li>
+  <li>The relative mode carried by displacements is still scrambled in collapsed regions (see SimulationCode's <a href="https://github.com/HAWinther/FML/blob/master/FML/SimulationCode/SPECIES.md" style="display: inline">SPECIES.md</a>).</li>
+  <li>The code is built with OpenMP: with one MPI task per core set <tt>OMP_NUM_THREADS=1</tt>.</li>
   </ul></li>
 </ul>

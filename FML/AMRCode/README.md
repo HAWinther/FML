@@ -119,7 +119,9 @@ Units: positions in [0,1), velocities `v = a^2 dx/dt / (H0 B)` (FML's convention
    `nbody --write-transfers` with the Einstein-Boltzmann solver, checked against OmegaB, OmegaM, h and the model; the
    background radiation `OmegaR` is then taken from the tables), a CAMB info file (`camb`) or a CLASS run (`class`,
    `class_gauge`), with their amplitude (`A_s`; `pk_file` / `sigma8` are not used). `transfer_file` also works with one
-   set of particles (the same delta_cb field: the same seed gives the same phases).
+   set of particles (the same delta_cb field: the same seed gives the same phases). The tables must reach zini: a
+   redshift outside them is an error (`TransferProviders/README.md`; tables from `nbody --write-transfers` start at
+   half the initial scale factor of the SimulationCode parameter file they were made with).
    The density is that of all the CDM+baryons, each species weighted by f_c(a), f_b(a); the refinement counts a
    CDM-baryon pair as one particle, so the grid is that of a one-fluid run. The baryons are collisionless (no
    hydrodynamics). With coupled quintessence / FDS the CDM also feels the fifth force 2 beta^2 f_c(a) of the CDM
@@ -134,7 +136,10 @@ Units: positions in [0,1), velocities `v = a^2 dx/dt / (H0 B)` (FML's convention
      within 0.6% of linear theory.
    - 128 Mpc/h, coupled quintessence: the baryon-CDM split on large scales is smaller than linear (0.951 against
      0.932 at k = 0.06, z = 0; PM 0.964): the nonlinear evolution of the relative mode, independent of levelmax (7 or
-     10). On small scales (k > 1) the split depends on the lattice set-up (0.907 same, 0.920 offset at k = 2.5):
+     10). Part of it may be discreteness instead: the CDM-baryon partners share a cell of the base level (the cell is
+     the spacing), whose force couples them more strongly than the fluid would (TreePMCode, where the partner pairs
+     are softened, keeps more of the split; SimulationCode's SPECIES.md). Not tested: a run with levelmin + 1, or with
+     the offset lattice, would show whether the large-scale split depends on it. On small scales (k > 1) the split depends on the lattice set-up (0.907 same, 0.920 offset at k = 2.5):
      discreteness of the CDM-baryon pairs.
    - Cost (2 cores, CQ): 5m07s against 2m10s with one species (twice the particles and the second Poisson solve);
      LCDM 2m06s against 1m20s.

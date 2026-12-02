@@ -1,5 +1,5 @@
 \chapter{Short-range forces: P$^3$M, TreePM and AMR}\label{ch:short-range}
-\chapterstatus{written}{2026-11-26}
+\chapterstatus{written}{2026-12-02}
 
 A PM force is accurate only on scales several cells above the mesh spacing. To resolve gravity below the mesh scale,
 \fml{} splits the force into a long-range part, computed on the mesh, and a short-range part, summed over particle
@@ -271,7 +271,9 @@ with $P(a)$ the Poisson factor and $\Gamma$ the friction of the model.
       needs); the short range over the ghosts within the cutoff (\code{exchange_domain_ghosts}) with the octree
       (\param{backend} \code{= tree}; \param{opening_criterion} \code{= geometric} with \param{opening_angle}, or
       \code{relative} with \param{relative_tolerance}) or the cell list (\code{cell}). \param{softening} is
-      Plummer-equivalent in units of the mean particle spacing (the spline support is 2.8 times it).
+      Plummer-equivalent in units of the mean particle spacing (the spline support is 2.8 times it). With CDM and
+      baryons a particle and its \emph{partner}, the particle of the other species from the same lattice point, interact
+      with the softening \param{softening_bc} (default 0.5 spacing; below).
 \item \emph{Time stepping} (\param{timestep_method}): \code{fixed}, kick--drift--kick with a common step uniform in
       $\ln a$ (\param{nsteps}, or \param{nsteps_between_outputs}); or \code{gadget}, as GADGET-2: the PM step limited by
       the rms displacement (\param{max_rms_displacement} of $\min(\text{spacing},r_s)$) and \param{max_dlna}, and
@@ -290,6 +292,7 @@ box        = 256.0
 Nmesh      = 512        # the number of tasks must divide it
 asmth      = 1.25       # r_s in PM cells
 softening  = 0.0333     # in units of the mean particle spacing
+softening_bc = 0.5      # CDM and baryons: the partner pairs
 backend    = tree
 opening_criterion  = relative
 relative_tolerance = 0.005
@@ -297,11 +300,30 @@ timestep_method    = gadget
 output_redshifts   = 1, 0
 \end{paramfile}
 
+\paragraph*{CDM and baryons: the partner softening.} With \param{baryon_lattice} \code{= same} every baryon starts on top
+of its CDM partner, a few hundredths of a spacing $\Delta$ away. With a force that resolves the spacing the pair is a
+harmonic oscillator with $\omega^2\sim Gm/\epsilon^3$, $(\Delta/\epsilon)^3\sim3\times10^4$ times the fluid's
+$4\pi G\bar\rho$ for $\epsilon=\Delta/30$: each baryon locks onto its partner within a small fraction of a Hubble time.
+The baryon--CDM split is lost ($P_b/P_c=1.000$ at $z=3$ in $\Lambda$CDM, linear 0.97), the baryons catch up too early
+and the total $P(k)$ grows $\sim2\%$ too much ($256^3$ in $512\Mpch$); with a fifth force on the CDM its split is
+suppressed too. The force of every particle is therefore that with \param{softening}, plus, for its partner (IDs
+$i$ and $i\pm N$; within the cutoff, so among the sources), the difference of the pair force with the support
+$2.8\,$\param{softening_bc}$\,\Delta$ and with \param{softening} (the long-range parts cancel). Softening \emph{all}
+CDM--baryon pairs instead fixes the large-scale split only with a softening that suppresses the baryons at
+$k\sim1/\Delta$ and makes the species differ in $\Lambda$CDM. A smaller \param{softening_bc} than 0.5 leaves the partners
+partly locked, a larger one removes the partner's share of the physical restoring force (the split overshoots).
+
 \begin{validation}[Validation: TreePMCode]
 \file{TreePMCode/tests} (1, 2 and 4 tasks): the force of a Gaussian blob against the exact periodic force (rms errors
 3.7/2.1/1.3/0.4\% at $r/\sigma$ in $[0.5,1)$/$[1,2)$/$[2,4)$/$[4,8)$, the particle noise); a Zel'dovich plane wave
 (2.2\% in $x$, 2.5\% in $v$, the same on 1, 2 and 4 tasks to 14 digits); the CDM--baryon growth with coupled
-quintessence and dark scattering against the linear two-fluid growth (0.1\%); GADGET steps against 160 common steps.
+quintessence and dark scattering against the linear two-fluid growth (0.1\%); the same with softening 1/30 and the
+partner softening ($D_b/D_c=0.7814$ against 0.7848 for $\beta=0.3$; without it the run is unstable, 0.19--0.45); GADGET
+steps against 160 common steps. CDM and baryons in $512\Mpch$ from $z=24$ with tables of the Einstein--Boltzmann solver:
+$64^3$, $P_b/P_c$ within 0.2\% of linear for $\Lambda$CDM ($z=3$--0) and for the Fading Dark Sector with $c'=0.1$ at
+$z=3$ and 1 (a 1\% weaker split at $z=0$), the total equal to a one-fluid run to $<0.4\%$; $256^3$ ($\Lambda$CDM),
+$P_b/P_c$ equal to linear to $10^{-3}$ for $k<0.25\hMpc$ at $z=3$--1.5 and the total equal to the one-fluid run to
+$10^{-4}$ ($k<0.75\hMpc$).
 
 Against the SimulationCode TreePM reference runs (\cref{sec:sr-simcode}): with \param{deconvolve} \code{= false}, as
 they were run, TreePMCode reproduces them to 0.3\% at all $k$. With the window deconvolved the result no longer depends
@@ -319,6 +341,7 @@ $k\sim1\hMpc$.
 
 \begin{caveat}
 The ghosts and the tree are rebuilt at every short-range sub-step (GADGET-2 drifts the tree nodes); the load is
-balanced by particle count, not work. With CDM and baryons on the same lattice, a force that resolves the particle
-spacing damps the CDM--baryon relative mode; use a softening of about the spacing or the offset lattice.
+balanced by particle count, not work. The partner softening fixes the coupling of the pairs that start together; the
+relative mode carried by displacements is still scrambled in collapsed regions (\file{SimulationCode/SPECIES.md}).
+TreePMCode is built with OpenMP: with one MPI task per core set \code{OMP_NUM_THREADS=1}.
 \end{caveat}
