@@ -5,7 +5,7 @@
 //   - the values at the nodes (density and velocity, CDM+baryons weighted by Omegab and OmegaCDM, CAMB's total
 //     column), between the nodes (the bicubic interpolation) and the growth rate dlog(delta)/dlog(a)
 //   - above the largest k of the tables the power law through the end (exact for B ~ k^-2)
-//   - the redshift range, the growth rate beyond the tables (the value at the end)
+//   - the redshift range, a query beyond the redshift range of the tables is an error
 //   - an infofile not ordered in redshift, files next to the infofile, the columns by position (13 and 7) and by name
 //   TransferTablesFile (write_transfer_tables / read_transfer_tables): the round trip, the metadata and errors
 // The comparison with CLASS and the gauge conversion are in TransferProviders/tests (they need generated data)
@@ -174,10 +174,15 @@ int main() {
     check_local(std::fabs(zmin) < 1e-12 and std::fabs(zmax - 200.0) < 1e-10,
                 "CAMB: redshift range of the tables [" + num(zmin, 3) + ", " + num(zmax, 3) + "]");
 
-    // Growth rate beyond the tables: the value at the end (not an extrapolation)
+    // Beyond the redshift range of the tables: an error (no extrapolation in time), at the end of the tables: a value
     const double f200 = td.density_growth_rate(Species::CDMBaryon, 0.1, 1.0 / 201.0);
-    const double f332 = td.density_growth_rate(Species::CDMBaryon, 0.1, 1.0 / 333.0);
-    check_local(f332 == f200, "CAMB: growth rate beyond the tables = the value at z = 200 (" + num(f332, 3) + ")");
+    check_local(std::isfinite(f200), "CAMB: growth rate at z = 200, the end of the tables (" + num(f200, 3) + ")");
+    const bool rejected =
+        FML::TESTS::throws_with<std::out_of_range>(
+            [&] { td.density_growth_rate(Species::CDMBaryon, 0.1, 1.0 / 333.0); }, "outside the redshift range") and
+        FML::TESTS::throws_with<std::out_of_range>(
+            [&] { td.density_transfer(Species::CDM, 0.1, 1.0 / 333.0); }, "outside the redshift range");
+    check_local(rejected, "CAMB: a query at z = 332, beyond the tables (z <= 200), is an error");
 
     // The same tables from an infofile not ordered in redshift, from files next to the infofile (the folder of the
     // infofile does not exist) and read by position (13 columns; 7: no velocities)
