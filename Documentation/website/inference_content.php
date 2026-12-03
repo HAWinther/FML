@@ -11,12 +11,13 @@
 <a href="#Metropolis">2. Adaptive Metropolis&ndash;Hastings (FML::MCMC::Sampler)</a><br>
 <a href="#Minimizer">3. Best fits, profile likelihoods and Hessians (FML::MCMC::Minimizer)</a><br>
 <a href="#HMC">4. Hamiltonian Monte Carlo (FML::MCMC::run_hmc)</a><br>
-<a href="#Diagnostics">5. Convergence diagnostics</a><br>
-<a href="#Fitting">6. Cosmological parameter fits (CosmologyFitting)</a><br>
-<a href="#Emulator">7. The EuclidEmulator2</a><br>
-<a href="#NeuralNetwork">8. Trainable neural-network emulators</a><br>
-<a href="#CosmicShear">9. Tomographic cosmic shear and COSEBIs</a><br>
-<a href="#References">10. Method references and scope</a><br>
+<a href="#MCLMC">5. Microcanonical samplers: MCLMC and MAMS (FML::MCMC::run_mclmc)</a><br>
+<a href="#Diagnostics">6. Convergence diagnostics</a><br>
+<a href="#Fitting">7. Cosmological parameter fits (CosmologyFitting)</a><br>
+<a href="#Emulator">8. The EuclidEmulator2</a><br>
+<a href="#NeuralNetwork">9. Trainable neural-network emulators</a><br>
+<a href="#CosmicShear">10. Tomographic cosmic shear and COSEBIs</a><br>
+<a href="#References">11. Method references and scope</a><br>
 </p>
 
 <header class="entry-header text-center">
@@ -101,6 +102,41 @@ auto x0 = recorded_column(r, 0); // post-warmup samples of parameter 0</pre>
 </div>
 
 <p>The generic HMC engine now exposes <tt>HMCState</tt> and <tt>HMCRunControl</tt> for bounded runs and exact continuation at trajectory boundaries, with a versioned state codec in <tt>HMCCheckpoint.h</tt>. Applications supply their target identity and storage policy. The <a href="fieldlevel.php#Outputs" style="display: inline">field-level wrapper</a> adds collective per-rank checkpoint files and restart validation; see the <a href="https://github.com/HAWinther/FML/blob/master/FML/MCMC/README.md#hmc-checkpoint-state" style="display: inline">HMC state contract</a>.</p>
+
+<header class="entry-header text-center">
+  <h1 class="entry-title" id="MCLMC">Microcanonical samplers: MCLMC and MAMS</h1>
+</header>
+<hr/>
+
+<p>
+<tt>MCLMC.h</tt> (header-only, same potential, recorder and MPI hooks as <tt>run_hmc</tt>) provides the microcanonical samplers of Robnik et al. Instead of drawing a momentum from a Gaussian, the velocity $\vec u$ has unit length and follows the isokinetic dynamics
+$$\dot{\vec x} = \vec u,\qquad \dot{\vec u} = -\frac{1}{d-1}\left(I - \vec u\vec u^T\right)\nabla U,$$
+integrated with the minimal-norm (McLachlan) scheme, two gradients per step, and a closed-form velocity update whose kinetic-energy change enters the energy error $\Delta E$ of a step. Two variants:
+</p>
+<ul>
+<li><b>MCLMC</b> (Robnik, De Luca, Silverstein &amp; Seljak 2023, <a href="https://arxiv.org/abs/2212.08549" style="display: inline">arXiv:2212.08549</a>; Robnik &amp; Seljak 2024, <a href="https://arxiv.org/abs/2303.18221" style="display: inline">arXiv:2303.18221</a>): after every step the velocity is partially refreshed, $\vec u\to(\vec u + \nu\vec\xi)/|\cdot|$ with $\nu = \sqrt{(e^{2\epsilon/L}-1)/d}$, and there is no accept/reject. The step size is tuned so that the mean energy-error variance per dimension $\langle\Delta E^2\rangle/d$ equals a target; the stationary distribution is biased by an amount that shrinks with the step.</li>
+<li><b>MAMS</b> (Robnik, Cohn-Gordon &amp; Seljak 2025, <a href="https://arxiv.org/abs/2503.01707" style="display: inline">arXiv:2503.01707</a>): every trajectory starts with a full velocity refresh, runs $n\approx L/\epsilon$ steps (jittered) and is accepted with probability $\min[1, e^{-\Delta E}]$, which makes it exact. The step size is tuned by dual averaging towards an acceptance of 0.9.</li>
+</ul>
+<p>
+The trajectory (MAMS) or momentum-decoherence (MCLMC) length $L$ defaults to $\sqrt d$ and is set at the end of warmup to $\sqrt{\sum_i{\rm Var}\,z_i}$. Preconditioning is a fixed linear change of variables: an operator $M^{-1/2}$ on a large block (e.g. a Fourier-diagonal filter for a field) and a diagonal on the parameters. Bounded parameters reflect at the bounds.
+</p>
+<p>
+<b>Caution with the unadjusted sampler.</b> The per-dimension energy error is an average, and it can hide a large error in a few slow directions. In a 262 144-dimensional field-level problem, MCLMC tuned to $\langle\Delta E^2\rangle/d = 10^{-5}$ (and $10^{-6}$) biased the amplitude parameter by about 30%, while MAMS and MCLMC with a four times smaller fixed step agreed with a Gibbs sampler. Prefer MAMS unless an unadjusted result has been checked.
+</p>
+<div style="text-align: center">
+  <div style="width:700px;display: inline-block;text-align: left">
+    <pre class="prettyprint">
+#include &lt;FML/MCMC/MCLMC.h&gt;
+using namespace FML::MCMC;
+MCLMCOptions opt;
+opt.adjustment = MCLMCAdjustment::Metropolis; // MAMS; Unadjusted = MCLMC
+opt.warmup = 300;                             // trajectories (MAMS) or steps (MCLMC)
+opt.samples = 2000;
+opt.lower = {-10, 0};                         // optional bounds (reflection)
+opt.upper = {10, 5};
+MCLMCResult r = run_mclmc(U, {0.1, 0.1}, MCLMCPreconditioner{}, opt); // U as for run_hmc</pre>
+  </div>
+</div>
 
 <header class="entry-header text-center">
   <h1 class="entry-title" id="Diagnostics">Convergence diagnostics</h1>

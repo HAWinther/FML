@@ -1,13 +1,13 @@
 \chapter{Sampling, optimisation and cosmology fitting}\label{ch:sampling-fitting}
 \chapterstatus{written}{2026-11-20}
 
-General samplers and optimisers for any posterior (adaptive Metropolis--Hastings, Hamiltonian Monte Carlo, Nelder--Mead with profile
+General samplers and optimisers for any posterior (adaptive Metropolis--Hastings, Hamiltonian Monte Carlo, microcanonical samplers, Nelder--Mead with profile
 likelihoods), convergence diagnostics, and the program \file{./mcmc} that fits cosmological parameters to supernova, BAO and CMB data with
 the Einstein--Boltzmann solver as the theory.
 
 \begin{modulebox}{MCMC, CosmologyFitting}
 \nsp{FML::MCMC}: \file{MCMC/Posterior.h} (\cls{Posterior}, \cls{SampledParameter}), \file{MCMC/Sampler.h} (\cls{Sampler}), \file{MCMC/Minimizer.h}
-(\cls{Minimizer}), \file{MCMC/HMC.h} (\code{run_hmc}, \cls{HMCOptions}, \cls{HMCMass}), \file{MCMC/HMCCheckpoint.h}, \file{MCMC/Diagnostics.h}
+(\cls{Minimizer}), \file{MCMC/HMC.h} (\code{run_hmc}, \cls{HMCOptions}, \cls{HMCMass}), \file{MCMC/HMCCheckpoint.h}, \file{MCMC/MCLMC.h} (\code{run_mclmc}, \cls{MCLMCOptions}, \cls{MCLMCPreconditioner}), \file{MCMC/Diagnostics.h}
 (\code{diagnose_chains}), \file{MCMC/Parallel.h}. \nsp{FML::COSMOLOGY::FITTING}: \file{CosmologyFitting/Theory.h}, \file{Likelihoods.h},
 \file{SampledParameterMap.h}; the program \file{CosmologyFitting/mcmc} with parameter files in \file{params/} and data in \file{external/}.\par
 Documentation: \file{MCMC/README.md}, \file{CosmologyFitting/README.md}. Tests: \file{MCMC/tests}, \file{CosmologyFitting/tests}.
@@ -33,6 +33,20 @@ recorded) followed by parameters with a diagonal mass adapted in Stan's windows.
 averaging \cite{HoffmanGelman2014} to a target acceptance; bounds are handled by reflection; divergences are counted. \cls{HMCState} holds the complete state
 (including the random generator and adaptation) for exact continuation, with a versioned, checksummed binary codec.
 
+\section{Microcanonical samplers: MCLMC and MAMS}\label{sec:fit-mclmc}
+
+\file{MCLMC.h} uses the same potential, recorder and execution hooks as \file{HMC.h}. The velocity $\vec u$ has unit length and follows the isokinetic
+dynamics $\dot{\vec x}=\vec u$, $\dot{\vec u}=-(I-\vec u\vec u^T)\nabla U/(d-1)$, integrated with the minimal-norm (McLachlan) scheme, two gradients per step and a
+closed-form velocity update; the energy error $\Delta E$ of a step includes the kinetic change of the velocity updates. The unadjusted sampler MCLMC
+\cite{Robnik2023MCHMC,RobnikSeljak2024MCLMC} refreshes the velocity partially after every step, $\vec u\to(\vec u+\nu\vec\xi)/|\cdot|$ with
+$\nu=\sqrt{(e^{2\epsilon/L}-1)/d}$, without accept/reject; the step is tuned so that $\langle\Delta E^2\rangle/d$ equals a target, and the bias shrinks with the
+step. MAMS \cite{Robnik2025MAMS} refreshes the velocity fully at the start of each trajectory of $n\approx L/\epsilon$ (jittered) steps and accepts with
+$\min(1,e^{-\Delta E})$, which is exact; its step is tuned by dual averaging to an acceptance of 0.9. $L$ defaults to $\sqrt d$ and is set at the end of
+warmup to $\sqrt{\sum_i{\rm Var}\,z_i}$. Preconditioning is a fixed linear change of variables (an operator $M^{-1/2}$ on a custom block, a diagonal on the
+parameters); bounded parameters reflect. The per-dimension energy error can hide a large error in a few slow directions: in a $262\,144$-dimensional
+field-level problem MCLMC tuned to $\langle\Delta E^2\rangle/d=10^{-5}$ biased the amplitude by about 30\%, while MAMS agreed with a Gibbs sampler. Prefer
+MAMS unless an unadjusted result has been checked.
+
 \section{Optimisation and profiles}\label{sec:fit-minimizer}
 
 \cls{Minimizer} maximises the posterior with the Nelder--Mead simplex with adaptive coefficients \cite{GaoHan2012} in coordinates whitened by a covariance,
@@ -49,7 +63,8 @@ than numbers. $\hat R<1.01$ and ESS above $\sim100$ per chain are screening crit
 
 \begin{validation}[Validation: samplers]
 Sampler: correlated Gaussians, priors, rejected regions, GetDist output, fast/slow and checkpoint/resume. HMC: diagonal mass adaptation over six decades of
-variance, an operator mass block coupled to parameters, reflection at bounds. Minimiser: a 4D Gaussian with a prior (maximum to $<0.005\sigma$), Rosenbrock
+variance, an operator mass block coupled to parameters, reflection at bounds. MCLMC/MAMS: moments of a 60-dimensional Gaussian with operator and
+diagonal preconditioners and without, a reflected half-normal parameter, the tuned energy error, reproducibility. Minimiser: a 4D Gaussian with a prior (maximum to $<0.005\sigma$), Rosenbrock
 ($2\times10^{-5}$), a maximum on a prior boundary, two peaks, fast/slow, exact profile and Hessian covariance. Diagnostics: fixtures from ArviZ 0.21.0.
 \end{validation}
 

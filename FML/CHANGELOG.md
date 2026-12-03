@@ -5,6 +5,22 @@ The entries below are relative to upstream commit `f9f666a` (April 2026).
 
 ## [Unreleased]
 
+### MCMC: microcanonical samplers MCLMC and MAMS (MCMC/MCLMC.h)
+- Header-only `run_mclmc` with the potential, recorder and `HMCExecution` hooks of `run_hmc`: isokinetic dynamics with
+  the minimal-norm (McLachlan) integrator. `MCLMCAdjustment::Unadjusted` is MCLMC (Robnik et al. 2023; Robnik & Seljak
+  2024): partial velocity refresh after each step, step size tuned to a target energy-error variance per dimension
+  (the mean, not a typical value: the end of warmup rescales the step for the heavy tail). `MCLMCAdjustment::Metropolis`
+  is MAMS (Robnik, Cohn-Gordon & Seljak 2025): full refresh per trajectory, accept/reject on the energy error, dual
+  averaging to acceptance 0.9. L defaults to sqrt(d) and is adapted to sqrt(sum Var z) at the end of warmup.
+  Fixed preconditioner (operator block + diagonal parameters), reflection at parameter bounds.
+- The unadjusted sampler can be biased in slow directions although the per-dimension energy error is small: in a
+  262144-dimensional field-level problem (FieldLevel, bias-marginalized cubic model) EEVPD 1e-5 and 1e-6 biased the
+  amplitude by ~30%, while MAMS and a 4x smaller fixed step agreed with a Gibbs sampler. The README says so.
+- Tests (`MCMC/tests/test_mclmc.cpp`, 44 checks): moments of a 60-dimensional Gaussian (variances over 5 decades) with
+  operator and diagonal preconditioners and without, a reflected half-normal parameter, the tuned EEVPD, the adapted L,
+  reproducibility and argument checks. No MPI test yet; no checkpoint/restart.
+- Documentation: `MCMC/README.md`, manual section "Microcanonical samplers" (chapter 38), website inference page.
+
 ### TreePMCode: partner softening for CDM and baryons
 - CDM and baryons start from the same lattice, so every baryon starts on top of its CDM partner. With a force that
   resolves the spacing (softening 1/30) the pair was a harmonic oscillator ~160 times faster than the fluid's restoring

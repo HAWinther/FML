@@ -67,7 +67,7 @@ Each page below explains the theory behind the methods and shows how to use them
 
 <p class="page-toc">
   <span class="toc-group">6. Inference</span><br>
-  <a href="inference.php" class="toc-sub">6.1 MCMC/HMC, cosmological fits and trainable neural-network emulators</a><br>
+  <a href="inference.php" class="toc-sub">6.1 MCMC/HMC/MCLMC, cosmological fits and trainable neural-network emulators</a><br>
   <a href="fieldlevel.php" class="toc-sub">6.2 Field-level inference: serial/MPI linear, LPT and PM models, HMC/MAP, reconstruction and restart (FML::FIELDLEVEL)</a><br>
 </p>
 

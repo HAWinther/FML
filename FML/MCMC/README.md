@@ -10,9 +10,10 @@ Einstein–Boltzmann solver of `FML/Cosmology` as the theory.
 | `Sampler.h/.cpp` | `Sampler` (options `SamplerOptions`): adaptive Metropolis–Hastings with several chains in parallel (OpenMP threads and MPI processes), fast/slow parameters, Gelman–Rubin convergence, checkpoints and resume, GetDist output |
 | `Minimizer.h/.cpp` | `Minimizer` (options `MinimizerOptions`): maximum of the posterior (Nelder–Mead with restarts, fast/slow split, several starts), profile likelihoods, Hessian covariance |
 | `HMC.h` | Header-only Hamiltonian Monte Carlo for gradient-based posteriors of any dimension (`run_hmc`, `HMCOptions`, `HMCMass`), plus `integrated_autocorrelation_time` and `gelman_rubin`; see [HMC](#hmc) |
+| `MCLMC.h` | Header-only microcanonical samplers: unadjusted MCLMC and Metropolis-adjusted MAMS (`run_mclmc`, `MCLMCOptions`, `MCLMCPreconditioner`), same execution hooks as `run_hmc`; see [MCLMC and MAMS](#mclmc-and-mams) |
 | `Parallel.h/.cpp` | The MPI operations the samplers need, on FML's MPI setup (`Global`); trivial without `USE_MPI` |
 | `example/` | A correlated 2D Gaussian: sampling, best fit, Hessian and a profile |
-| `tests/` | `test_sampler` (Cholesky, correlated Gaussian, priors, rejected regions, GetDist output, fast/slow, checkpoint/resume), `test_hmc` (diagonal mass adaptation over 6 decades of variance, an operator mass block coupled to parameters, reflection at bounds, Gelman–Rubin), `test_minimizer` (Gaussian with prior, Rosenbrock, prior boundary, two peaks, fast/slow, profile, Hessian) |
+| `tests/` | `test_sampler` (Cholesky, correlated Gaussian, priors, rejected regions, GetDist output, fast/slow, checkpoint/resume), `test_mclmc` (MAMS and MCLMC moments on a 60-dimensional Gaussian with operator and diagonal preconditioners, no preconditioner, a reflected half-normal parameter, EEVPD tuning, reproducibility), `test_hmc` (diagonal mass adaptation over 6 decades of variance, an operator mass block coupled to parameters, reflection at bounds, Gelman–Rubin), `test_minimizer` (Gaussian with prior, Rosenbrock, prior boundary, two peaks, fast/slow, profile, Hessian) |
 
 ## Usage
 
@@ -100,6 +101,42 @@ double tau = integrated_autocorrelation_time(x0);
   reflection, which is exact for the diagonal-mass parameters. A non-finite potential rejects the trajectory;
   `divergences` counts trajectories with H1 − H0 > `divergence_threshold` in the sampling phase.
 - One chain per call: run several with different seeds and starts, then use `diagnose_hmc_chains` on recorded columns. Each concurrent chain needs its own model/workspace when the potential uses mutable scratch.
+
+## MCLMC and MAMS
+
+`MCLMC.h` provides the microcanonical samplers of Robnik et al.: unadjusted MCLMC (Robnik, De Luca, Silverstein &
+Seljak 2023, JMLR 24, 311, arXiv:2212.08549; Robnik & Seljak 2024, PMLR 253, 111, arXiv:2303.18221) and the
+Metropolis-adjusted MAMS (Robnik, Cohn-Gordon & Seljak 2025, NeurIPS, arXiv:2503.01707).
+Like `HMC.h` it needs U = −ln posterior and its gradient, is header only and has no FML dependencies.
+
+```cpp
+#include <FML/MCMC/MCLMC.h>
+using namespace FML::MCMC;
+MCLMCOptions opt;
+opt.adjustment = MCLMCAdjustment::Metropolis; // MAMS (exact); Unadjusted = MCLMC
+opt.warmup = 300;                             // trajectories (MAMS) or steps (MCLMC)
+opt.samples = 2000;
+opt.lower = {-10, 0};                         // optional bounds of the parameter block (reflection)
+opt.upper = {10, 5};
+MCLMCResult r = run_mclmc(U, {0.1, 0.1}, MCLMCPreconditioner{}, opt);
+```
+
+- Isokinetic dynamics (unit-speed velocity), minimal-norm (McLachlan) integrator with two gradients per step; the
+  energy error dE of a step includes the kinetic term of the velocity updates.
+- MAMS: full velocity refresh per trajectory, n ≈ L/step steps (jittered in [n/2, 3n/2]), accept with
+  min(1, e^−dE). Step size by dual averaging towards `target_acceptance` (0.9 recommended).
+- MCLMC: partial velocity refresh after every step, no accept/reject. The step size is tuned so that the mean
+  energy-error variance per dimension equals `target_eevpd`; the result is biased by an amount that shrinks with the
+  step. **Check it**: the per-dimension average can hide a large error in a few slow directions. In a 262k-dimensional
+  field-level problem, EEVPD 1e-5 (and 1e-6) biased the amplitude parameter by about 30%, while MAMS and a 4× smaller
+  fixed step agreed with Gibbs. Prefer MAMS unless the unadjusted result has been validated.
+- L (MAMS trajectory length, MCLMC momentum decoherence length) defaults to √d; with `adapt_L` it is set at the end
+  of warmup to √(Σ Var zᵢ) from the second half of warmup.
+- Preconditioning is a fixed linear change of variables x = T z: an operator T = M^−1/2 on the custom block
+  (`apply_inverse_sqrt`, symmetric; `apply_sqrt` maps the start) and T = diag(m)^−1/2 on the parameters. The
+  potential, the recorder, the bounds and the returned state are in x.
+- Distributed custom blocks: the `HMCExecution` hooks as for `run_hmc` (`sum_custom`, `draw_custom`, required with
+  more than one rank, `all_valid`). No checkpoint/restart yet.
 
 ## Convergence diagnostics
 
