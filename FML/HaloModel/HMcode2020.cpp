@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <exception>
 #include <stdexcept>
 #include <utility>
 
@@ -232,14 +233,29 @@ namespace FML::COSMOLOGY::HALOMODEL {
         for (double l : lk)
             k.push_back(std::exp(l));
         const Growth growth(bg, false), reference(bg, true);
-        std::vector<std::vector<double>> ratios;
-        for (double x : xs) {
-            const auto p = calculate(bg, Pm, Pcb, x, k, opt.n_mass, opt.dlnk_integral, growth, reference);
-            std::vector<double> r;
-            for (size_t i = 0; i < k.size(); ++i)
-                r.push_back(std::log(p.nonlinear[i] / p.linear[i]));
-            ratios.push_back(std::move(r));
+        // The redshifts are independent: one per thread (calculate and the callbacks only read shared data)
+        std::vector<std::vector<double>> ratios(xs.size());
+        std::exception_ptr exception = nullptr;
+#ifdef USE_OMP
+#pragma omp parallel for schedule(dynamic, 1)
+#endif
+        for (int ix = 0; ix < int(xs.size()); ++ix) {
+            try {
+                const auto p = calculate(bg, Pm, Pcb, xs[ix], k, opt.n_mass, opt.dlnk_integral, growth, reference);
+                std::vector<double> r;
+                for (size_t i = 0; i < k.size(); ++i)
+                    r.push_back(std::log(p.nonlinear[i] / p.linear[i]));
+                ratios[ix] = std::move(r);
+            } catch (...) {
+#ifdef USE_OMP
+#pragma omp critical
+#endif
+                if (!exception)
+                    exception = std::current_exception();
+            }
         }
+        if (exception)
+            std::rethrow_exception(exception);
         log_ratio.create(xs, lk, ratios, "HMcode-2020 ln(P_NL/P_L)");
     }
 

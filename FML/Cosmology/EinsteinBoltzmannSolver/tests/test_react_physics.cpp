@@ -1,6 +1,6 @@
 // =============================================================================
 // Tests of the solver's nonlinear = react (Cosmology/Spectra/PowerSpectrumReACT.cpp, the native halo-model reaction)
-// with non-trivial reactions. Several minutes on 2 cores (14 Boltzmann solves, precision = fast).
+// with non-trivial reactions. Several minutes on 2 cores (18 Boltzmann solves, precision = fast).
 //
 //   * Composition: the solver's P_NL for f(R) = R x P_NL,pseudo rebuilt independently here (HaloModelReaction and
 //     MGOneLoop directly at z = 0 and 1, not through the solver's table; HMcode-2020 of the matched pseudo cosmology
@@ -12,6 +12,7 @@
 //   * Limits: R -> 1 for |fR0| -> 0 and Omega_rc -> 0 (HaloModelReaction), and on large scales
 //   * w0wa and LCDM with massive neutrinos: ReACT x matched pseudo against HMcode-2020 run directly (both include
 //     these physics; they agree to the accuracy of the two halo models)
+//   * nDGP runs through the solver; the tables do not depend on the number of OpenMP threads
 //   * A_s = 3.2e-9 (outside the range the ReACT code accepted) works
 // =============================================================================
 
@@ -36,6 +37,9 @@
 #include <sstream>
 #include <string>
 #include <vector>
+#ifdef USE_OMP
+#include <omp.h>
+#endif
 
 using namespace FML::COSMOLOGY;
 using namespace Constants;
@@ -244,6 +248,31 @@ int main() {
             std::cout << "\n";
             check(e < 0.03, c.name + ": ReACT x pseudo = HMcode-2020 to 3% for k <= 3 h/Mpc, z <= 1 (" + fmt(e, 2) + ")");
         }
+    }
+
+    //=========================================================================
+    std::cout << "nDGP through the solver, and the reaction table independent of the number of threads\n";
+    //=========================================================================
+    {
+        // The nDGP fifth force once used the functions of a destroyed collapse model (a crash)
+        const auto args = with(elephant, {"model=dgp", "Omega_rc=0.25", "dgp_branch=-1", "dgp_lcdm_background=1"});
+        const Run dgp(args, Nonlinear::ReACT);
+        const double B = dgp.pnl(0.0, 1.0) / lcdm.pnl(0.0, 1.0);
+        check(std::isfinite(B) && B > 1.0 && B < 1.5, "nDGP (Omega_rc = 0.25): enhancement at k = 1 h/Mpc, z = 0: " + fmt(B));
+#ifdef USE_OMP
+        // The redshifts of the HMcode and reaction tables are computed in parallel: the result must not depend on it
+        // beyond round-off (the one-loop integrals and the perturbations sum in parallel, in thread-dependent order)
+        const int nthreads = omp_get_max_threads();
+        omp_set_num_threads(1);
+        const Run dgp1(args, Nonlinear::ReACT);
+        omp_set_num_threads(nthreads);
+        double d = 0;
+        for (double z : {0.0, 0.5, 1.0, 2.0})
+            for (double k : {0.01, 0.1, 0.5, 1.0, 3.0, 10.0})
+                d = std::max(d, std::abs(dgp.pnl(z, k) - dgp1.pnl(z, k)) / dgp1.pnl(z, k));
+        check(d < 1e-12, "nDGP P_NL with " + std::to_string(nthreads) + " threads = with 1 thread (max rel diff " +
+                            fmt(d, 2) + ")");
+#endif
     }
 
     //=========================================================================

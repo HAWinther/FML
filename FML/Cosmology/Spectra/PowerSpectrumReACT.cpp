@@ -6,7 +6,9 @@
 #include <algorithm>
 #include <atomic>
 #include <cmath>
+#include <exception>
 #include <iostream>
+#include <memory>
 #include <stdexcept>
 
 //=====================================================================================================================
@@ -65,11 +67,12 @@ namespace FML::COSMOLOGY {
             const double rc = p.model_param("Omega_rc");
             if (rc > 0) {
                 mg = true;
-                SC::SphericalCollapseModel lcdm;
-                lcdm.OmegaM = Om;
-                lcdm.set_model_lcdm();
-                const auto F = SC::fifth_force_ndgp(rc, lcdm);
-                fifth_force = [F](double) { return F; };
+                // The model's functions capture the model itself (this): it must outlive the fifth force
+                auto lcdm = std::make_shared<SC::SphericalCollapseModel>();
+                lcdm->OmegaM = Om;
+                lcdm->set_model_lcdm();
+                const auto F = SC::fifth_force_ndgp(rc, *lcdm);
+                fifth_force = [F, lcdm](double) { return F; };
                 kernels = PT::mg_ndgp(rc, Om, Ocb);
             }
         } else if (model == "w0wa") {
@@ -225,14 +228,29 @@ namespace FML::COSMOLOGY {
         }
 
         std::vector<std::vector<double>> R(z.size(), std::vector<double>(k.size()));
-        for (size_t i = 0; i < a.size(); i++) {
-            HaloModelReaction hm(hc, a[i], spectra_at(std::log(a[i])), fifth_force, ho);
-            if (mg)
-                hm.set_one_loop(loop_real[i], loop_pseudo[i]);
-            auto & row = R[z.size() - 1 - i];
-            for (size_t j = 0; j < k.size(); j++)
-                row[j] = hm.reaction(k[j]);
+        // The redshifts are independent: one per thread (the mass loop inside HaloModelReaction then runs serially)
+        std::exception_ptr exception = nullptr;
+#ifdef USE_OMP
+#pragma omp parallel for schedule(dynamic, 1)
+#endif
+        for (int i = 0; i < int(a.size()); i++) {
+            try {
+                HaloModelReaction hm(hc, a[i], spectra_at(std::log(a[i])), fifth_force, ho);
+                if (mg)
+                    hm.set_one_loop(loop_real[i], loop_pseudo[i]);
+                auto & row = R[z.size() - 1 - i];
+                for (size_t j = 0; j < k.size(); j++)
+                    row[j] = hm.reaction(k[j]);
+            } catch (...) {
+#ifdef USE_OMP
+#pragma omp critical
+#endif
+                if (!exception)
+                    exception = std::current_exception();
+            }
         }
+        if (exception)
+            std::rethrow_exception(exception);
         react = std::make_unique<HALOMODEL::ReactionTable>(z, k, R);
         static std::atomic<bool> warned{false};
         if (!warned.exchange(true))

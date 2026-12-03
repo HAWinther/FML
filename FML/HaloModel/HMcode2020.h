@@ -29,6 +29,7 @@ namespace FML::COSMOLOGY::HALOMODEL {
 
         // Both callbacks take (x=ln a, k[1/m]) and return P[k] in m^3, including extrapolation.
         // P_cb is the CDM+baryon spectrum relative to the mean CDM+baryon density, not total matter.
+        // The redshifts of the table are computed in parallel (OpenMP): the callbacks must be thread safe.
         HMcode2020(const BackgroundCosmology & bg, LinearPower P_m, LinearPower P_cb);
         HMcode2020(const BackgroundCosmology & bg, LinearPower P_m, LinearPower P_cb, Options options);
         double ratio(double x, double k) const; // P_NL,total / P_L,total; SI k
