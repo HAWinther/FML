@@ -612,6 +612,9 @@ namespace FML::MCMC {
             if (failed[0] > 0.0)
                 throw std::runtime_error(error.empty() ? "Sampler: no valid starting point on another process" : error);
         }
+        // the column names now, so that the chains of an interrupted run can be read (GetDist, read_chains)
+        if (!opt.output_root.empty() && is_root())
+            post.write_paramnames(opt.output_root);
         // all chains advance in lockstep: the progress is the (common) step count
         std::vector<double> st(1, nc > 0 ? double(chains[0].steps) : 0.0);
         Parallel::allreduce_sum(st);

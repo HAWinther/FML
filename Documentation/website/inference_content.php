@@ -61,6 +61,8 @@ mc.run();                            // mc.mean(), mc.stddev(), mc.covariance(),
   </div>
 </div>
 
+<p><b>Importance reweighting.</b> <tt>MCMC/Importance.h</tt> gives the samples of an existing run new weights for a changed posterior instead of sampling again (as Cobaya's post-processing): each row gets $w\,P_{\rm new}/P_{\rm old}$, from a new posterior (<tt>importance_reweight</tt>) or an extra likelihood term (<tt>importance_add</tt>), with new derived parameters, one evaluation per distinct sample over MPI processes and threads. Kish's effective sample size before and after shows how much is left. <tt>MCMC/Chains.h</tt> reads and writes GetDist chains with weighted statistics. In <tt>./mcmc</tt>: <tt>importance_chains = chains/desi</tt>.</p>
+
 <header class="entry-header text-center">
   <h1 class="entry-title" id="Minimizer">Best fits, profile likelihoods and Hessians</h1>
 </header>

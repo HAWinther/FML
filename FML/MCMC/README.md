@@ -9,12 +9,14 @@ Einstein–Boltzmann solver of `FML/Cosmology` as the theory.
 | `Posterior.h/.cpp` | `Posterior`: the sampled parameters (`SampledParameter`: start, flat prior [min, max], step, optional Gaussian prior, fast flag), the derived parameters and the likelihood function (`LikelihoodFunction`: x → ln L and derived values); `evaluate`, `log_prior`; GetDist `.paramnames`/`.ranges`; covmat files and small linear algebra (`cholesky`, `spd_inverse`, `read_covmat`, `write_covmat`) |
 | `Sampler.h/.cpp` | `Sampler` (options `SamplerOptions`): adaptive Metropolis–Hastings with several chains in parallel (OpenMP threads and MPI processes), fast/slow parameters, Gaussian or random-direction proposal, initial proposal from the Hessian at the best fit, Gelman–Rubin convergence (means and, optionally, confidence limits) and an optional ESS stopping rule, checkpoints and resume, GetDist output |
 | `Minimizer.h/.cpp` | `Minimizer` (options `MinimizerOptions`): maximum of the posterior (Nelder–Mead with restarts, fast/slow split, several starts), profile likelihoods, Hessian covariance |
+| `Chains.h/.cpp` | `WeightedChains`: GetDist chains read (`read_chains`, with GetDist's `skip`/`thin`) and written (`write_chains`, `write_chain_summary`); weighted mean, standard deviation, covariance, quantiles, Kish effective samples |
+| `Importance.h/.cpp` | Importance reweighting of existing chains: `importance_reweight` (a new posterior) and `importance_add` (an extra likelihood term), with new derived parameters; see [Importance reweighting](#importance-reweighting) |
 | `HMC.h` | Header-only Hamiltonian Monte Carlo for gradient-based posteriors of any dimension (`run_hmc`, `HMCOptions`, `HMCMass`), plus `integrated_autocorrelation_time` and `gelman_rubin`; see [HMC](#hmc) |
 | `MCLMC.h` | Header-only microcanonical samplers: unadjusted MCLMC and Metropolis-adjusted MAMS (`run_mclmc`, `MCLMCOptions`, `MCLMCPreconditioner`), same execution hooks as `run_hmc`; see [MCLMC and MAMS](#mclmc-and-mams) |
 | `Parallel.h/.cpp` | The MPI operations the samplers need, on FML's MPI setup (`Global`); trivial without `USE_MPI` |
 | `example/` | A correlated 2D Gaussian: sampling, best fit, Hessian and a profile |
 | `Plan.md` | Capabilities still to add (from a comparison with Cobaya, MontePython and emcee), with status |
-| `tests/` | `test_sampler` (Cholesky, correlated Gaussian, priors, rejected regions, GetDist output, fast/slow, checkpoint/resume, confidence-limit and ESS stopping, random-direction proposal, Hessian proposal), `test_mclmc` (MAMS and MCLMC moments on a 60-dimensional Gaussian with operator and diagonal preconditioners, no preconditioner, a reflected half-normal parameter, EEVPD tuning, reproducibility), `test_hmc` (diagonal mass adaptation over 6 decades of variance, an operator mass block coupled to parameters, reflection at bounds, Gelman–Rubin), `test_minimizer` (Gaussian with prior, Rosenbrock, prior boundary, two peaks, fast/slow, profile, Hessian) |
+| `tests/` | `test_importance` (reading Sampler chains, skip/thin with multiplicities, weighted statistics, write/read; an extra Gaussian likelihood with the exact result, the same as a full new posterior, a narrower prior, the identity, new/replaced/dropped derived columns, errors), `test_sampler` (Cholesky, correlated Gaussian, priors, rejected regions, GetDist output, fast/slow, checkpoint/resume, confidence-limit and ESS stopping, random-direction proposal, Hessian proposal), `test_mclmc` (MAMS and MCLMC moments on a 60-dimensional Gaussian with operator and diagonal preconditioners, no preconditioner, a reflected half-normal parameter, EEVPD tuning, reproducibility), `test_hmc` (diagonal mass adaptation over 6 decades of variance, an operator mass block coupled to parameters, reflection at bounds, Gelman–Rubin), `test_minimizer` (Gaussian with prior, Rosenbrock, prior boundary, two peaks, fast/slow, profile, Hessian) |
 
 ## Usage
 
@@ -47,7 +49,8 @@ Minimizer::covariance(mz.hessian(best.x, h), h, C);
 ```
 
 A complete program is in `example/` (`make && ./mcmc`). Link `Posterior.o Sampler.o Minimizer.o Parallel.o
-Global.o` (FML modules `MCMC Global`, see `example/Makefile`).
+Global.o` (FML modules `MCMC Global`, see `example/Makefile`), and `Chains.o Importance.o` for chain files and
+importance reweighting.
 With MPI (`USE_MPI=true`) FML initializes MPI; the chains (and minimizer starts, profile points) are spread over
 the processes and every process gets all results.
 
@@ -235,6 +238,46 @@ c++ -std=c++17 -O2 -I/path/to/FML tests/diagnostics_driver.cpp -o /tmp/diagnosti
 python tests/check_diagnostics_reference.py --driver /tmp/diagnostics_driver
 # Add --write-header tests/DiagnosticsReference.h only to deliberately regenerate fixtures.
 ```
+
+## Importance reweighting
+
+Give the samples of a finished (or interrupted) run new weights for a changed posterior instead of sampling again
+(Cobaya's post-processing, MontePython's `-m IS`):
+
+```cpp
+#include <FML/MCMC/Chains.h>
+#include <FML/MCMC/Importance.h>
+auto chains = read_chains("chains/desi");                // GetDist: <root>_*.txt + .paramnames (+ .ranges)
+LikelihoodFunction bbn = [](const std::vector<double> & x) {  // e.g. a Gaussian prior on omega_b
+    LikelihoodResult r;
+    r.loglike = -0.5 * std::pow((x[0] - 0.02218) / 0.00055, 2);
+    return r;
+};
+auto res = importance_add(chains, {"omega_b"}, bbn);     // or importance_reweight(chains, new_posterior)
+std::cout << importance_report(res);                     // rows, rejected, Kish ESS before/after, ...
+write_chains("chains/desi_bbn", res.chains);             // on process 0
+write_chain_summary("chains/desi_bbn", res.chains);
+```
+
+- `importance_reweight(chains, post)`: the weight of each row becomes w·exp(ln P_new + m), with m the old
+  "−ln posterior" column; `post`'s sampled parameters are read from the columns of that name. For adding or
+  replacing likelihoods and changing priors. `importance_add(chains, inputs, delta)`: w·exp(Δ ln L) with only the
+  new term computed, also for chains of other codes.
+- Rows where the new posterior is zero (outside its prior, the likelihood fails) are dropped. Derived parameters of
+  the new posterior/term replace columns of the same name or are appended (`keep_old_derived = false` drops the
+  other derived columns). The weights are scaled to the old total.
+- One evaluation per row (a row is a distinct sample with its multiplicity), round robin over the MPI processes
+  and dynamic over OpenMP threads (`threads`); every process gets the result; results are identical for any
+  number of processes. Writing is left to the caller (process 0, as above).
+- Reliability: `ess_after` against `ess_before` (Kish's (Σw)²/Σw²) is the number of samples left; the report warns
+  below 10% or 100. A large `delta_std` (spread of the log-weight change) only means the new posterior is much
+  narrower. Adding BBN to DESI DR2 BAO chains: ESS 2445 → 584, δ spread 10.6, ω_b 0.0229 ± 0.0026 → 0.02220 ±
+  0.00054, H0 69.1 ± 2.2 → 68.56 ± 0.60 (`./mcmc`, CosmologyFitting README). If the ESS collapses, sample the new
+  posterior, starting from the reweighted `.covmat`.
+- `read_chains` options: `skip` < 1 a fraction of each chain's weight, ≥ 1 a number of rows (our chains have no
+  burn-in rows); `thin` every n-th step counting multiplicities. Statistics use weights normalized to their sum
+  (no N−1 correction), quantiles the weighted empirical CDF.
+- `Sampler` writes `.paramnames` and `.ranges` when it starts, so the chains of an interrupted run can be read.
 
 ## Minimizer
 

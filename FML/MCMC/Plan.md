@@ -43,13 +43,13 @@ Status: `[ ]` open, `[x]` done (with the date).
 
 ## 3. Post-processing and workflow
 
-- [ ] **3.1 Importance reweighting** of existing chains with a new likelihood/prior (Cobaya post, MontePython `-m IS`).
-- [ ] **3.2 Derived parameters added to existing chains** (Cobaya post, MontePython `-m Der`).
+- [x] **3.1 Importance reweighting** (done 2026-12-04) of existing chains with a new likelihood/prior (Cobaya post, MontePython `-m IS`).
+- [x] **3.2 Derived parameters added to existing chains** (done 2026-12-04) (Cobaya post, MontePython `-m Der`).
 - [ ] **3.3 Evaluate-only mode** with per-likelihood timings (Cobaya `evaluate`); needed for 1.4 speed measurement.
 - [ ] **3.4 Batched likelihood calls** (emcee `vectorize`), for emulators and ensemble samplers.
 - [ ] **3.5 More minimizers:** BOBYQA (as in Cobaya); L-BFGS for posteriors with gradients.
-- [ ] **3.6 Chain loading:** read GetDist chains back, combine, skip burn-in, thin (Cobaya `load_samples`).
+- [x] **3.6 Chain loading:** (done 2026-12-04) read GetDist chains back, combine, skip burn-in, thin (Cobaya `load_samples`).
 
 ## Order
 
-~~1.1, 1.2, 1.3, 1.6~~ → 3.1 → 2.2 → 2.1 → the rest.
+~~1.1, 1.2, 1.3, 1.6~~ → ~~3.1 (with 3.2, 3.6)~~ → 2.2 → 2.1 → the rest.

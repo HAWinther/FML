@@ -40,7 +40,8 @@
 //   * A point where the posterior cannot be evaluated (exception, NaN, outside the prior) is rejected.
 //   * Output (GetDist format): <root>_<i>.txt with "weight -ln(posterior) params derived" per distinct sample
 //     of chain i after the burn-in, <root>.paramnames, <root>.ranges, <root>.covmat (covariance of the samples) and a
-//     summary <root>.summary.txt (means, standard deviations, 68% limits, best fit, acceptance, R-1).
+//     summary <root>.summary.txt (means, standard deviations, 68% limits, best fit, acceptance, R-1). The
+//     .paramnames and .ranges are written when the run starts, so the chains of an interrupted run can be read.
 // =============================================================================
 
 #include <FML/MCMC/Posterior.h>

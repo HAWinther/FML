@@ -3,7 +3,9 @@
 `./mcmc` samples the posterior of any cosmological or model parameter given background or CMB data. It uses an
 adaptive Metropolis–Hastings sampler with several chains in parallel (OpenMP, or MPI), and the
 chains are written in GetDist format. With `sampler = minimize` it finds the best fit instead, optionally with a
-profile likelihood and the Hessian covariance (see "Best fits and profile likelihoods" below).
+profile likelihood and the Hessian covariance (see "Best fits and profile likelihoods" below), and with
+`importance_chains` it reweights the chains of an earlier run to a changed posterior (see "Importance
+reweighting").
 
 The theory is the Einstein–Boltzmann solver of `FML/Cosmology` (see `../Cosmology/EinsteinBoltzmannSolver/README.md`
 for its parameters), the samplers are in `FML/MCMC` (namespace `FML::MCMC`: `Posterior`, `Sampler`, `Minimizer`),
@@ -226,6 +228,25 @@ cores (6 s for P(k), 6 s for the HMcode table); A_IA and the shifts are fast (0.
 | Mock TT, TE, EE, BB with f_cdi = 0.2, c_ad_cdi = 0.2, r = 0.05 (`params/mcmc_cmb_mock_iso_r.ini`, 10 μK′, ℓ ≤ 2000, f_sky = 0.4; 3 parameters, 30 s per point) | best fit f_cdi = 0.1997, c_ad_cdi = 0.2021, r = 0.0499 from (0.1, 0, 0.02), −2 ln L = 0.005 (110 evaluations); 2 starts agree to 0.004; Hessian σ(f_cdi) = 0.037, σ(c_ad_cdi) = 0.037 (correlation −0.49), σ(r) = 0.0052; a short MCMC from that covmat runs |
 | Mock TT, TE, EE with 10% of the dark matter in an axion of 10⁻²⁶ eV (`params/mcmc_cmb_mock_axion.ini`, `model = axion`, 10 μK′, ℓ ≤ 2000, f_sky = 0.4; 2 parameters, 10 s per point) | best fit ax_fraction = 0.1006, ax_log10_m = −25.997 from (0.05, −25.5), −2 ln L = 0.0015 (52 evaluations); the second start reaches 0.007; Hessian σ(ax_fraction) = 0.016, σ(ax_log10_m) = 0.096 (correlation 0.91) |
 | w0wa, DESI DR2 + distance priors + Pantheon+ (2 min on 2 cores incl. the profile) | best fit −2 ln L = 1423.017 (MCMC best sample 1423.07), w0 = −0.854, wa = −0.522; 4 starts agree to 0.004; Δχ² = −7.66 against the ΛCDM minimum (1430.675); profile Δχ²(w0 = −1) = 7.5; Hessian σ(w0) = 0.060, σ(wa) = 0.24 (MCMC 0.054, 0.22) |
+
+### Importance reweighting
+
+```
+./mcmc params/mcmc_desi_bbn.ini likelihoods=desi_dr2 mcmc_output=chains/desi          # DESI BAO alone
+./mcmc params/mcmc_desi_bbn.ini importance_chains=chains/desi mcmc_output=chains/desi_bbn   # + BBN, no new sampling
+```
+
+`importance_chains = root` (implies `sampler = importance`) gives the samples of `<root>_*.txt` new weights for the
+posterior of the parameter file, `FML/MCMC/Importance.h`: add or replace likelihoods, or change priors (`sample_*`
+ranges, `gauss_*`). Every sampled parameter of the file must be a column of the chains. One theory evaluation per
+distinct sample, over MPI processes and threads; output `<mcmc_output>_*.txt` (non-integer weights; the χ² of each
+likelihood as derived parameters), `.summary.txt` and `.covmat`. Options: `importance_skip` (default 0; < 1 a
+fraction, ≥ 1 rows), `importance_thin` (1), `importance_keep_derived` (true). The report gives the effective
+samples left (Kish); with < 10% left, sample the new posterior instead (from the reweighted `.covmat`).
+
+| Check | Result |
+|---|---|
+| DESI DR2 BAO chains (ΛCDM, H0, ω_b, ω_c; 4538 distinct samples) reweighted with BBN (1.6 min on 2 cores) | ESS 2445 → 584; ω_b = 0.02220 ± 0.00054 (DESI alone: 0.0229 ± 0.0026, the prior), H0 = 68.56 ± 0.60 (69.1 ± 2.2); sampling DESI + BBN directly (24000 steps, 16 min): ω_b = 0.02220 ± 0.00054, ω_c = 0.1173 ± 0.0048 (reweighted 0.1170 ± 0.0048), H0 = 68.58 ± 0.60 |
 
 ### CMB fits
 

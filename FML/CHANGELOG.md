@@ -5,6 +5,18 @@ The entries below are relative to upstream commit `f9f666a` (April 2026).
 
 ## [Unreleased]
 
+### MCMC: importance reweighting and chain files (MCMC/Importance.h, MCMC/Chains.h)
+- `Chains.h`: `read_chains` (GetDist `<root>_*.txt` + `.paramnames` + `.ranges`, GetDist's `skip`/`thin` with
+  multiplicities), `write_chains`, `write_chain_summary`; `WeightedChains` with weighted mean, standard deviation,
+  covariance, quantiles and Kish effective samples.
+- `Importance.h`: `importance_reweight` (new posterior; weights from the stored -ln P) and `importance_add` (extra
+  likelihood term), new or replaced derived parameters, rows over MPI processes and OpenMP threads (identical
+  results for 1-4 processes), `importance_report` with the effective samples left.
+- `./mcmc`: `importance_chains = root` (sampler = importance), `importance_skip`, `importance_thin`,
+  `importance_keep_derived`. DESI DR2 BAO chains + BBN by reweighting: H0 = 68.56 +- 0.60, 24% of the ESS left.
+- `Sampler` writes `.paramnames`/`.ranges` at the start, so an interrupted run can be read.
+- Tests: `MCMC/tests/test_importance` (54 checks). Plan items 3.1, 3.2 and 3.6 done.
+
 ### MCMC: stopping on confidence limits and ESS, random-direction proposal, Hessian initial proposal
 - `SamplerOptions::Rminus1_cl_stop`/`Rminus1_cl_level` (Cobaya's tail criterion: spread over the chains of the
   bounds of the central interval, in units of sigma) and `min_ess` (smallest bulk/tail ESS from `Diagnostics.h`;

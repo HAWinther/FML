@@ -7,7 +7,7 @@ the Einstein--Boltzmann solver as the theory.
 
 \begin{modulebox}{MCMC, CosmologyFitting}
 \nsp{FML::MCMC}: \file{MCMC/Posterior.h} (\cls{Posterior}, \cls{SampledParameter}), \file{MCMC/Sampler.h} (\cls{Sampler}), \file{MCMC/Minimizer.h}
-(\cls{Minimizer}), \file{MCMC/HMC.h} (\code{run_hmc}, \cls{HMCOptions}, \cls{HMCMass}), \file{MCMC/HMCCheckpoint.h}, \file{MCMC/MCLMC.h} (\code{run_mclmc}, \cls{MCLMCOptions}, \cls{MCLMCPreconditioner}), \file{MCMC/Diagnostics.h}
+(\cls{Minimizer}), \file{MCMC/HMC.h} (\code{run_hmc}, \cls{HMCOptions}, \cls{HMCMass}), \file{MCMC/HMCCheckpoint.h}, \file{MCMC/Chains.h}, \file{MCMC/Importance.h}, \file{MCMC/MCLMC.h} (\code{run_mclmc}, \cls{MCLMCOptions}, \cls{MCLMCPreconditioner}), \file{MCMC/Diagnostics.h}
 (\code{diagnose_chains}), \file{MCMC/Parallel.h}. \nsp{FML::COSMOLOGY::FITTING}: \file{CosmologyFitting/Theory.h}, \file{Likelihoods.h},
 \file{SampledParameterMap.h}; the program \file{CosmologyFitting/mcmc} with parameter files in \file{params/} and data in \file{external/}.\par
 Documentation: \file{MCMC/README.md}, \file{CosmologyFitting/README.md}. Tests: \file{MCMC/tests}, \file{CosmologyFitting/tests}.
@@ -59,6 +59,16 @@ restarting around the best point until a restart gains less than a tolerance, fr
 them at each slow point. \code{profile} gives profile likelihoods (independent of priors and volume effects) and \code{hessian} the covariance from central
 differences with adapted steps.
 
+\section{Importance reweighting}\label{sec:fit-importance}
+
+\file{MCMC/Importance.h} gives the samples of an existing run new weights for a changed posterior, without sampling again (as Cobaya's post-processing and
+MontePython's importance sampling): a row $x$ with weight $w$ gets $w\,P_{\rm new}(x)/P_{\rm old}(x)$, from the stored $-\ln P_{\rm old}$ and either a new
+posterior (\code{importance_reweight}) or an extra term $\ln L_{\rm add}$ (\code{importance_add}); new derived parameters are added. It costs one evaluation
+per distinct sample, spread over MPI processes and threads. The result is only as good as the overlap: Kish's effective sample size $(\sum w)^2/\sum w^2$
+before and after shows how many samples are left. \file{MCMC/Chains.h} reads and writes GetDist chains (\code{read_chains}, with GetDist's
+\code{skip} and \code{thin}) and computes weighted statistics. In \code{./mcmc}, \code{importance_chains} selects it; adding BBN to DESI DR2 BAO chains
+leaves 24\% of the effective samples and gives $H_0=68.56\pm0.60$.
+
 \section{Diagnostics}\label{sec:fit-diagnostics}
 
 \file{Diagnostics.h} implements the rank-normalised split-$\hat R$, its folded version, and bulk and tail effective sample sizes \cite{Vehtari2021}: ranks with
@@ -67,7 +77,8 @@ minimum of the 5\% and 95\% quantile-indicator ESS. Degenerate cases (too few ch
 than numbers. $\hat R<1.01$ and ESS above $\sim100$ per chain are screening criteria, not guarantees.
 
 \begin{validation}[Validation: samplers]
-Sampler: correlated Gaussians, priors, rejected regions, GetDist output, fast/slow and checkpoint/resume. HMC: diagonal mass adaptation over six decades of
+Sampler: correlated Gaussians, priors, rejected regions, GetDist output, fast/slow and checkpoint/resume. Importance reweighting: an extra Gaussian likelihood
+(exact posterior), a full new posterior, a narrower prior (half-normal), the identity, identical results on 1--4 MPI processes. HMC: diagonal mass adaptation over six decades of
 variance, an operator mass block coupled to parameters, reflection at bounds. MCLMC/MAMS: moments of a 60-dimensional Gaussian with operator and
 diagonal preconditioners and without, a reflected half-normal parameter, the tuned energy error, reproducibility. Minimiser: a 4D Gaussian with a prior (maximum to $<0.005\sigma$), Rosenbrock
 ($2\times10^{-5}$), a maximum on a prior boundary, two peaks, fast/slow, exact profile and Hessian covariance. Diagnostics: fixtures from ArviZ 0.21.0.

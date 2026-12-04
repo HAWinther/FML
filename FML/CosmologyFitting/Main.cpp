@@ -27,7 +27,15 @@
 //   mcmc_hessian_covmat = true initial proposal from the Hessian at the best fit (found with the minimize_*
 //                              options, one start unless minimize_starts is given; mcmc_covmat, if given, only
 //                              whitens the minimizer), written to <mcmc_output>.hessian.covmat
-//   sampler          = mcmc (default) | minimize | hessian
+//   sampler          = mcmc (default) | minimize | hessian | importance
+//   importance_chains = root   (sampler = importance, implied by this key) instead of sampling: reweight the chains
+//                              <root>_*.txt of an earlier run (GetDist format, e.g. from ./mcmc) to the posterior
+//                              of this file (MCMC/Importance.h): add or replace likelihoods, change priors; the
+//                              chains need columns for all sampled parameters of this file. Written to
+//                              <mcmc_output>_*.txt (must differ from root) with .summary.txt and .covmat. Options
+//                              importance_skip (0: our chains have no burn-in; < 1 fraction, >= 1 rows),
+//                              importance_thin (1), importance_keep_derived (true: keep derived columns that are
+//                              not recomputed). One evaluation per distinct sample, over MPI processes and threads.
 //   mcmc_hessian     = file    (sampler = hessian, implied by this key) instead of sampling: covariance from the
 //                              numerical Hessian of -ln posterior at the start point (2d^2 + 1 evaluations, spread
 //                              over MPI processes), written to file as a .covmat, then exit. The steps start at the
@@ -59,6 +67,8 @@
 #include <FML/Cosmology/Common.h>
 #include <FML/CosmologyFitting/Likelihoods.h>
 #include <FML/MCMC/Sampler.h>
+#include <FML/MCMC/Chains.h>
+#include <FML/MCMC/Importance.h>
 #include <FML/MCMC/Minimizer.h>
 #include <FML/MCMC/Parallel.h>
 #include <FML/CosmologyFitting/SampledParameterMap.h>
@@ -172,7 +182,9 @@ int main(int argc, char ** argv) {
     std::map<std::string, std::string> like_opts;
     std::vector<SampledParameter> params;
     std::map<std::string, std::pair<double, double>> gauss;
-    std::string covmat_file, hessian_file;
+    std::string covmat_file, hessian_file, importance_root;
+    FML::MCMC::ChainReadOptions importance_read;
+    bool importance_keep_derived = true;
     bool threads_set = false, minimize_starts_set = false;
     const auto labels = default_labels();
     // Strict parsers: the whole value must be used ("2.7" is not an int), booleans only true/false/1/0
@@ -245,6 +257,14 @@ int main(int argc, char ** argv) {
                 covmat_file = v;
             else if (k == "mcmc_hessian")
                 hessian_file = v;
+            else if (k == "importance_chains")
+                importance_root = v;
+            else if (k == "importance_skip")
+                importance_read.skip = std::stod(v);
+            else if (k == "importance_thin")
+                importance_read.thin = to_int(k, v);
+            else if (k == "importance_keep_derived")
+                importance_keep_derived = to_bool(k, v);
             else if (k == "sampler")
                 sampler = v;
             else if (k == "minimize_starts") {
@@ -316,8 +336,18 @@ int main(int argc, char ** argv) {
                 throw std::invalid_argument("mcmc_hessian needs sampler = hessian");
             sampler = "hessian";
         }
-        if (sampler != "mcmc" && sampler != "minimize" && sampler != "hessian")
-            throw std::invalid_argument("sampler must be mcmc, minimize or hessian");
+        if (!importance_root.empty()) {
+            if (sampler != "mcmc" && sampler != "importance")
+                throw std::invalid_argument("importance_chains needs sampler = importance");
+            sampler = "importance";
+        }
+        if (sampler != "mcmc" && sampler != "minimize" && sampler != "hessian" && sampler != "importance")
+            throw std::invalid_argument("sampler must be mcmc, minimize, hessian or importance");
+        if (sampler == "importance" && importance_root.empty())
+            throw std::invalid_argument("sampler = importance needs importance_chains = root of the chains");
+        if (sampler == "importance" && importance_root == opt.output_root)
+            throw std::invalid_argument(
+                "importance_chains and mcmc_output must differ (the input would be overwritten)");
         if (sampler == "hessian" && hessian_file.empty())
             throw std::invalid_argument("sampler = hessian needs mcmc_hessian = file");
         if ((!profile_spec.empty() || min_hessian) && sampler != "minimize")
@@ -666,6 +696,35 @@ int main(int argc, char ** argv) {
                                   << std::setprecision(4) << -2.0 * r.logpost - mn << "\n";
                     std::cout << "Profile written to " << file << "\n";
                 }
+            }
+            return 0;
+        }
+
+        if (sampler == "importance") {
+            const auto in = FML::MCMC::read_chains(importance_root, importance_read);
+            if (root)
+                std::cout << "Importance reweighting of " << importance_root << "_*.txt: " << in.n_chains()
+                          << " chains, " << in.n_rows() << " distinct samples\n"
+                          << std::flush;
+            FML::MCMC::ImportanceOptions iopt;
+            iopt.threads = opt.threads;
+            iopt.keep_old_derived = importance_keep_derived;
+            iopt.verbose = opt.verbose;
+            iopt.progress_every = need_cmb ? 20 : 0;
+            const auto res = FML::MCMC::importance_reweight(in, post, iopt);
+            if (root) {
+                FML::MCMC::write_chains(opt.output_root, res.chains);
+                std::vector<std::string> header = {"importance reweighting of " + importance_root};
+                std::istringstream rep(FML::MCMC::importance_report(res));
+                for (std::string line; std::getline(rep, line);)
+                    header.push_back(line.substr(line.find_first_not_of(' ')));
+                FML::MCMC::write_chain_summary(opt.output_root, res.chains, header);
+                const auto m = res.chains.mean(), sd = res.chains.stddev();
+                std::cout << "\n";
+                for (size_t i = 0; i < res.chains.columns.size(); i++)
+                    std::cout << "  " << std::left << std::setw(14) << res.chains.columns[i].name
+                              << std::setprecision(6) << " = " << std::setw(11) << m[i] << " +- " << sd[i] << "\n";
+                std::cout << "Reweighted chains written to " << opt.output_root << "_*.txt (GetDist format)\n";
             }
             return 0;
         }
