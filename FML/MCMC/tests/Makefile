@@ -18,7 +18,7 @@ OPTIONS += -DOMPI_SKIP_MPICXX -DMPICH_SKIP_MPICXX
 endif
 
 FML_MODULES := MCMC Global
-MCMC_OBJS   := Posterior.o Sampler.o Minimizer.o Chains.o Importance.o Parallel.o Global.o
+MCMC_OBJS   := Posterior.o Sampler.o Minimizer.o Chains.o Importance.o NestedSampler.o Parallel.o Global.o
 
 $(TARGETS): %: %.o $(MCMC_OBJS)
 	$(LINK_EXE)

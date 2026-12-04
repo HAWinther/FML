@@ -5,7 +5,7 @@ adaptive Metropolis–Hastings sampler with several chains in parallel (OpenMP, 
 chains are written in GetDist format. With `sampler = minimize` it finds the best fit instead, optionally with a
 profile likelihood and the Hessian covariance (see "Best fits and profile likelihoods" below), and with
 `importance_chains` it reweights the chains of an earlier run to a changed posterior (see "Importance
-reweighting").
+reweighting"); `sampler = nested` computes the Bayesian evidence (see "Evidence: nested sampling").
 
 The theory is the Einstein–Boltzmann solver of `FML/Cosmology` (see `../Cosmology/EinsteinBoltzmannSolver/README.md`
 for its parameters), the samplers are in `FML/MCMC` (namespace `FML::MCMC`: `Posterior`, `Sampler`, `Minimizer`),
@@ -228,6 +228,26 @@ cores (6 s for P(k), 6 s for the HMcode table); A_IA and the shifts are fast (0.
 | Mock TT, TE, EE, BB with f_cdi = 0.2, c_ad_cdi = 0.2, r = 0.05 (`params/mcmc_cmb_mock_iso_r.ini`, 10 μK′, ℓ ≤ 2000, f_sky = 0.4; 3 parameters, 30 s per point) | best fit f_cdi = 0.1997, c_ad_cdi = 0.2021, r = 0.0499 from (0.1, 0, 0.02), −2 ln L = 0.005 (110 evaluations); 2 starts agree to 0.004; Hessian σ(f_cdi) = 0.037, σ(c_ad_cdi) = 0.037 (correlation −0.49), σ(r) = 0.0052; a short MCMC from that covmat runs |
 | Mock TT, TE, EE with 10% of the dark matter in an axion of 10⁻²⁶ eV (`params/mcmc_cmb_mock_axion.ini`, `model = axion`, 10 μK′, ℓ ≤ 2000, f_sky = 0.4; 2 parameters, 10 s per point) | best fit ax_fraction = 0.1006, ax_log10_m = −25.997 from (0.05, −25.5), −2 ln L = 0.0015 (52 evaluations); the second start reaches 0.007; Hessian σ(ax_fraction) = 0.016, σ(ax_log10_m) = 0.096 (correlation 0.91) |
 | w0wa, DESI DR2 + distance priors + Pantheon+ (2 min on 2 cores incl. the profile) | best fit −2 ln L = 1423.017 (MCMC best sample 1423.07), w0 = −0.854, wa = −0.522; 4 starts agree to 0.004; Δχ² = −7.66 against the ΛCDM minimum (1430.675); profile Δχ²(w0 = −1) = 7.5; Hessian σ(w0) = 0.060, σ(wa) = 0.24 (MCMC 0.054, 0.22) |
+
+### Evidence: nested sampling
+
+```
+./mcmc params/mcmc_desi_bbn.ini mcmc_sound_horizon=fit sampler=nested mcmc_output=chains/lcdm_ns
+./mcmc params/mcmc_desi_bbn.ini mcmc_sound_horizon=fit model=w0wa sample_w0=-0.9,-2,0,0.05 \
+       sample_wa=-0.3,-3,2,0.2 sampler=nested mcmc_output=chains/w0wa_ns
+```
+
+`sampler = nested` runs nested sampling (`FML/MCMC/NestedSampler.h`) on the same posterior: the evidence ln Z
+(with its error) in `<mcmc_output>.evidence.txt`, and the posterior as one weighted chain `<mcmc_output>_1.txt`
+(GetDist). The evidence depends on the prior ranges (`sample_*` min/max, `gauss_*`): compare models with priors
+you mean. Options `nested_live` (25 d), `nested_repeats` (5 d), `nested_precision` (0.001), `nested_batch`
+(MPI processes × threads); `mcmc_seed`, `mcmc_threads`, `mcmc_resume`, `mcmc_checkpoint` apply. The cost is
+roughly n_live × num_repeats × (H + a few) × 5 evaluations, so use the fast settings to explore.
+
+| Check | Result |
+|---|---|
+| DESI DR2 BAO + BBN, ΛCDM, `mcmc_sound_horizon = fit` (75 live points, 110k evaluations, 2.8 min on 2 cores) | ln Z = −13.63 ± 0.30; H0 = 68.56 ± 0.63, ω_b = 0.02213 ± 0.00057, ω_c = 0.1170 ± 0.0050; `Sampler` (32000 steps): 68.57 ± 0.58, 0.02220 ± 0.00054, 0.1172 ± 0.0048 |
+| Same data, w0waCDM with w0 ∈ [−2, 0], wa ∈ [−3, 2] (125 live points, 334k evaluations, 13 min) | ln Z = −14.61 ± 0.27, w0 = −0.48 ± 0.27, wa = −1.69 ± 0.94; ln B(w0wa/ΛCDM) = −0.98 ± 0.40 for these priors (mean χ² lower by 2.9, Occam penalty larger) |
 
 ### Importance reweighting
 

@@ -7,7 +7,7 @@ the Einstein--Boltzmann solver as the theory.
 
 \begin{modulebox}{MCMC, CosmologyFitting}
 \nsp{FML::MCMC}: \file{MCMC/Posterior.h} (\cls{Posterior}, \cls{SampledParameter}), \file{MCMC/Sampler.h} (\cls{Sampler}), \file{MCMC/Minimizer.h}
-(\cls{Minimizer}), \file{MCMC/HMC.h} (\code{run_hmc}, \cls{HMCOptions}, \cls{HMCMass}), \file{MCMC/HMCCheckpoint.h}, \file{MCMC/Chains.h}, \file{MCMC/Importance.h}, \file{MCMC/MCLMC.h} (\code{run_mclmc}, \cls{MCLMCOptions}, \cls{MCLMCPreconditioner}), \file{MCMC/Diagnostics.h}
+(\cls{Minimizer}), \file{MCMC/HMC.h} (\code{run_hmc}, \cls{HMCOptions}, \cls{HMCMass}), \file{MCMC/HMCCheckpoint.h}, \file{MCMC/Chains.h}, \file{MCMC/Importance.h}, \file{MCMC/NestedSampler.h} (\code{run_nested}), \file{MCMC/MCLMC.h} (\code{run_mclmc}, \cls{MCLMCOptions}, \cls{MCLMCPreconditioner}), \file{MCMC/Diagnostics.h}
 (\code{diagnose_chains}), \file{MCMC/Parallel.h}. \nsp{FML::COSMOLOGY::FITTING}: \file{CosmologyFitting/Theory.h}, \file{Likelihoods.h},
 \file{SampledParameterMap.h}; the program \file{CosmologyFitting/mcmc} with parameter files in \file{params/} and data in \file{external/}.\par
 Documentation: \file{MCMC/README.md}, \file{CosmologyFitting/README.md}. Tests: \file{MCMC/tests}, \file{CosmologyFitting/tests}.
@@ -59,6 +59,16 @@ restarting around the best point until a restart gains less than a tolerance, fr
 them at each slow point. \code{profile} gives profile likelihoods (independent of priors and volume effects) and \code{hessian} the covariance from central
 differences with adapted steps.
 
+\section{Nested sampling}\label{sec:fit-nested}
+
+\file{MCMC/NestedSampler.h} computes the Bayesian evidence $Z=\int L\,\pi\,dx$ by nested sampling \cite{Skilling2006}: $n$ live points drawn from
+the prior; repeatedly the lowest-likelihood point is removed, with the prior volume shrinking on average by $e^{-1/n}$, and replaced by a prior
+point of higher likelihood. As in PolyChord \cite{Handley2015}, replacements are made by slice sampling in the unit hypercube of the prior,
+along directions whitened by the covariance of the live points. Several points are replaced per iteration, so that MPI processes and threads
+work in parallel; the volume bookkeeping counts the live points removed one by one. The error of $\ln Z$ follows from simulating the shrinkage
+factors $t\sim{\rm Beta}(n,1)$; it agrees with the scatter over seeds. The dead points, weighted by $L_i\,\Delta X_i/Z$, are the posterior.
+The live points are not clustered: separated modes survive but single runs scatter more.
+
 \section{Importance reweighting}\label{sec:fit-importance}
 
 \file{MCMC/Importance.h} gives the samples of an existing run new weights for a changed posterior, without sampling again (as Cobaya's post-processing and
@@ -78,7 +88,9 @@ than numbers. $\hat R<1.01$ and ESS above $\sim100$ per chain are screening crit
 
 \begin{validation}[Validation: samplers]
 Sampler: correlated Gaussians, priors, rejected regions, GetDist output, fast/slow and checkpoint/resume. Importance reweighting: an extra Gaussian likelihood
-(exact posterior), a full new posterior, a narrower prior (half-normal), the identity, identical results on 1--4 MPI processes. HMC: diagonal mass adaptation over six decades of
+(exact posterior), a full new posterior, a narrower prior (half-normal), the identity, identical results on 1--4 MPI processes. Nested sampling:
+exact $\ln Z$ for correlated Gaussians, a Gaussian prior, two modes and a likelihood that fails in part of the prior; the error of $\ln Z$
+equals the scatter over 200 seeds ($\chi^2/n=1.00$). HMC: diagonal mass adaptation over six decades of
 variance, an operator mass block coupled to parameters, reflection at bounds. MCLMC/MAMS: moments of a 60-dimensional Gaussian with operator and
 diagonal preconditioners and without, a reflected half-normal parameter, the tuned energy error, reproducibility. Minimiser: a 4D Gaussian with a prior (maximum to $<0.005\sigma$), Rosenbrock
 ($2\times10^{-5}$), a maximum on a prior boundary, two peaks, fast/slow, exact profile and Hessian covariance. Diagnostics: fixtures from ArviZ 0.21.0.

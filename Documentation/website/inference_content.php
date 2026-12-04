@@ -61,6 +61,8 @@ mc.run();                            // mc.mean(), mc.stddev(), mc.covariance(),
   </div>
 </div>
 
+<p><b>Nested sampling.</b> <tt>MCMC/NestedSampler.h</tt> (<tt>run_nested</tt>) computes the Bayesian evidence $Z = \int L\,\pi\,d\theta$ for model comparison (<a href="https://doi.org/10.1214/06-BA127" style="display: inline">Skilling 2006</a>). Live points drawn from the prior are replaced one shell at a time by points of higher likelihood, found as in <a href="https://doi.org/10.1093/mnras/stv1911" style="display: inline">PolyChord</a> by slice sampling along directions whitened by the live points. Several points per iteration run in parallel over MPI processes and threads; the error of $\ln Z$ comes from simulating the volume shrinkage and matches the scatter over seeds. The weighted dead points are the posterior. In <tt>./mcmc</tt>: <tt>sampler = nested</tt>.</p>
+
 <p><b>Importance reweighting.</b> <tt>MCMC/Importance.h</tt> gives the samples of an existing run new weights for a changed posterior instead of sampling again (as Cobaya's post-processing): each row gets $w\,P_{\rm new}/P_{\rm old}$, from a new posterior (<tt>importance_reweight</tt>) or an extra likelihood term (<tt>importance_add</tt>), with new derived parameters, one evaluation per distinct sample over MPI processes and threads. Kish's effective sample size before and after shows how much is left. <tt>MCMC/Chains.h</tt> reads and writes GetDist chains with weighted statistics. In <tt>./mcmc</tt>: <tt>importance_chains = chains/desi</tt>.</p>
 
 <header class="entry-header text-center">

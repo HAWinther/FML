@@ -27,7 +27,12 @@
 //   mcmc_hessian_covmat = true initial proposal from the Hessian at the best fit (found with the minimize_*
 //                              options, one start unless minimize_starts is given; mcmc_covmat, if given, only
 //                              whitens the minimizer), written to <mcmc_output>.hessian.covmat
-//   sampler          = mcmc (default) | minimize | hessian | importance
+//   sampler          = mcmc (default) | minimize | hessian | importance | nested
+//   sampler = nested:  nested sampling for the evidence ln Z and the posterior (MCMC/NestedSampler.h, PolyChord-like
+//                      slice sampling). nested_live (default 25 d), nested_repeats (5 d), nested_precision (0.001),
+//                      nested_batch (points per iteration, default MPI processes x threads). Output: the posterior
+//                      as <mcmc_output>_1.txt (weighted), <mcmc_output>.evidence.txt; mcmc_seed, mcmc_threads,
+//                      mcmc_resume and mcmc_checkpoint apply. Gaussian priors (gauss_*) are part of the prior.
 //   importance_chains = root   (sampler = importance, implied by this key) instead of sampling: reweight the chains
 //                              <root>_*.txt of an earlier run (GetDist format, e.g. from ./mcmc) to the posterior
 //                              of this file (MCMC/Importance.h): add or replace likelihoods, change priors; the
@@ -69,6 +74,7 @@
 #include <FML/MCMC/Sampler.h>
 #include <FML/MCMC/Chains.h>
 #include <FML/MCMC/Importance.h>
+#include <FML/MCMC/NestedSampler.h>
 #include <FML/MCMC/Minimizer.h>
 #include <FML/MCMC/Parallel.h>
 #include <FML/CosmologyFitting/SampledParameterMap.h>
@@ -184,6 +190,7 @@ int main(int argc, char ** argv) {
     std::map<std::string, std::pair<double, double>> gauss;
     std::string covmat_file, hessian_file, importance_root;
     FML::MCMC::ChainReadOptions importance_read;
+    FML::MCMC::NestedOptions nopt;
     bool importance_keep_derived = true;
     bool threads_set = false, minimize_starts_set = false;
     const auto labels = default_labels();
@@ -257,6 +264,14 @@ int main(int argc, char ** argv) {
                 covmat_file = v;
             else if (k == "mcmc_hessian")
                 hessian_file = v;
+            else if (k == "nested_live")
+                nopt.n_live = to_int(k, v);
+            else if (k == "nested_repeats")
+                nopt.num_repeats = to_int(k, v);
+            else if (k == "nested_precision")
+                nopt.precision = std::stod(v);
+            else if (k == "nested_batch")
+                nopt.batch = to_int(k, v);
             else if (k == "importance_chains")
                 importance_root = v;
             else if (k == "importance_skip")
@@ -341,8 +356,9 @@ int main(int argc, char ** argv) {
                 throw std::invalid_argument("importance_chains needs sampler = importance");
             sampler = "importance";
         }
-        if (sampler != "mcmc" && sampler != "minimize" && sampler != "hessian" && sampler != "importance")
-            throw std::invalid_argument("sampler must be mcmc, minimize, hessian or importance");
+        if (sampler != "mcmc" && sampler != "minimize" && sampler != "hessian" && sampler != "importance" &&
+            sampler != "nested")
+            throw std::invalid_argument("sampler must be mcmc, minimize, hessian, importance or nested");
         if (sampler == "importance" && importance_root.empty())
             throw std::invalid_argument("sampler = importance needs importance_chains = root of the chains");
         if (sampler == "importance" && importance_root == opt.output_root)
@@ -696,6 +712,27 @@ int main(int argc, char ** argv) {
                                   << std::setprecision(4) << -2.0 * r.logpost - mn << "\n";
                     std::cout << "Profile written to " << file << "\n";
                 }
+            }
+            return 0;
+        }
+
+        if (sampler == "nested") {
+            nopt.seed = opt.seed;
+            nopt.threads = opt.threads;
+            nopt.output_root = opt.output_root;
+            nopt.resume = opt.resume;
+            nopt.checkpoint = opt.checkpoint;
+            nopt.verbose = opt.verbose;
+            const auto res = FML::MCMC::run_nested(post, nopt);
+            if (root) {
+                const auto m = res.posterior.mean(), sd = res.posterior.stddev();
+                std::cout << "\nln Z = " << std::setprecision(8) << res.logZ << " +- " << std::setprecision(3)
+                          << res.logZ_err << " (information " << res.information << " nats)\n";
+                for (size_t i = 0; i < res.posterior.columns.size(); i++)
+                    std::cout << "  " << std::left << std::setw(14) << res.posterior.columns[i].name
+                              << std::setprecision(6) << " = " << std::setw(11) << m[i] << " +- " << sd[i] << "\n";
+                std::cout << "Posterior written to " << opt.output_root << "_1.txt, evidence to " << opt.output_root
+                          << ".evidence.txt\n";
             }
             return 0;
         }

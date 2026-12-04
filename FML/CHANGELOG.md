@@ -5,6 +5,20 @@ The entries below are relative to upstream commit `f9f666a` (April 2026).
 
 ## [Unreleased]
 
+### MCMC: nested sampling (MCMC/NestedSampler.h)
+- `run_nested`: Bayesian evidence and weighted posterior for a `Posterior` (flat or truncated-Gaussian priors via
+  `prior_transform`). PolyChord-like: slice sampling along whitened directions of the live points; `batch` points
+  replaced per iteration over MPI processes and OpenMP threads, with the varying number of live points in the
+  volume bookkeeping; ln Z error from simulated shrinkage; information H; precision criterion as PolyChord.
+  Reproducible for any number of processes/threads at fixed batch; checkpoint/resume (exact). No clustering or
+  fast/slow yet.
+- Output: `<root>_1.txt` (weighted posterior, -ln P as `Sampler`), `<root>.evidence.txt`, `.summary.txt`, `.covmat`.
+- `./mcmc`: `sampler = nested`, `nested_live`, `nested_repeats`, `nested_precision`, `nested_batch`.
+- Tests: `MCMC/tests/test_nested` (42 checks): exact ln Z for correlated Gaussians, Gaussian priors, two modes and
+  a failing likelihood; error calibration over seeds (chi2/n = 1.00 over 200 seeds); exact resume; MPI 1-4.
+- DESI DR2 BAO + BBN: ln Z(LCDM) = -13.63 +- 0.30, posterior as Sampler's. w0waCDM (w0 in [-2,0], wa in [-3,2]): ln Z = -14.61 +- 0.27,
+  ln B(w0wa/LCDM) = -0.98 +- 0.40.
+
 ### MCMC: importance reweighting and chain files (MCMC/Importance.h, MCMC/Chains.h)
 - `Chains.h`: `read_chains` (GetDist `<root>_*.txt` + `.paramnames` + `.ranges`, GetDist's `skip`/`thin` with
   multiplicities), `write_chains`, `write_chain_summary`; `WeightedChains` with weighted mean, standard deviation,

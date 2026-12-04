@@ -35,8 +35,12 @@ Status: `[ ]` open, `[x]` done (with the date).
 
 - [ ] **2.1 Affine-invariant ensemble sampler (emcee).** Stretch, walk, DE, DE-snooker and KDE moves, weighted
   move mixtures, parallel over walkers; ensemble slice sampling (zeus) as a further move.
-- [ ] **2.2 Nested sampling.** Evidence and multimodal posteriors (PolyChord/MultiNest in Cobaya/MontePython):
-  wrap PolyChord or write our own (dynamic) nested sampler.
+- [x] **2.2 Nested sampling.** (done 2026-12-04) `NestedSampler.h`: own PolyChord-like implementation (slice sampling
+  along whitened directions, batch replacement over MPI/threads, simulated ln Z errors, exact resume).
+- [ ] **2.2a Clustering of the live points** (as PolyChord/MultiNest): per-cluster volumes and whitening, so separated
+  modes keep the right share of live points (now unbiased on average but with ~2x the scatter of the mode masses).
+- [ ] **2.2b Fast/slow parameters in nested sampling** (PolyChord's grade_frac): more slice steps in fast directions.
+- [ ] **2.2c Dynamic nested sampling** (more live points where the posterior mass is), for better posteriors.
 - [ ] **2.3 Parallel tempering with thermodynamic integration** (ptemcee-style); evidence + multimodality.
 - [ ] **2.4 NUTS** next to HMC and MCLMC/MAMS.
 - [ ] **2.5 SMC with normalizing-flow preconditioning** (pocoMC-style), long term.
@@ -52,4 +56,4 @@ Status: `[ ]` open, `[x]` done (with the date).
 
 ## Order
 
-~~1.1, 1.2, 1.3, 1.6~~ → ~~3.1 (with 3.2, 3.6)~~ → 2.2 → 2.1 → the rest.
+~~1.1, 1.2, 1.3, 1.6~~ → ~~3.1 (with 3.2, 3.6)~~ → ~~2.2~~ → 2.1 → the rest.

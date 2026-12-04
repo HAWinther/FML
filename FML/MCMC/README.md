@@ -10,13 +10,14 @@ Einstein–Boltzmann solver of `FML/Cosmology` as the theory.
 | `Sampler.h/.cpp` | `Sampler` (options `SamplerOptions`): adaptive Metropolis–Hastings with several chains in parallel (OpenMP threads and MPI processes), fast/slow parameters, Gaussian or random-direction proposal, initial proposal from the Hessian at the best fit, Gelman–Rubin convergence (means and, optionally, confidence limits) and an optional ESS stopping rule, checkpoints and resume, GetDist output |
 | `Minimizer.h/.cpp` | `Minimizer` (options `MinimizerOptions`): maximum of the posterior (Nelder–Mead with restarts, fast/slow split, several starts), profile likelihoods, Hessian covariance |
 | `Chains.h/.cpp` | `WeightedChains`: GetDist chains read (`read_chains`, with GetDist's `skip`/`thin`) and written (`write_chains`, `write_chain_summary`); weighted mean, standard deviation, covariance, quantiles, Kish effective samples |
+| `NestedSampler.h/.cpp` | Nested sampling (`run_nested`, `NestedOptions`, `NestedResult`, `prior_transform`): Bayesian evidence ln Z with a calibrated error, and weighted posterior samples; PolyChord-like slice sampling; see [Nested sampling](#nested-sampling) |
 | `Importance.h/.cpp` | Importance reweighting of existing chains: `importance_reweight` (a new posterior) and `importance_add` (an extra likelihood term), with new derived parameters; see [Importance reweighting](#importance-reweighting) |
 | `HMC.h` | Header-only Hamiltonian Monte Carlo for gradient-based posteriors of any dimension (`run_hmc`, `HMCOptions`, `HMCMass`), plus `integrated_autocorrelation_time` and `gelman_rubin`; see [HMC](#hmc) |
 | `MCLMC.h` | Header-only microcanonical samplers: unadjusted MCLMC and Metropolis-adjusted MAMS (`run_mclmc`, `MCLMCOptions`, `MCLMCPreconditioner`), same execution hooks as `run_hmc`; see [MCLMC and MAMS](#mclmc-and-mams) |
 | `Parallel.h/.cpp` | The MPI operations the samplers need, on FML's MPI setup (`Global`); trivial without `USE_MPI` |
 | `example/` | A correlated 2D Gaussian: sampling, best fit, Hessian and a profile |
 | `Plan.md` | Capabilities still to add (from a comparison with Cobaya, MontePython and emcee), with status |
-| `tests/` | `test_importance` (reading Sampler chains, skip/thin with multiplicities, weighted statistics, write/read; an extra Gaussian likelihood with the exact result, the same as a full new posterior, a narrower prior, the identity, new/replaced/dropped derived columns, errors), `test_sampler` (Cholesky, correlated Gaussian, priors, rejected regions, GetDist output, fast/slow, checkpoint/resume, confidence-limit and ESS stopping, random-direction proposal, Hessian proposal), `test_mclmc` (MAMS and MCLMC moments on a 60-dimensional Gaussian with operator and diagonal preconditioners, no preconditioner, a reflected half-normal parameter, EEVPD tuning, reproducibility), `test_hmc` (diagonal mass adaptation over 6 decades of variance, an operator mass block coupled to parameters, reflection at bounds, Gelman–Rubin), `test_minimizer` (Gaussian with prior, Rosenbrock, prior boundary, two peaks, fast/slow, profile, Hessian) |
+| `tests/` | `test_nested` (prior transform incl. a truncated Gaussian in the tail; correlated Gaussians in 2D and 6D with exact ln Z; error calibration over seeds for batch 1 and 8; two modes; a Gaussian prior; a failing likelihood; reproducibility over threads; exact resume; output), `test_importance` (reading Sampler chains, skip/thin with multiplicities, weighted statistics, write/read; an extra Gaussian likelihood with the exact result, the same as a full new posterior, a narrower prior, the identity, new/replaced/dropped derived columns, errors), `test_sampler` (Cholesky, correlated Gaussian, priors, rejected regions, GetDist output, fast/slow, checkpoint/resume, confidence-limit and ESS stopping, random-direction proposal, Hessian proposal), `test_mclmc` (MAMS and MCLMC moments on a 60-dimensional Gaussian with operator and diagonal preconditioners, no preconditioner, a reflected half-normal parameter, EEVPD tuning, reproducibility), `test_hmc` (diagonal mass adaptation over 6 decades of variance, an operator mass block coupled to parameters, reflection at bounds, Gelman–Rubin), `test_minimizer` (Gaussian with prior, Rosenbrock, prior boundary, two peaks, fast/slow, profile, Hessian) |
 
 ## Usage
 
@@ -49,8 +50,8 @@ Minimizer::covariance(mz.hessian(best.x, h), h, C);
 ```
 
 A complete program is in `example/` (`make && ./mcmc`). Link `Posterior.o Sampler.o Minimizer.o Parallel.o
-Global.o` (FML modules `MCMC Global`, see `example/Makefile`), and `Chains.o Importance.o` for chain files and
-importance reweighting.
+Global.o` (FML modules `MCMC Global`, see `example/Makefile`), and `Chains.o Importance.o NestedSampler.o` for
+chain files, importance reweighting and nested sampling.
 With MPI (`USE_MPI=true`) FML initializes MPI; the chains (and minimizer starts, profile points) are spread over
 the processes and every process gets all results.
 
@@ -238,6 +239,38 @@ c++ -std=c++17 -O2 -I/path/to/FML tests/diagnostics_driver.cpp -o /tmp/diagnosti
 python tests/check_diagnostics_reference.py --driver /tmp/diagnostics_driver
 # Add --write-header tests/DiagnosticsReference.h only to deliberately regenerate fixtures.
 ```
+
+## Nested sampling
+
+```cpp
+#include <FML/MCMC/NestedSampler.h>
+NestedOptions o;                       // n_live = 25 d, num_repeats = 5 d, precision 0.001 by default
+o.output_root = "chains/lcdm";         // <root>_1.txt (weighted posterior), .evidence.txt, .summary.txt, ...
+NestedResult r = run_nested(post, o);  // r.logZ, r.logZ_err, r.information, r.posterior (WeightedChains)
+```
+
+- The evidence is for the `Posterior`'s priors, normalized: flat on [min, max], or the Gaussian prior truncated to
+  [min, max]. Sampling is in the unit hypercube of the prior (`prior_transform`). A likelihood that fails or is
+  not finite counts as L = 0.
+- New live points as in PolyChord: from a random live point above the threshold, `num_repeats` slice-sampling steps
+  (stepping out and shrinking) along directions L R e_k, with L the Cholesky factor of the live points' covariance
+  and R a random rotation. `batch` points are replaced per iteration (default: MPI processes × threads), which the
+  volume bookkeeping takes into account (n_live, n_live − 1, ... live points).
+- The error of ln Z comes from simulating the volume shrinkage (`n_sims`). Calibration over seeds (4D correlated
+  Gaussian, n_live = 100): mean ln Z − exact = 0.006 (batch 1) and 0.08 (batch 8) with a scatter of 0.37 and 0.31,
+  reported errors 0.34; over 200 seeds χ²/n = 1.00 for both batches. Errors agree with √(H/n_live).
+- No clustering of the live points: separated modes survive (new points start from live points in every mode) and
+  are unbiased on average, but single runs scatter more (two modes with 0.3/0.7 of the mass in 2D: mode mass
+  ±0.07 at n_live = 200 against ±0.03 ideally, ln Z error underestimated by ~15%). Use more live points for
+  multimodal posteriors. No fast/slow hierarchy yet.
+- The random numbers of a point depend only on (seed, iteration, index in the batch): the same `batch` gives a
+  bitwise identical result for any number of MPI processes and threads, and a resumed run
+  (`<root>.nested_checkpoint`, `resume = true`) continues exactly.
+- The posterior chain has `-ln P = -(ln L + ln prior)` like `Sampler`'s, so it can be importance reweighted.
+- DESI DR2 BAO + BBN (`./mcmc`, `mcmc_sound_horizon = fit`), ΛCDM: ln Z = −13.63 ± 0.30 with 75 live points
+  (110k evaluations, 2.8 min on 2 cores); H0 = 68.56 ± 0.63, ω_c = 0.1170 ± 0.0050 against 68.57 ± 0.58,
+  0.1172 ± 0.0048 from `Sampler`. w0waCDM (w0 ∈ [−2, 0], wa ∈ [−3, 2]; 125 live points, 334k evaluations): ln Z = −14.61 ± 0.27, so
+  ln B(w0wa/ΛCDM) = −0.98 ± 0.40: the better fit (mean χ² lower by 2.9) does not pay for the prior volume.
 
 ## Importance reweighting
 
