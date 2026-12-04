@@ -313,7 +313,7 @@ template&lt;int N&gt;
 <hr/>  
 
 <p>
-Hankel transforms and particularly the <a href="https://jila.colorado.edu/~ajsh/FFTLog/" style="display: inline">FFTLog algorithm</a> have many great uses, in particular to convert between a 3D radial correlation function in real and Fourier space. We provide a slightly modified version of the <a href="https://github.com/slosar/FFTLog" style="display: inline">C++ library</a> by A. Slosar to do just that (namespace FML::SOLVERS::FFTLOG in FFTLog/FFTLog.h):
+Hankel transforms and particularly the <a href="https://jila.colorado.edu/~ajsh/FFTLog/" style="display: inline">FFTLog algorithm</a> have many great uses, in particular to convert between a 3D radial correlation function in real and Fourier space. We provide a slightly modified version of the <a href="https://github.com/slosar/FFTLog" style="display: inline">C++ library</a> by A. Slosar to do just that (namespace FML::SOLVERS::FFTLOG in FFTLog/FFTLog.h). The algorithm, its bias and ringing parameters and the multipole transforms are described on the <a href="perturbationtheory.php#FFTLog" style="display: inline">perturbation-theory page</a>:
 <div style="text-align: center">
   <div style="width:600px;display: inline-block;text-align: left">
     <pre class="prettyprint">

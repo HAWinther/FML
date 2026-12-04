@@ -39,7 +39,7 @@ for $a$ sampled on a logarithmic grid. Writing $a(r)r^{-q}$ as a discrete Fourie
 $$\int_0^\infty r^{i\omega}(kr)^qJ_\mu(kr)\,k\,dr = k^{-i\omega}\,2^{q+i\omega}\frac{\Gamma\left(\frac{\mu+1+q+i\omega}{2}\right)}{\Gamma\left(\frac{\mu+1-q-i\omega}{2}\right)},$$
 so the transform is an FFT, a multiplication by these coefficients and an inverse FFT. The bias $q$ improves convergence for power-law tails and the choice of $k_cr_c$ removes ringing. With $\mu = \ell + 1/2$ this gives the multipole correlation functions
 $$\xi_\ell^m(r) = \int\frac{k^2dk}{2\pi^2}\,k^m P(k)\,j_\ell(kr).$$
-</p>
+ For converting between $P(k)$ and $\xi(r)$ with the simple interface see the <a href="corrfunc.php#FFTLog" style="display: inline">correlation-function page</a>.</p>
 <div style="text-align: center">
   <div style="width:700px;display: inline-block;text-align: left">
     <pre class="prettyprint">

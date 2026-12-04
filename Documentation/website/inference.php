@@ -8,7 +8,7 @@
 
   <!-- Set title and description -->
   <title>FML: inference and emulation</title>
-  <meta name="description" content="MCMC, ensemble sampler (emcee), nested sampling and the Bayesian evidence, importance reweighting, HMC, MCLMC/MAMS, cosmological parameter fits, convergence diagnostics and trainable neural-network emulators">
+  <meta name="description" content="MCMC, ensemble sampler (emcee), nested sampling and the Bayesian evidence, importance reweighting, HMC, MCLMC/MAMS, cosmological parameter fits and convergence diagnostics">
 
   </head>
 

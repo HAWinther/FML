@@ -17,7 +17,9 @@
 <a href="#Baryons">8. Baryonification (FML::BARYONIFICATION)</a><br>
 <a href="#EMantis">9. e-MANTIS emulators</a><br>
 <a href="#Bacco">10. baccoemu emulators: matter, baryons and galaxy bias</a><br>
-<a href="#References">11. Method references and scope</a><br>
+<a href="#EuclidEmulator2">11. The EuclidEmulator2 (FML::EMULATOR)</a><br>
+<a href="#NeuralNetwork">12. Trainable neural-network emulators (FML::EMULATOR::NEURALNETWORK)</a><br>
+<a href="#References">13. Method references and scope</a><br>
 </p>
 
 <header class="entry-header text-center">
@@ -71,7 +73,7 @@ The same ratio is used in the solver's existing Limber lensing calculation. Meth
 <tr><td><tt>react</tt></td><td>Matched pseudo spectrum times <a href="https://arxiv.org/abs/1812.05594" style="display: inline">ReACT reaction</a></td><td>Native halo-model reaction. Solver support: flat LCDM, Hu&ndash;Sawicki $f(R)$ with $n=1$, CPL $w_0w_a$, normal-branch DGP on a LCDM background, coupled quintessence and the Fading Dark Sector; massive neutrinos are supported. Reactions stop at $z=2.5$ by default.</td></tr>
 <tr><td><tt>emantis</tt></td><td><a href="https://arxiv.org/abs/2303.08899" style="display: inline">e-MANTIS f(R) boost</a> times matched GR power</td><td>Flat <tt>model = fr</tt>, <tt>fR_n = 1</tt>; <tt>emantis_gr</tt> selects EE2 (default), HMcode or Halofit. Nonzero |fR0|: 1e-7 to 1e-4. Trained redshifts through z=3; higher redshifts continue with the linear f(R)/GR ratio. See <a href="halomodel.php#EMantis" style="display: inline">ranges and conventions</a>.</td></tr>
 <tr><td><tt>axionhmcode</tt></td><td>Native mixed cold/axion halo model</td><td><tt>model = axion</tt>; axion/cold spectra enter separately. The Dome calibration is limited in mass, fraction and redshift; extrapolation must be assessed explicitly.</td></tr>
-<tr><td><tt>ee2</tt></td><td>EuclidEmulator2 nonlinear boost</td><td>Flat LCDM or w0wa within the emulator domain. Tabulated over $0\le z\le10$; linear above $z=10$.</td></tr>
+<tr><td><tt>ee2</tt></td><td><a href="#EuclidEmulator2" style="display: inline">EuclidEmulator2</a> nonlinear boost</td><td>Flat LCDM or w0wa within the emulator domain. Tabulated over $0\le z\le10$; linear above $z=10$.</td></tr>
 <tr><td><tt>jbd_boost</tt></td><td>Brans–Dicke boost from a matched GR nonlinear spectrum</td><td><tt>model = jbd</tt>; GR baseline selected by <tt>jbd_boost_gr</tt>, EuclidEmulator2 by default.</td></tr>
 </tbody>
 </table>
@@ -267,10 +269,43 @@ networks evaluated in double precision in both) in 251 test cases;
 <a href="https://github.com/HAWinther/FML/blob/master/FML/Emulator/Bacco/README.md">the module notes</a> list the parameter ranges.</p>
 
 <header class="entry-header text-center">
+  <h1 class="entry-title" id="EuclidEmulator2">The EuclidEmulator2</h1>
+</header>
+<hr/>
+
+<p>
+<tt>FML/Emulator</tt> contains the minimal code to evaluate the EuclidEmulator2 (Knabenhans et al. 2021, GPL), which predicts the non-linear boost $B(k,z) = P_{\rm NL}/P_{\rm L}$ for $w_0w_a$CDM cosmologies with massive neutrinos to about 1% for $k\le 10\,h$/Mpc from a principal-component and polynomial-chaos expansion trained on N-body simulations.
+</p>
+
+<header class="entry-header text-center">
+  <h1 class="entry-title" id="NeuralNetwork">Trainable neural-network emulators</h1>
+</header>
+<hr/>
+
+<p>
+<tt>Emulator/NeuralNetwork</tt> provides a native header-only multilayer perceptron for training and evaluation, with optional OpenMP batch evaluation. It supports several activations, MSE/L1/Huber losses, standardized inputs and outputs, Adam with L2 weight decay, gradient clipping, validation-loss scheduling, early stopping and stochastic weight averaging. The model exposes input Jacobians and saves to a portable text format. Accuracy depends on the training domain and held-out data.
+</p><div style="text-align: center"><div style="max-width:800px;display:inline-block;text-align:left;width:100%"><pre class="prettyprint">#include &lt;FML/Emulator/NeuralNetwork/NeuralNetwork.h&gt;
+using namespace FML::EMULATOR::NEURALNETWORK;
+TrainingOptions opt;
+opt.hidden_layers = {64, 64};
+opt.activation = Activation::gelu;
+TrainingHistory history;
+auto net = train(X_train, Y_train, X_val, Y_val, opt, &amp;history);
+auto prediction = net(x);
+auto jacobian = net.jacobian(x);
+net.save(&quot;emulator.txt&quot;);
+auto restored = NeuralNetwork::load(&quot;emulator.txt&quot;);</pre></div></div>
+<p>Networks trained with the PyTorch Lightning emulator of <a href="https://github.com/renmau/Sesame_pipeline" style="display: inline">Sesame</a> (<a href="https://arxiv.org/abs/2309.13295" style="display: inline">Mauland, Winther &amp; Ruan 2024</a>), a pipeline for power-spectrum emulators of beyond-$\Lambda$CDM models, can be exported with <tt>export_lightning_emulator.py</tt> and loaded in C++; export needs PyTorch, evaluation does not. See <a href="https://github.com/HAWinther/FML/blob/master/FML/Emulator/NeuralNetwork/README.md" style="display: inline">the training and export guide</a>. The <a href="random.php#LatinHypercube" style="display: inline">Latin hypercube sampler</a> supplies training designs. This trainable module is separate from the fixed EuclidEmulator2 cosmology emulator.</p>
+
+<header class="entry-header text-center">
   <h1 class="entry-title" id="References">Method references and scope</h1>
 </header>
 <hr/>
 
 <p>
 Decorated HOD assembly bias follows <a href="https://arxiv.org/abs/1512.03050" style="display: inline">Hearin et al. (2016)</a> and the Halotools Heaviside prescription. <tt>HOD/AssemblyBias.h</tt> decorates the central probability and the <em>marginal</em> satellite mean at fixed mass; callers supply calibrated conditional percentiles. Population-weighted first moments are preserved, rather than each realized galaxy count. See the <a href="https://github.com/HAWinther/FML/blob/master/FML/HOD/README.md" style="display: inline">HOD conventions and comparison scope</a>. Native halo-model reactions also cite <a href="https://arxiv.org/abs/2105.12114">the massive-neutrino extension</a> and <a href="https://arxiv.org/abs/2210.01094">ReACT v2</a>. Native halo-model reactions follow <a href="https://arxiv.org/abs/1812.05594" style="display: inline">Cataneo et al. (2019)</a> and <a href="https://arxiv.org/abs/2005.12184" style="display: inline">Bose et al. (2020)</a>; <a href="https://github.com/nebblu/ACTio-ReACTio" style="display: inline">ACTio-ReACTio</a> supplies comparison fixtures.
+</p>
+
+<p>
+The native neural-network emulator (<tt>Emulator/NeuralNetwork</tt>) follows the <a href="https://github.com/renmau/Sesame_pipeline/blob/main/Pipeline/neural_network_emulator/Emulator.py" style="display: inline">Sesame pipeline training recipe</a> (<a href="https://arxiv.org/abs/2309.13295" style="display: inline">Mauland, Winther &amp; Ruan 2024</a>), using <a href="https://arxiv.org/abs/1412.6980" style="display: inline">Kingma &amp; Ba, Adam</a>, <a href="https://arxiv.org/abs/1803.05407" style="display: inline">Izmailov et al., stochastic weight averaging</a>, and <a href="https://proceedings.mlr.press/v9/glorot10a.html" style="display: inline">Glorot &amp; Bengio (2010) initialization</a>. The C++ implementation is independent; PyTorch supplies comparison fixtures and exportable checkpoints. Input/output standardization and initialization differ from Sesame defaults, as documented in the <a href="https://github.com/HAWinther/FML/blob/master/FML/Emulator/NeuralNetwork/README.md" style="display: inline">module README</a>.
 </p>

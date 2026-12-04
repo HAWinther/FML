@@ -15,9 +15,8 @@
 <a href="#Math">6. Math</a><br>
 <a href="#Wrap">7. Making Python wrapper</a><br>
 <a href="#KDTree">8. KD-tree</a><br>
-<a href="#PGD">9. Potential gradient descent (PGD)</a><br>
-<a href="#Performance">10. Performance cases and counters</a><br>
-<a href="#Hilbert">11. Standalone Peano–Hilbert domain decomposition</a><br>
+<a href="#Performance">9. Performance cases and counters</a><br>
+<a href="#Hilbert">10. Standalone Peano–Hilbert domain decomposition</a><br>
 </p>
 
 <header class="entry-header text-center">
@@ -259,17 +258,6 @@ If you for some reason want to call the library (or any other C++ code) from Pyt
 
 <p>
 <tt>KDTree/KDTree.h</tt> is a kd-tree for nearest-neighbour, $k$-nearest-neighbour and range searches in any dimension, optionally in a periodic box (minimum-image distances, each point returned once for any radius). The queries are const and can run in parallel; it is used by the <a href="statistics.php" style="display: inline">kNN and counts-in-cells</a> statistics, the density-split clustering and baryonification.
-</p>
-
-<header class="entry-header text-center">
-  <h1 class="entry-title" id="PGD">Potential gradient descent (PGD)</h1>
-</header>
-<hr/>
-
-<p>
-PGD (Dai, Feng &amp; Seljak 2018) sharpens the halos of a cheap PM/COLA simulation by moving the particles towards the minima of a filtered potential,
-$$\vec S = -\alpha\,{\rm norm}\,\nabla\hat O_l\hat O_s\nabla^{-2}\delta,\qquad \hat O_l = e^{-k_l^2/k^2},\quad \hat O_s = e^{-k^4/k_s^4},$$
-with the fitted $\alpha(a)$ (<tt>pgd_fitting_formula_alpha</tt>), see <tt>PGD/PotentialGradientDecent.h</tt>.
 </p>
 
 <header class="entry-header text-center">

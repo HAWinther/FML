@@ -63,11 +63,12 @@ Each page below explains the theory behind the methods and shows how to use them
   <a href="watershed.php" class="toc-sub">5.9 Watershed groups from the Delaunay tessellation (FML::TRIANGULATION)</a><br>
   <a href="voidfinders.php" class="toc-sub">5.10 Void finders: ZOBOV, voxel watershed and spherical (FML::VOIDFINDER)</a><br>
   <a href="cosmicweb.php" class="toc-sub">5.11 Cosmic web classification: T-web, V-web and ORIGAMI (FML::COSMICWEB)</a><br>
+  <a href="weaklensing.php" class="toc-sub">5.12 Weak lensing: Born maps, flat-sky shear, Limber spectra, galaxy&ndash;galaxy lensing and tomographic cosmic shear with COSEBIs (FML::WEAKLENSING)</a><br>
 </p>
 
 <p class="page-toc">
   <span class="toc-group">6. Inference</span><br>
-  <a href="inference.php" class="toc-sub">6.1 MCMC (Metropolis&ndash;Hastings, ensemble, nested sampling, importance reweighting), HMC/MCLMC, cosmological fits and trainable neural-network emulators</a><br>
+  <a href="inference.php" class="toc-sub">6.1 MCMC (Metropolis&ndash;Hastings, ensemble, nested sampling, importance reweighting), HMC/MCLMC and cosmological fits</a><br>
   <a href="fieldlevel.php" class="toc-sub">6.2 Field-level inference: serial/MPI linear, LPT and PM models, HMC/MAP, reconstruction and restart (FML::FIELDLEVEL)</a><br>
 </p>
 

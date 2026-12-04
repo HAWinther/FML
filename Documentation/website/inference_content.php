@@ -18,10 +18,7 @@
 <a href="#Which">9. Which sampler to use</a><br>
 <a href="#Diagnostics">10. Convergence diagnostics</a><br>
 <a href="#Fitting">11. Cosmological parameter fits (CosmologyFitting)</a><br>
-<a href="#Emulator">12. The EuclidEmulator2</a><br>
-<a href="#NeuralNetwork">13. Trainable neural-network emulators</a><br>
-<a href="#CosmicShear">14. Tomographic cosmic shear and COSEBIs</a><br>
-<a href="#References">15. Method references and scope</a><br>
+<a href="#References">12. Method references and scope</a><br>
 </p>
 
 <header class="entry-header text-center">
@@ -300,7 +297,7 @@ const auto hmc = FML::MCMC::diagnose_hmc_chains(runs, 0);    // several HMCResul
 <li>Supernovae: Pantheon+, DES-SN5YR, DES-Dovekie (DES-SN5YR recalibrated) and Union3 (absolute magnitude marginalized analytically), and binned JLA.</li>
 <li>BAO and RSD: DESI DR1 and DR2 with their full covariance; BOSS DR12 (BAO and full shape) and eBOSS DR16 LRG and quasars; BBN prior on $\omega_b$.</li>
 <li>Galaxy clustering: DESI DR1 ShapeFit, and the DESI DR1 full-shape power spectra as DESI's own likelihood (velocileptors' REPT, the physical bias basis, analytic marginalization of the counterterms and stochastic terms; equal to DESI's code path to $10^{-7}$ in $\ln L$).</li>
-<li>Weak lensing: KiDS-1000 cosmic shear (COSEBIs).</li>
+<li>Weak lensing: KiDS-1000 cosmic shear (COSEBIs), with the theory from the <a href="weaklensing.php#CosmicShear" style="display: inline">weak-lensing module</a>.</li>
 <li>CMB: Planck 2018 distance priors, Planck 2018 plik_lite TT/TE/EE (+ low-$\ell$ TT), Planck 2018 low-$\ell$ TT (Commander) and EE (SimAll), the high-$\ell$ Planck PR4 CamSpec (NPIPE) TTTEEE likelihood, Planck 2018 lensing (also CMB-marginalized), ACT DR6 (+ Planck PR4) lensing, and an exact Gaussian mock CMB likelihood for forecasts. The ported likelihoods equal the reference codes (Cobaya, act_dr6_lenslike) to $10^{-8}$-$10^{-14}$.</li>
 </ul>
 <p>
@@ -348,53 +345,10 @@ Results: DESI DR2 + BBN gives $\Omega_m = 0.2975\pm 0.0085$ and $H_0 = 68.53\pm 
 </p>
 
 <header class="entry-header text-center">
-  <h1 class="entry-title" id="Emulator">The EuclidEmulator2</h1>
-</header>
-<hr/>
-
-<p>
-<tt>FML/Emulator</tt> contains the minimal code to evaluate the EuclidEmulator2 (Knabenhans et al. 2021, GPL), which predicts the non-linear boost $B(k,z) = P_{\rm NL}/P_{\rm L}$ for $w_0w_a$CDM cosmologies with massive neutrinos to about 1% for $k\le 10\,h$/Mpc from a principal-component and polynomial-chaos expansion trained on N-body simulations.
-</p>
-
-<header class="entry-header text-center">
-  <h1 class="entry-title" id="NeuralNetwork">Trainable neural-network emulators</h1>
-</header>
-<hr/>
-
-<p>
-<tt>Emulator/NeuralNetwork</tt> provides a native header-only multilayer perceptron for training and evaluation, with optional OpenMP batch evaluation. It supports several activations, MSE/L1/Huber losses, standardized inputs and outputs, Adam with L2 weight decay, gradient clipping, validation-loss scheduling, early stopping and stochastic weight averaging. The model exposes input Jacobians and saves to a portable text format. Accuracy depends on the training domain and held-out data.
-</p><div style="text-align: center"><div style="max-width:800px;display:inline-block;text-align:left;width:100%"><pre class="prettyprint">#include &lt;FML/Emulator/NeuralNetwork/NeuralNetwork.h&gt;
-using namespace FML::EMULATOR::NEURALNETWORK;
-TrainingOptions opt;
-opt.hidden_layers = {64, 64};
-opt.activation = Activation::gelu;
-TrainingHistory history;
-auto net = train(X_train, Y_train, X_val, Y_val, opt, &amp;history);
-auto prediction = net(x);
-auto jacobian = net.jacobian(x);
-net.save(&quot;emulator.txt&quot;);
-auto restored = NeuralNetwork::load(&quot;emulator.txt&quot;);</pre></div></div>
-<p>Networks trained with Sesame's PyTorch Lightning emulator can be exported with <tt>export_lightning_emulator.py</tt> and loaded in C++; export needs PyTorch, evaluation does not. See <a href="https://github.com/HAWinther/FML/blob/master/FML/Emulator/NeuralNetwork/README.md" style="display: inline">the training and export guide</a>. The <a href="random.php#LatinHypercube" style="display: inline">Latin hypercube sampler</a> supplies training designs. This trainable module is separate from the fixed EuclidEmulator2 cosmology emulator.</p>
-
-<header class="entry-header text-center"><h1 class="entry-title" id="CosmicShear">Tomographic cosmic shear and COSEBIs</h1></header>
-<p><tt>WeakLensing/CosmicShear.h</tt> adds tomographic GG, GI and II Limber spectra, nonlinear intrinsic alignments,
-per-bin photo-z shifts and multiplicative shear calibration, flat-sky xi_+/xi_- (including angular bins), and logarithmic COSEBIs.
-The caller supplies total nonlinear matter power and growth; an optional scale-independent Sigma(z) multiplies each lensing kernel.
-The basic streaming Born maps keep their existing GR density kernel. This API does not add general Sigma(k,z), TATT or beyond-Limber corrections.</p>
-<p>Method references: <a href="https://arxiv.org/abs/astro-ph/0406275v3">Hirata &amp; Seljak (corrected alignment convention)</a>,
-<a href="https://arxiv.org/abs/0705.0166">Bridle &amp; King (NLA)</a>,
-<a href="https://arxiv.org/abs/1002.2136">Schneider, Eifler &amp; Krause (COSEBIs)</a>, and
-<a href="https://arxiv.org/abs/2007.15633">Asgari et al. (KiDS-1000)</a>.
-Independent numerical comparisons use <a href="https://github.com/LSSTDESC/CCL">CCL</a> and QUADPACK;
-conventions also follow <a href="https://github.com/joezuntz/cosmosis-standard-library">CosmoSIS</a>.
-The <a href="https://github.com/HAWinther/FML/blob/master/FML/WeakLensing/README.md">module documentation</a>
-records API examples, units, finite integration ranges and test tolerances. KiDS likelihood data and theory integration belong to CosmologyFitting.</p>
-
-<header class="entry-header text-center">
   <h1 class="entry-title" id="References">Method references and scope</h1>
 </header>
 <hr/>
 
 <p>
-The native neural-network emulator (<tt>Emulator/NeuralNetwork</tt>) follows the <a href="https://github.com/renmau/Sesame_pipeline/blob/main/Pipeline/neural_network_emulator/Emulator.py" style="display: inline">Sesame pipeline training recipe</a>, using <a href="https://arxiv.org/abs/1412.6980" style="display: inline">Kingma &amp; Ba, Adam</a>, <a href="https://arxiv.org/abs/1803.05407" style="display: inline">Izmailov et al., stochastic weight averaging</a>, and <a href="https://proceedings.mlr.press/v9/glorot10a.html" style="display: inline">Glorot &amp; Bengio (2010) initialization</a>. The C++ implementation is independent; PyTorch supplies comparison fixtures and exportable checkpoints. Input/output standardization and initialization differ from Sesame defaults, as documented in the <a href="https://github.com/HAWinther/FML/blob/master/FML/Emulator/NeuralNetwork/README.md" style="display: inline">module README</a>.
+Samplers: adaptive Metropolis (<a href="https://doi.org/10.2307/3318737" style="display: inline">Haario, Saksman &amp; Tamminen 2001</a>), the Gelman&ndash;Rubin statistic (<a href="https://doi.org/10.1214/ss/1177011136" style="display: inline">Gelman &amp; Rubin 1992</a>), fast/slow parameters (<a href="https://arxiv.org/abs/1304.4473" style="display: inline">Lewis 2013</a>) and dragging (<a href="https://arxiv.org/abs/math/0502099" style="display: inline">Neal 2005</a>), the affine-invariant ensemble sampler (<a href="https://doi.org/10.2140/camcos.2010.5.65" style="display: inline">Goodman &amp; Weare 2010</a>; <a href="https://doi.org/10.1086/670067" style="display: inline">emcee</a>), differential-evolution moves (<a href="https://doi.org/10.1007/s11222-006-8769-1" style="display: inline">ter Braak 2006</a>; <a href="https://doi.org/10.1007/s11222-008-9104-9" style="display: inline">ter Braak &amp; Vrugt 2008</a>), nested sampling (<a href="https://doi.org/10.1214/06-BA127" style="display: inline">Skilling 2006</a>; <a href="https://doi.org/10.1093/mnras/stv1911" style="display: inline">PolyChord</a>), rank-normalized $\hat R$ and ESS (<a href="https://doi.org/10.1214/20-BA1221" style="display: inline">Vehtari et al. 2021</a>). Options and conventions follow <a href="https://arxiv.org/abs/2005.05290" style="display: inline">Cobaya</a>, <a href="https://arxiv.org/abs/1804.07261" style="display: inline">MontePython 3</a> and emcee where they overlap; the planned additions are in <a href="https://github.com/HAWinther/FML/blob/master/FML/MCMC/Plan.md" style="display: inline">MCMC/Plan.md</a>.
 </p>

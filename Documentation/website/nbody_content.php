@@ -14,6 +14,7 @@
 <a href="#ForceOptions">5. Force options and time-stepping coefficients</a><br>
 <a href="#ForceKernels">6. Force kernels</a><br>
 <a href="#ShortRange">7. Short-range forces (P3M / TreePM)</a><br>
+<a href="#PGD">8. Potential gradient descent (PGD)</a><br>
 </p>
 
 <header class="entry-header text-center">
@@ -359,4 +360,15 @@ Pairing a discrete Green's function with the continuous gradient boosts the forc
 
 <p>
 The building blocks for adding a short-range particle&ndash;particle force to the PM force (Gaussian force split, spline softening, cell lists, octree, Yukawa fifth force and MPI ghosts) are on the <a href="shortrange.php" style="display: inline">short-range gravity page</a>.
+</p>
+
+<header class="entry-header text-center">
+  <h1 class="entry-title" id="PGD">Potential gradient descent (PGD)</h1>
+</header>
+<hr/>
+
+<p>
+PGD (Dai, Feng &amp; Seljak 2018) sharpens the halos of a cheap PM/COLA simulation by moving the particles towards the minima of a filtered potential,
+$$\vec S = -\alpha\,{\rm norm}\,\nabla\hat O_l\hat O_s\nabla^{-2}\delta,\qquad \hat O_l = e^{-k_l^2/k^2},\quad \hat O_s = e^{-k^4/k_s^4},$$
+with the fitted $\alpha(a)$ (<tt>pgd_fitting_formula_alpha</tt>), see <tt>PGD/PotentialGradientDecent.h</tt>. The <a href="nbodycode.php" style="display: inline">SimulationCode</a> validation report on halos and PGD calibrates it against the EuclidEmulator2 and recommends finding halos before applying PGD.
 </p>

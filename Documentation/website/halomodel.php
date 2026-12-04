@@ -8,7 +8,7 @@
 
   <!-- Set title and description -->
   <title>FML: halo model, spherical collapse, HOD and baryonification</title>
-  <meta name="description" content="Spherical collapse, halo model and HMCode, HOD galaxy mocks and baryonification">
+  <meta name="description" content="Spherical collapse, halo model and HMCode, HOD galaxy mocks, baryonification and emulators (e-MANTIS, baccoemu, EuclidEmulator2, trainable neural networks)">
 
   </head>
 
