@@ -5,6 +5,14 @@ The entries below are relative to upstream commit `f9f666a` (April 2026).
 
 ## [Unreleased]
 
+### FieldLevel: MAMS / MCLMC on the bias-marginalized posterior
+- `FF::sample_bias_marginalized_mclmc` (`MarginalizedBias.h`): `run_mclmc` on (white field, spectrum parameters) with
+  the biases integrated out; field unpreconditioned, parameters in units of a given scale, bounds by reflection,
+  distributed hooks of the model. Tests: short MAMS and MCLMC runs on slabs and pencils, 1/2/4 ranks.
+- `example/fixed_ic`: mode `mclmc` (MAMS by default, `mams=0` for MCLMC) and `start=f32:FILE:k` (a snapshot of an
+  earlier chain). On the 1000 Mpc/h fixed-IC mock (d = 262145) MAMS with L = 4 sqrt(d) converged at about 4 times
+  the ESS per CPU-hour of collapsed Gibbs; with L = sqrt(d) it did not mix (README, `docs/MARGINALIZED_BIAS.md`).
+
 ### MCMC: microcanonical samplers MCLMC and MAMS (MCMC/MCLMC.h)
 - Header-only `run_mclmc` with the potential, recorder and `HMCExecution` hooks of `run_hmc`: isokinetic dynamics with
   the minimal-norm (McLachlan) integrator. `MCLMCAdjustment::Unadjusted` is MCLMC (Robnik et al. 2023; Robnik & Seljak

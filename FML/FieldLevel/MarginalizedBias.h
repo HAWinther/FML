@@ -24,6 +24,7 @@
 // theta_j^-p_a G'_a. conditional_bias still reports b (mean and Cholesky factor scaled back).
 #include <FML/FieldLevel/DistributedEulerianLPT.h>
 #include <FML/FieldLevel/FixedIC.h>
+#include <FML/MCMC/MCLMC.h>
 
 namespace FML::FIELDLEVEL::FRAMEWORK {
     template <class Grid = FML::GRID::FFTWGrid<3>, int BiasOrder = 2>
@@ -330,6 +331,60 @@ namespace FML::FIELDLEVEL::FRAMEWORK {
         };
         white.insert(white.end(), theta.begin(), theta.end());
         return FML::MCMC::run_hmc(potential, std::move(white), std::move(mass), options, recorder, E::hmc(model));
+    }
+
+    // MCLMC or MAMS (FML/MCMC/MCLMC.h; options.adjustment) on the same target. The field block is not preconditioned
+    // (unit scale, as under the white prior); spectrum parameter j moves in units of parameter_scale[j] (default: its
+    // prior scale), i.e. diagonal mass 1 / scale^2, within its bounds. The sink receives (white, theta, draw) for every
+    // recorded sample. When a parameter is degenerate with the field amplitude (the sigma8 ratio: the likelihood sees
+    // only theta s), give it a scale comparable to its width at fixed field and a trajectory length L well above the
+    // default sqrt(d): the parameter then moves about L / sqrt(d) times its scale per trajectory.
+    template <class Grid, int BiasOrder>
+    FML::MCMC::MCLMCResult sample_bias_marginalized_mclmc(const BiasMarginalizedPosterior<Grid, BiasOrder> & posterior,
+                                                          Field white, std::vector<double> theta,
+                                                          FML::MCMC::MCLMCOptions options,
+                                                          std::vector<double> parameter_scale = {}, FieldSink sink = {}) {
+        const auto & model = posterior.model();
+        using E = Execution<typename BiasMarginalizedPosterior<Grid, BiasOrder>::Model>;
+        auto w = model.workspace();
+        const size_t n = model.cells(), np = theta.size();
+        if (white.size() != n || np != posterior.parameter_count())
+            throw std::invalid_argument("[MarginalizedBias] Invalid MCLMC initial state");
+        if (!parameter_scale.empty() && parameter_scale.size() != np)
+            throw std::invalid_argument("[MarginalizedBias] parameter_scale needs one entry per spectrum parameter");
+        FML::MCMC::MCLMCPreconditioner pre;
+        pre.n_custom = n;
+        options.lower.clear();
+        options.upper.clear();
+        const auto spectrum = posterior.spectrum_parameters();
+        for (size_t j = 0; j < np; ++j) {
+            const auto & v = spectrum[j];
+            const double sc = parameter_scale.empty() ? v.scale() : parameter_scale[j];
+            pre.diagonal.push_back(1 / (sc * sc));
+            options.lower.push_back(v.lower);
+            options.upper.push_back(v.upper);
+        }
+        Field field(n), gs;
+        std::vector<double> gt, params = theta;
+        auto potential = [&](const auto & state, auto & gradient) {
+            std::copy_n(state.begin(), n, field.begin());
+            std::copy_n(state.begin() + n, np, params.begin());
+            const double U = posterior.evaluate(field, params, w, gs, gt);
+            std::copy(gs.begin(), gs.end(), gradient.begin());
+            std::copy(gt.begin(), gt.end(), gradient.begin() + n);
+            return U;
+        };
+        size_t draw = 0;
+        auto recorder = [&](const auto & state) {
+            std::copy_n(state.begin(), n, field.begin());
+            std::copy_n(state.begin() + n, np, params.begin());
+            if (sink)
+                sink(field, params, draw);
+            ++draw;
+            return params;
+        };
+        white.insert(white.end(), theta.begin(), theta.end());
+        return FML::MCMC::run_mclmc(potential, white, std::move(pre), options, recorder, E::hmc(model));
     }
 } // namespace FML::FIELDLEVEL::FRAMEWORK
 #endif

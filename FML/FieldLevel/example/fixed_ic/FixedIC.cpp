@@ -44,10 +44,18 @@
 //           (iteration, alpha, biases, U, HMC acceptance, scalar acceptance), PREFIX.snaps.f32, PREFIX.truth.f32.
 // predict:  out=PREFIX.modes.csv with data, model and the four operator columns at alpha= b1= b2= bK= blap=.
 // mhmc:     joint HMC on (white field, alpha) with the four biases integrated out analytically
-//           (FF::sample_bias_marginalized, MarginalizedBias.h; needs bias_prior=gauss). Start: start=map:F|truth|zero,
-//           alpha0=, dress=1 (dress_seed=); warmup= samples= leapfrog= step= accept= seed= verbose= jitter=
-//           snap_every=. Writes PREFIX.mhmc.csv (draw, alpha, conditional bias mean, one exact bias draw),
-//           PREFIX.snaps.f32 (every snap_every draws), PREFIX.truth.f32 and PREFIX.mhmc.txt.
+//           (FF::sample_bias_marginalized, MarginalizedBias.h; needs bias_prior=gauss). Start:
+//           start=map:F|f32:F:k|truth|zero (f32: record k of a .snaps.f32 file), alpha0=, dress=1 (dress_seed=);
+//           warmup= samples= leapfrog= step= accept= seed= verbose= jitter= snap_every=. Writes PREFIX.mhmc.csv
+//           (draw, alpha, conditional bias mean, one exact bias draw), PREFIX.snaps.f32 (every snap_every draws), PREFIX.truth.f32 and PREFIX.mhmc.txt.
+// mclmc:    MAMS (mams=1, default; exact) or unadjusted MCLMC (mams=0) on the same bias-marginalized target as mhmc
+//           (FF::sample_bias_marginalized_mclmc, FML/MCMC/MCLMC.h). Field unpreconditioned; alpha moves in units of
+//           alpha_scale= (default: its prior scale). eps= (initial step), adapt=1 (dual averaging to accept=0.9 for
+//           MAMS, to eevpd=1e-6 for MCLMC), L= (trajectory length; default sqrt(d)), adapt_L=0, jitter=1, thin=
+//           (MCLMC), warmup= samples= (trajectories for MAMS) seed= verbose= snap_every=; start and dress as mhmc.
+//           Writes PREFIX.mclmc.csv (columns as mhmc), PREFIX.snaps.f32, PREFIX.truth.f32 and PREFIX.mclmc.txt.
+//           alpha is degenerate with the field amplitude: with alpha_scale near the alpha width at fixed field, alpha
+//           moves ~ L / sqrt(d) alpha_scale per trajectory, so take L several times sqrt(d) (README).
 // mgradcheck: finite differences of the bias-marginalized potential along a random (field, alpha) direction at
 //           start=truth|zero|map:F, alpha0= (bias_prior=gauss).
 // margalpha: like condalpha, but -U of the bias-marginalized posterior with the Gaussian bias priors
@@ -1070,7 +1078,7 @@ static int run(const std::string & cmd) {
                 f << std::flush;
                 std::cout << "field " << ids[i] << " done\n" << std::flush;
             }
-        } else if (cmd == "mhmc" || cmd == "mgradcheck" || cmd == "margalpha") {
+        } else if (cmd == "mhmc" || cmd == "mgradcheck" || cmd == "margalpha" || cmd == "mclmc") {
             if (arg("bias_prior", "uniform") != "gauss")
                 throw std::invalid_argument(cmd + " needs bias_prior=gauss (exact marginalization)");
             FF::BiasMarginalizedPosterior<Grid, Order> post(m, data, noise_power);
@@ -1089,8 +1097,16 @@ static int run(const std::string & cmd) {
                     std::fill(x.begin(), x.end(), 0.);
                 else if (st.rfind("map:", 0) == 0) {
                     read_map(st.substr(4), m, x);
+                } else if (st.rfind("f32:", 0) == 0) { // f32:FILE:k, record k (0-based) of a .snaps.f32 file
+                    const auto c = st.rfind(':');
+                    std::ifstream f(st.substr(4, c - 4), std::ios::binary);
+                    if (!f)
+                        throw std::runtime_error("missing " + st.substr(4, c - 4));
+                    for (int k = 0; k <= std::stoi(st.substr(c + 1)); ++k)
+                        if (!read_f32(f, m, x))
+                            throw std::runtime_error("start=f32: the file has fewer records");
                 } else if (st != "truth")
-                    throw std::invalid_argument("start=map:FILE|truth|zero");
+                    throw std::invalid_argument("start=map:FILE|f32:FILE:k|truth|zero");
                 return x;
             };
             if (cmd == "margalpha") {
@@ -1162,18 +1178,9 @@ static int run(const std::string & cmd) {
                 std::ofstream f(opath(out + ".truth.f32"), std::ios::binary);
                 write_f32(f, m, s);
             }
-            FML::MCMC::HMCOptions o;
-            o.warmup = int(num("warmup", "100"));
-            o.samples = int(num("samples", "500"));
-            o.n_leapfrog = int(num("leapfrog", "16"));
-            o.step_size = num("step", "0.05");
-            o.target_acceptance = num("accept", "0.8");
-            o.seed = std::stoull(arg("seed", "1"));
-            o.verbose_every = int(num("verbose", "10"));
-            o.jitter = arg("jitter", "1") == "1";
             const int snap_every = int(num("snap_every", "5"));
             std::ofstream snaps(opath(out + ".snaps.f32"), std::ios::binary);
-            std::ofstream trace(opath(out + ".mhmc.csv"));
+            std::ofstream trace(opath(out + "." + cmd + ".csv"));
             trace << std::setprecision(10)
                   << "draw,alpha" << bias_header("bm_", NB) << bias_header("b_", NB) << ",seconds\n";
             auto w_s = m.workspace();
@@ -1201,6 +1208,48 @@ static int run(const std::string & cmd) {
                     write_f32(snaps, m, field);
                 }
             };
+            if (cmd == "mclmc") {
+                FML::MCMC::MCLMCOptions o;
+                o.adjustment = arg("mams", "1") == "1" ? FML::MCMC::MCLMCAdjustment::Metropolis
+                                                       : FML::MCMC::MCLMCAdjustment::Unadjusted;
+                o.warmup = int(num("warmup", "100"));
+                o.samples = int(num("samples", "500"));
+                o.thin = int(num("thin", "1"));
+                o.step_size = num("eps", "10");
+                o.adapt_step_size = arg("adapt", "1") == "1";
+                o.target_acceptance = num("accept", "0.9");
+                o.target_eevpd = num("eevpd", "1e-6");
+                o.L = num("L", "0");
+                o.adapt_L = arg("adapt_L", "0") == "1";
+                o.jitter = arg("jitter", "1") == "1";
+                o.seed = std::stoull(arg("seed", "1"));
+                o.verbose_every = int(num("verbose", "10"));
+                std::vector<double> scale;
+                if (arg("alpha_scale", "prior") != "prior")
+                    scale = {num("alpha_scale")};
+                const auto r = FF::sample_bias_marginalized_mclmc(post, start, theta, o, scale, sink);
+                const double sec = std::chrono::duration<double>(std::chrono::steady_clock::now() - t1).count();
+                std::ofstream info(opath(out + ".mclmc.txt"));
+                info << std::setprecision(10) << "start " << arg("start", "truth") << "\nalpha0 " << theta[0]
+                     << "\nmams " << arg("mams", "1") << "\nwarmup " << o.warmup << "\nsamples " << o.samples
+                     << "\nseed " << o.seed << "\nstep_size " << r.step_size << "\nL " << r.L << "\nacceptance "
+                     << r.acceptance << "\neevpd " << r.eevpd << "\ndivergences " << r.divergences
+                     << "\ngradient_evaluations " << r.gradient_evaluations << "\nseconds " << sec << "\nevaluations "
+                     << post.evaluations() << "\n";
+                std::cout << "MCLMC step " << r.step_size << " L " << r.L << " acceptance " << r.acceptance
+                          << " eevpd " << r.eevpd << " divergences " << r.divergences << " seconds " << sec
+                          << std::endl;
+                return 0;
+            }
+            FML::MCMC::HMCOptions o;
+            o.warmup = int(num("warmup", "100"));
+            o.samples = int(num("samples", "500"));
+            o.n_leapfrog = int(num("leapfrog", "16"));
+            o.step_size = num("step", "0.05");
+            o.target_acceptance = num("accept", "0.8");
+            o.seed = std::stoull(arg("seed", "1"));
+            o.verbose_every = int(num("verbose", "10"));
+            o.jitter = arg("jitter", "1") == "1";
             auto r = FF::sample_bias_marginalized(post, start, theta, o, sink);
             const double sec = std::chrono::duration<double>(std::chrono::steady_clock::now() - t1).count();
             std::ofstream info(opath(out + ".mhmc.txt"));

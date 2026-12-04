@@ -9,8 +9,8 @@ It does two things:
 - **Fixed initial field:** profile likelihood and posterior of alpha and the biases, with the true initial field
   (`FixedIC.h`). This tests the forward model.
 - **Free initial field:** MAP, field HMC, collapsed Gibbs (HMC on the field, Metropolis on alpha with the biases
-  integrated out exactly, `MarginalizedBias.h`), joint HMC on (field, alpha), and fixed-alpha thermodynamic
-  integration (TI) of d ln p(d | alpha) / d alpha.
+  integrated out exactly, `MarginalizedBias.h`), joint HMC or MAMS (`FML/MCMC/MCLMC.h`) on (field, alpha) with
+  the biases integrated out, and fixed-alpha thermodynamic integration (TI) of d ln p(d | alpha) / d alpha.
 
 ## Build
 
@@ -49,6 +49,12 @@ mpirun -np 8 ./fl_fixed_ic map dir=DIR out=runs/map start=zero kmax=0.1 like_geo
 mpirun -np 8 ./fl_fixed_ic gibbs dir=DIR out=runs/gibbs start=map:runs/map.fields.bin dress=1 \
     scalar=collapsed bprior=scaled iterations=800 hmc_traj=2 step=0.1 leapfrog=16 kmax=0.1 like_geometry=sphere
 
+# Free initial field: MAMS on (field, alpha) with the biases integrated out (flat-ish Gaussian bias priors),
+# started from a Gibbs snapshot (record 229 of the .snaps.f32 file); 1000 Mpc/h mock, mesh 64 (d = 262145)
+mpirun -np 8 ./fl_fixed_ic mclmc dir=DIR out=runs/mams_1 start=f32:runs/gibbs.snaps.f32:229 alpha0=1.0 seed=1 \
+    bias_order=3 bias_prior=gauss bprior=scaled gb_mean=0,0,0,0,0,0,0,0 gb_sigma=100,100,100,1000,100,100,100,100 \
+    mams=1 alpha_scale=0.02 eps=41 L=2048 adapt=0 warmup=0 samples=800 kmax=0.1 like_geometry=sphere mesh=64
+
 python3 analyze.py runs     # profiles, chain summaries and residual spectra
 ```
 
@@ -83,8 +89,16 @@ From a 500 and a 1000 Mpc/h HOD mock at z = 1 (n = 4.5e-4 (h/Mpc)^3, b1 = 2.2-2.
   same seeds, then `margalpha` or `condalpha` on the snapshots, against `data=mock` with the same seeds: the slope
   differences are precise even when the chains are short.
 - **Flat bias priors put an alpha^-6 prior volume on alpha** (alpha^-18 with cubic bias); `bprior=scaled` removes it.
-- **alpha mixes slowly with free phases** (the field can absorb an amplitude change). Joint HMC on (field, alpha)
-  is not recommended; collapsed Gibbs works but needs long chains.
+- **alpha mixes slowly with free phases** (the field can absorb an amplitude change): at fixed field alpha has a
+  width of ~0.016, against a posterior width of 0.25 (1000 Mpc/h, kmax 0.1). Joint HMC on (field, alpha) is not
+  recommended; collapsed Gibbs works but needs long chains.
+- **MAMS with a long trajectory is about 4x faster than collapsed Gibbs** (ESS per CPU-hour of alpha, 1000 Mpc/h,
+  mesh 64, d = 262145): with `alpha_scale=0.02` the rms change of alpha per trajectory grows proportionally to L up
+  to L = 2048 = 4 sqrt(d). Four chains of ~790 trajectories at L = 2048 (step 41, acceptance ~0.9) reached split
+  Rhat 1.05, alpha = 1.02 +- 0.24; at the default L = sqrt(d) they had not mixed (Rhat 1.85). Unadjusted MCLMC
+  (`mams=0`) with a tuned step was biased by ~30% here. Reparametrizations that tried to move the field with alpha
+  (s alpha^c, a linear-response shift, a path through fixed-alpha MAPs) did not widen the fixed-field width of alpha:
+  the ridge direction depends on the state.
 
 ## Files
 

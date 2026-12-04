@@ -147,6 +147,29 @@ void exercise(const FML::Domain & domain, const std::string & label, bool compac
     for (double u : result.potential)
         finite &= std::isfinite(u);
     check(finite && result.divergences == 0, label + " marginal HMC runs without divergences");
+
+    // Short MAMS and MCLMC on the marginal target: run, finite, within the bounds, one record per sample.
+    for (const auto adj : {FML::MCMC::MCLMCAdjustment::Metropolis, FML::MCMC::MCLMCAdjustment::Unadjusted}) {
+        FML::MCMC::MCLMCOptions mo;
+        mo.adjustment = adj;
+        mo.warmup = 30;
+        mo.samples = 20;
+        mo.step_size = .2;
+        mo.adapt_L = false;
+        mo.target_eevpd = 1e-3;
+        mo.seed = 7;
+        size_t sunk = 0;
+        const auto mr = FF::sample_bias_marginalized_mclmc(marginal, s, theta, mo, {},
+                                                           [&](const auto &, const auto &, size_t) { ++sunk; });
+        bool ok = mr.recorded.size() == 20 && sunk == 20 && mr.last.size() == s.size() + theta.size();
+        for (size_t i = 0; i < mr.recorded.size(); ++i)
+            ok &= std::isfinite(mr.potential[i]) && mr.recorded[i].size() == theta.size() &&
+                  mr.recorded[i][0] > marginal.spectrum_parameters()[0].lower &&
+                  mr.recorded[i][0] < marginal.spectrum_parameters()[0].upper;
+        const bool mams = adj == FML::MCMC::MCLMCAdjustment::Metropolis;
+        check(ok && (!mams || mr.acceptance > 0), label + (mams ? " marginal MAMS" : " marginal MCLMC") +
+                                                       " runs, records every sample, stays in bounds");
+    }
 }
 
 int main(int argc, char ** argv) {
