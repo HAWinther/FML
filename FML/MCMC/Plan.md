@@ -1,0 +1,55 @@
+# MCMC plan (FML/MCMC)
+
+Capabilities to add to `FML/MCMC`, from a comparison with Cobaya, MontePython 3 and emcee (December 2026).
+What we already have: adaptive Metropolis–Hastings over several chains (OpenMP + MPI), fast/slow oversampling,
+eigenvalue Gelman–Rubin R−1, checkpoint/resume, GetDist output, flat/Gaussian priors and derived parameters,
+Nelder–Mead minimizer with profiles and Hessian, HMC (+ checkpoint), MCLMC/MAMS, split-Rhat and bulk/tail ESS.
+
+Status: `[ ]` open, `[x]` done (with the date).
+
+## 1. Upgrades to `Sampler`
+
+- [x] **1.1 Convergence of confidence limits.** (done 2026-12-04) R−1 of the chain-to-chain spread of the lower/upper bounds of the
+  `Rminus1_cl_level` interval, relative to the posterior width (Cobaya `Rminus1_cl_stop`, `Rminus1_cl_level`).
+- [x] **1.2 ESS / autocorrelation stopping rule.** (done 2026-12-04) Stop when the minimum bulk (and tail) ESS over parameters
+  reaches a target; works for a single chain (emcee: chain longer than ~50 τ).
+- [x] **1.3 Robust proposal.** (done 2026-12-04) Cobaya/CosmoMC mixture: a Gaussian mixed with an exponential along random
+  directions, more tolerant of a misestimated covariance. Opt-in (`ProposalKind::RandomDirection`): with our
+  adapted scale it was not more efficient than the Gaussian in tests (README).
+- [ ] **1.4 Dragging and several speed levels.** Lewis (2013) dragging of fast parameters along slow
+  degeneracies; more than two speed blocks with oversampling per block; automatic speed measurement.
+- [ ] **1.5 Optional covariance learning after burn-in.** Cobaya `learn_proposal` / MontePython superupdate,
+  gated on R−1; opt-in since the chain is then not strictly Markov.
+- [x] **1.6 Hessian/Fisher starting proposal.** (done 2026-12-04) Inverse Hessian at the best fit as the initial covmat
+  (MontePython inverse Fisher), using `Minimizer::hessian`.
+- [ ] **1.7 Covmats matched by parameter name.** Read a covmat with a header of names; missing parameters fall
+  back to their proposal widths; extra ones are ignored.
+- [ ] **1.8 General priors.** Arbitrary log-prior functions, priors on derived parameters/combinations, start
+  points drawn from a reference distribution.
+- [ ] **1.9 Robustness and monitoring.** Progress file (acceptance, R−1), user callback every N steps,
+  stuck-chain detection (`max_tries`), failure in one MPI chain propagated to the others at the next checkpoint.
+- [ ] **1.10 Streaming output and moments.** Backlog item 16: running moments, batched output, multiplicities.
+- [ ] **1.11 Tempered sampling.** Sample P^(1/T) and reweight back to the posterior.
+
+## 2. New samplers
+
+- [ ] **2.1 Affine-invariant ensemble sampler (emcee).** Stretch, walk, DE, DE-snooker and KDE moves, weighted
+  move mixtures, parallel over walkers; ensemble slice sampling (zeus) as a further move.
+- [ ] **2.2 Nested sampling.** Evidence and multimodal posteriors (PolyChord/MultiNest in Cobaya/MontePython):
+  wrap PolyChord or write our own (dynamic) nested sampler.
+- [ ] **2.3 Parallel tempering with thermodynamic integration** (ptemcee-style); evidence + multimodality.
+- [ ] **2.4 NUTS** next to HMC and MCLMC/MAMS.
+- [ ] **2.5 SMC with normalizing-flow preconditioning** (pocoMC-style), long term.
+
+## 3. Post-processing and workflow
+
+- [ ] **3.1 Importance reweighting** of existing chains with a new likelihood/prior (Cobaya post, MontePython `-m IS`).
+- [ ] **3.2 Derived parameters added to existing chains** (Cobaya post, MontePython `-m Der`).
+- [ ] **3.3 Evaluate-only mode** with per-likelihood timings (Cobaya `evaluate`); needed for 1.4 speed measurement.
+- [ ] **3.4 Batched likelihood calls** (emcee `vectorize`), for emulators and ensemble samplers.
+- [ ] **3.5 More minimizers:** BOBYQA (as in Cobaya); L-BFGS for posteriors with gradients.
+- [ ] **3.6 Chain loading:** read GetDist chains back, combine, skip burn-in, thin (Cobaya `load_samples`).
+
+## Order
+
+~~1.1, 1.2, 1.3, 1.6~~ → 3.1 → 2.2 → 2.1 → the rest.

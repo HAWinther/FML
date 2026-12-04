@@ -36,6 +36,10 @@ MCMC-specific entries are:
 | `mcmc_chains`, `mcmc_burn_in`, `mcmc_adapt_every`, `mcmc_min_samples`, `mcmc_max_steps`, `mcmc_Rminus1`, `mcmc_check_every`, `mcmc_seed`, `mcmc_threads`, `mcmc_output` | Sampler settings (defaults 4, 2000, 100, 4000, 100000, 0.01, 1000, 1, one thread per chain (1 with CMB likelihoods), `chains/run`) |
 | `mcmc_resume = true` | Continue an interrupted run from its checkpoints (`<root>_<i>.checkpoint`, written with the chains after every round of `mcmc_check_every` steps; `mcmc_checkpoint = false` turns them off). Works with any number of MPI processes |
 | `mcmc_oversample_fast = 4` | Fast-only updates per step of the nuisance parameters (`A_planck`) |
+| `mcmc_Rminus1_cl = 0.2`, `mcmc_Rminus1_cl_level = 0.95` | Also require the chains to agree on the 95% bounds to 0.2 sigma (Cobaya's tail criterion; default off) |
+| `mcmc_min_ess = 1000` | Also require a bulk/tail ESS of at least 1000 for every sampled parameter (default off; the stopping rule with `mcmc_chains = 1`) |
+| `mcmc_proposal = random_direction`, `mcmc_target_acceptance` | CosmoMC/Cobaya random-direction proposal instead of the Gaussian (default `gaussian`) |
+| `mcmc_hessian_covmat = true` | Initial proposal from the Hessian at the best fit (found with the `minimize_*` options, one start by default), written to `<mcmc_output>.hessian.covmat` |
 | `mcmc_covmat = file` | Initial proposal covariance (GetDist `.covmat`, e.g. from an earlier run); parameters missing from it get their step² |
 | `sampler = mcmc` | `mcmc` (default), `minimize` (best fit, below) or `hessian` (the next entry) |
 | `mcmc_hessian = file` | Instead of sampling: covariance from the numerical Hessian of −ln posterior at the start point (2d² + 1 evaluations, spread over MPI processes), written as a `.covmat`. The steps start at the proposal widths and are first adapted to 1.5 conditional σ in each direction (2d evaluations per pass, ≤ 4 passes; `hessian_adapt_steps = false` keeps the proposal widths) |

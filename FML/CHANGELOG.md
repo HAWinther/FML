@@ -5,6 +5,24 @@ The entries below are relative to upstream commit `f9f666a` (April 2026).
 
 ## [Unreleased]
 
+### MCMC: stopping on confidence limits and ESS, random-direction proposal, Hessian initial proposal
+- `SamplerOptions::Rminus1_cl_stop`/`Rminus1_cl_level` (Cobaya's tail criterion: spread over the chains of the
+  bounds of the central interval, in units of sigma) and `min_ess` (smallest bulk/tail ESS from `Diagnostics.h`;
+  the stopping rule for a single chain, which before always ran to `max_steps`). Both off by default;
+  `Sampler::Rminus1_cl()`, `Sampler::min_ess()`.
+- `SamplerOptions::proposal = ProposalKind::RandomDirection`: the CosmoMC/Cobaya proposal (cycling random orthonormal
+  basis, exponential/2D-Gaussian length mixture), tuned to 35% acceptance (`target_acceptance`). Gaussian stays the
+  default: with our adapted scale it was not more efficient in tests (README).
+- `SamplerOptions::hessian_covmat`: initial proposal from the inverse Hessian at the best fit (MontePython's inverse
+  Fisher matrix), written to `<root>.hessian.covmat`; `Sampler::hessian_best_fit()`.
+- Checkpoint format version 2 (adds the random-direction basis); version 1 checkpoints still resume.
+- `./mcmc` (CosmologyFitting): `mcmc_Rminus1_cl`, `mcmc_Rminus1_cl_level`, `mcmc_min_ess`, `mcmc_proposal`,
+  `mcmc_target_acceptance`, `mcmc_hessian_covmat`.
+- `MCMC/Plan.md`: the capabilities still to add, from a comparison with Cobaya, MontePython 3 and emcee.
+- Tests (`test_sampler`, 67 checks): the tail statistic recomputed from the samples, stopping on it and on ESS
+  (also one chain), random-direction moments, fast/slow and exact resume, the Hessian covariance and best fit.
+  Identical results with 1–4 MPI processes.
+
 ### FieldLevel: MAMS / MCLMC on the bias-marginalized posterior
 - `FF::sample_bias_marginalized_mclmc` (`MarginalizedBias.h`): `run_mclmc` on (white field, spectrum parameters) with
   the biases integrated out; field unpreconditioned, parameters in units of a given scale, bounds by reflection,

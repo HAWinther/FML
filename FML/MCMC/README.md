@@ -7,13 +7,14 @@ Einstein–Boltzmann solver of `FML/Cosmology` as the theory.
 | File | Contents |
 |---|---|
 | `Posterior.h/.cpp` | `Posterior`: the sampled parameters (`SampledParameter`: start, flat prior [min, max], step, optional Gaussian prior, fast flag), the derived parameters and the likelihood function (`LikelihoodFunction`: x → ln L and derived values); `evaluate`, `log_prior`; GetDist `.paramnames`/`.ranges`; covmat files and small linear algebra (`cholesky`, `spd_inverse`, `read_covmat`, `write_covmat`) |
-| `Sampler.h/.cpp` | `Sampler` (options `SamplerOptions`): adaptive Metropolis–Hastings with several chains in parallel (OpenMP threads and MPI processes), fast/slow parameters, Gelman–Rubin convergence, checkpoints and resume, GetDist output |
+| `Sampler.h/.cpp` | `Sampler` (options `SamplerOptions`): adaptive Metropolis–Hastings with several chains in parallel (OpenMP threads and MPI processes), fast/slow parameters, Gaussian or random-direction proposal, initial proposal from the Hessian at the best fit, Gelman–Rubin convergence (means and, optionally, confidence limits) and an optional ESS stopping rule, checkpoints and resume, GetDist output |
 | `Minimizer.h/.cpp` | `Minimizer` (options `MinimizerOptions`): maximum of the posterior (Nelder–Mead with restarts, fast/slow split, several starts), profile likelihoods, Hessian covariance |
 | `HMC.h` | Header-only Hamiltonian Monte Carlo for gradient-based posteriors of any dimension (`run_hmc`, `HMCOptions`, `HMCMass`), plus `integrated_autocorrelation_time` and `gelman_rubin`; see [HMC](#hmc) |
 | `MCLMC.h` | Header-only microcanonical samplers: unadjusted MCLMC and Metropolis-adjusted MAMS (`run_mclmc`, `MCLMCOptions`, `MCLMCPreconditioner`), same execution hooks as `run_hmc`; see [MCLMC and MAMS](#mclmc-and-mams) |
 | `Parallel.h/.cpp` | The MPI operations the samplers need, on FML's MPI setup (`Global`); trivial without `USE_MPI` |
 | `example/` | A correlated 2D Gaussian: sampling, best fit, Hessian and a profile |
-| `tests/` | `test_sampler` (Cholesky, correlated Gaussian, priors, rejected regions, GetDist output, fast/slow, checkpoint/resume), `test_mclmc` (MAMS and MCLMC moments on a 60-dimensional Gaussian with operator and diagonal preconditioners, no preconditioner, a reflected half-normal parameter, EEVPD tuning, reproducibility), `test_hmc` (diagonal mass adaptation over 6 decades of variance, an operator mass block coupled to parameters, reflection at bounds, Gelman–Rubin), `test_minimizer` (Gaussian with prior, Rosenbrock, prior boundary, two peaks, fast/slow, profile, Hessian) |
+| `Plan.md` | Capabilities still to add (from a comparison with Cobaya, MontePython and emcee), with status |
+| `tests/` | `test_sampler` (Cholesky, correlated Gaussian, priors, rejected regions, GetDist output, fast/slow, checkpoint/resume, confidence-limit and ESS stopping, random-direction proposal, Hessian proposal), `test_mclmc` (MAMS and MCLMC moments on a 60-dimensional Gaussian with operator and diagonal preconditioners, no preconditioner, a reflected half-normal parameter, EEVPD tuning, reproducibility), `test_hmc` (diagonal mass adaptation over 6 decades of variance, an operator mass block coupled to parameters, reflection at bounds, Gelman–Rubin), `test_minimizer` (Gaussian with prior, Rosenbrock, prior boundary, two peaks, fast/slow, profile, Hessian) |
 
 ## Usage
 
@@ -66,6 +67,31 @@ the processes and every process gets all results.
   parameters follow their regression on the slow ones), so its step size is set by the number of slow parameters.
   With 6 slow and 27 fast parameters (a CMB + DESI full-shape posterior) this gives 7-9 times the effective sample
   size of drawing all 33 coordinates in the slow step (`test_sampler`: 2 slow + 24 fast, ESS 2600 against 280).
+- Extra stopping criteria (all enabled ones must hold, besides `min_samples` and R−1):
+  - `Rminus1_cl_stop` (with `Rminus1_cl_level`, default 0.95), as Cobaya: per chain the bounds of the central
+    interval of every sampled parameter; the standard deviation of each bound over the chains, in units of the
+    parameter's standard deviation (square root of the mean chain variance), must be below the threshold. R−1 on
+    the means is often reached long before the tails agree: on the 2D test posterior R−1 < 0.05 after 500 samples
+    per chain, R−1(cl) < 0.05 after 19000. Off by default (≤ 0); Cobaya uses 0.2.
+  - `min_ess`: the smallest bulk/tail ESS (`Diagnostics.h`, all chains together) over the sampled parameters. With
+    one chain (no R−1) this is the stopping rule: the chain's two halves are compared. Off by default.
+  - `Rminus1_cl()` and `min_ess()` give the values at the last check; both are in the progress line and the summary.
+- Proposal (`proposal`): `ProposalKind::Gaussian` (default) or `ProposalKind::RandomDirection`, the CosmoMC/Cobaya
+  proposal: one direction per step, cycling through a random orthonormal basis (separate bases for slow and fast
+  updates), with a length that is exponential with probability 1/3 and else the norm of a 2D Gaussian, normalized
+  so that the scale means the same as for the Gaussian. The burn-in tunes it to 35% acceptance
+  (`target_acceptance`). Measured on Gaussians (d = 2–20, ESS per step): with an adapted covariance it is as
+  efficient as the Gaussian in 2D and 15–20% less efficient in 6D and 20D; with a frozen covariance it is better only when the overall step is too
+  large (×2: 28 against 20 per 1000 steps in 6D), not when single directions are wrong by ×4–10. Since our burn-in
+  adapts the scale, Gaussian stays the default.
+- Initial proposal from the Hessian (`hessian_covmat = true`, MontePython's inverse Fisher matrix): before the
+  burn-in a `Minimizer` (options `hessian_minimizer`, one start by default) finds the best fit, and the inverse of
+  the Hessian of −ln P there (`Minimizer::hessian`, steps adapted to 1.5 conditional σ) is the initial proposal,
+  written to `<root>.hessian.covmat`; `hessian_best_fit()` returns the best fit. A Hessian that is not positive
+  definite gives its diagonal, with a warning. Exclusive with `initial_covmat`; skipped when resuming. Costs one
+  minimization plus 2d² + 1 evaluations (spread over the MPI processes).
+- The new criteria and proposal give identical results with 1–4 MPI processes (4 chains), and the
+  random-direction basis is part of the checkpoint (format version 2; version 1 checkpoints still load).
 - Checkpoints: after every round the chains and the full state of each chain (position, proposal, scales,
   counters, burn-in history, random generator) are written; with `resume = true` a run continues exactly as an
   uninterrupted one (with any number of MPI processes).

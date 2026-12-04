@@ -22,7 +22,12 @@ where the likelihood throws or is not finite are rejected. Fast parameters (e.g.
 their conditional covariance \cite{Lewis2013}. The slow move draws only the slow Cholesky coordinates
 ($z_{\rm fast}=0$ in $Lz$), moving fast parameters along their regression on the slow ones; its scale depends on the
 number of slow coordinates. Fast-only moves set $z_{\rm slow}=0$ and have a separately tuned scale. The run stops when every chain has enough samples and the multivariate Gelman--Rubin $R-1$ (the largest eigenvalue
-of $W^{-1}B$, as CosmoMC and Cobaya \cite{Gelman1992}) is below the threshold. Checkpoints hold the complete chain state, so a resumed run continues exactly as
+of $W^{-1}B$, as CosmoMC and Cobaya \cite{Gelman1992}) is below the threshold. Optionally the tails must also agree, as in Cobaya: the standard
+deviation over the chains of the bounds of the central 95\% interval, in units of the posterior width, must be small (\code{Rminus1_cl_stop}); and the
+smallest bulk/tail effective sample size of the sampled parameters (\cref{sec:fit-diagnostics}) must reach \code{min_ess}, which is also the stopping
+rule for a single chain. The proposal is Gaussian or, as in CosmoMC and Cobaya, along one direction of a cycling random orthonormal basis with an
+exponential/Gaussian mixture for the length (\code{ProposalKind::RandomDirection}). With \code{hessian_covmat} the initial proposal is the inverse
+Hessian of $-\ln P$ at the best fit, as MontePython's inverse Fisher matrix. Checkpoints hold the complete chain state, so a resumed run continues exactly as
 an uninterrupted one, with any number of processes. Output is in GetDist format.
 
 \section{Hamiltonian Monte Carlo}\label{sec:fit-hmc}

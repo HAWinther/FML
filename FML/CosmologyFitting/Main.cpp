@@ -18,6 +18,15 @@
 //                              mcmc_checkpoint = false) if present for all chains
 //   mcmc_oversample_fast = n   fast-only updates per step for the nuisance parameters (default 4; the theory is
 //                              cached, so these cost only the likelihood)
+//   mcmc_Rminus1_cl  = x       also stop only when the 95% bounds agree between chains to x sigma (Cobaya's
+//                              Rminus1_cl_stop, e.g. 0.2; default 0: off); mcmc_Rminus1_cl_level (0.95)
+//   mcmc_min_ess     = n       also stop only when the smallest bulk/tail ESS of the sampled parameters is >= n
+//                              (default 0: off; with mcmc_chains = 1 this is the stopping rule)
+//   mcmc_proposal    = gaussian (default) | random_direction   proposal shape (Sampler.h, ProposalKind);
+//                              mcmc_target_acceptance (default 0.25 / 0.35)
+//   mcmc_hessian_covmat = true initial proposal from the Hessian at the best fit (found with the minimize_*
+//                              options, one start unless minimize_starts is given; mcmc_covmat, if given, only
+//                              whitens the minimizer), written to <mcmc_output>.hessian.covmat
 //   sampler          = mcmc (default) | minimize | hessian
 //   mcmc_hessian     = file    (sampler = hessian, implied by this key) instead of sampling: covariance from the
 //                              numerical Hessian of -ln posterior at the start point (2d^2 + 1 evaluations, spread
@@ -164,7 +173,7 @@ int main(int argc, char ** argv) {
     std::vector<SampledParameter> params;
     std::map<std::string, std::pair<double, double>> gauss;
     std::string covmat_file, hessian_file;
-    bool threads_set = false;
+    bool threads_set = false, minimize_starts_set = false;
     const auto labels = default_labels();
     // Strict parsers: the whole value must be used ("2.7" is not an int), booleans only true/false/1/0
     auto to_int = [](const std::string & k, const std::string & v) {
@@ -213,6 +222,23 @@ int main(int argc, char ** argv) {
                 opt.checkpoint = to_bool(k, v);
             else if (k == "mcmc_oversample_fast")
                 opt.oversample_fast = to_int(k, v);
+            else if (k == "mcmc_Rminus1_cl")
+                opt.Rminus1_cl_stop = std::stod(v);
+            else if (k == "mcmc_Rminus1_cl_level")
+                opt.Rminus1_cl_level = std::stod(v);
+            else if (k == "mcmc_min_ess")
+                opt.min_ess = std::stod(v);
+            else if (k == "mcmc_target_acceptance")
+                opt.target_acceptance = std::stod(v);
+            else if (k == "mcmc_proposal") {
+                if (v == "gaussian")
+                    opt.proposal = FML::MCMC::ProposalKind::Gaussian;
+                else if (v == "random_direction")
+                    opt.proposal = FML::MCMC::ProposalKind::RandomDirection;
+                else
+                    throw std::invalid_argument(k + ": gaussian or random_direction, not '" + v + "'");
+            } else if (k == "mcmc_hessian_covmat")
+                opt.hessian_covmat = to_bool(k, v);
             else if (k == "mcmc_output")
                 opt.output_root = v;
             else if (k == "mcmc_covmat")
@@ -221,9 +247,10 @@ int main(int argc, char ** argv) {
                 hessian_file = v;
             else if (k == "sampler")
                 sampler = v;
-            else if (k == "minimize_starts")
+            else if (k == "minimize_starts") {
                 mopt.starts = to_int(k, v);
-            else if (k == "minimize_max_evals")
+                minimize_starts_set = true;
+            } else if (k == "minimize_max_evals")
                 mopt.max_evals = to_int(k, v);
             else if (k == "minimize_tol")
                 mopt.tol = std::stod(v);
@@ -643,6 +670,12 @@ int main(int argc, char ** argv) {
             return 0;
         }
 
+        if (opt.hessian_covmat) { // the minimizer and Hessian run inside Sampler::run
+            opt.hessian_minimizer = mopt;
+            if (!minimize_starts_set)
+                opt.hessian_minimizer.starts = 1;
+            opt.initial_covmat.clear(); // mcmc_covmat (in mopt.covmat) only whitens the minimizer
+        }
         Sampler mc(post, opt);
         mc.run();
         if (root) {

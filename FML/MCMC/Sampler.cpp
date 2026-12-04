@@ -33,6 +33,57 @@ namespace FML::MCMC {
                         c[i][j] += (xs[k][i] - m[i]) * (xs[k][j] - m[j]) / (n - 1);
             return c;
         }
+
+        // Random orthonormal n x n matrix (Gram-Schmidt of Gaussian columns: every column is uniform on the sphere)
+        std::vector<std::vector<double>> random_rotation(std::size_t n, std::mt19937_64 & rng) {
+            std::normal_distribution<double> N(0.0, 1.0);
+            std::vector<std::vector<double>> Q(n, std::vector<double>(n));
+            for (std::size_t k = 0; k < n; k++) {
+                for (int attempt = 0;; attempt++) {
+                    for (std::size_t i = 0; i < n; i++)
+                        Q[i][k] = N(rng);
+                    for (int pass = 0; pass < 2; pass++) // twice: modified Gram-Schmidt with reorthogonalization
+                        for (std::size_t j = 0; j < k; j++) {
+                            double dot = 0.0;
+                            for (std::size_t i = 0; i < n; i++)
+                                dot += Q[i][j] * Q[i][k];
+                            for (std::size_t i = 0; i < n; i++)
+                                Q[i][k] -= dot * Q[i][j];
+                        }
+                    double norm = 0.0;
+                    for (std::size_t i = 0; i < n; i++)
+                        norm += Q[i][k] * Q[i][k];
+                    norm = std::sqrt(norm);
+                    if (norm > 1e-8 || attempt > 100) {
+                        for (std::size_t i = 0; i < n; i++)
+                            Q[i][k] /= norm;
+                        break;
+                    }
+                }
+            }
+            return Q;
+        }
+
+        // Length of a RandomDirection step: exponential with probability 0.33 (as CosmoMC/Cobaya), else
+        // sqrt(chi^2) with min(n, 2) degrees of freedom; normalized to E[r^2] = n
+        double random_direction_length(std::size_t n, std::mt19937_64 & rng) {
+            std::uniform_real_distribution<double> U(0.0, 1.0);
+            const double k = double(std::min<std::size_t>(n, 2));
+            const double r = U(rng) < 0.33 ? std::exponential_distribution<double>(1.0)(rng) :
+                                             std::sqrt(std::chi_squared_distribution<double>(k)(rng));
+            return r * std::sqrt(double(n) / (0.33 * 2.0 + 0.67 * k));
+        }
+
+        // Quantile of sorted values (linear interpolation between order statistics)
+        double sorted_quantile(const std::vector<double> & v, double q) {
+            if (v.empty())
+                return 0.0;
+            const double pos = q * double(v.size() - 1);
+            const std::size_t i = std::size_t(std::floor(pos));
+            if (i + 1 >= v.size())
+                return v.back();
+            return v[i] + (pos - double(i)) * (v[i + 1] - v[i]);
+        }
     } // namespace
 
     Sampler::Sampler(Posterior posterior, SamplerOptions options)
@@ -48,6 +99,12 @@ namespace FML::MCMC {
             throw std::invalid_argument("Sampler: oversample_fast must be >= 0");
         if (opt.resume && opt.output_root.empty())
             throw std::invalid_argument("Sampler: resume needs output_root");
+        if (opt.Rminus1_cl_stop > 0.0 && !(opt.Rminus1_cl_level > 0.0 && opt.Rminus1_cl_level < 1.0))
+            throw std::invalid_argument("Sampler: Rminus1_cl_level must be in (0, 1)");
+        if (opt.target_acceptance >= 1.0)
+            throw std::invalid_argument("Sampler: target_acceptance must be < 1");
+        if (opt.hessian_covmat && !opt.initial_covmat.empty())
+            throw std::invalid_argument("Sampler: hessian_covmat and initial_covmat are exclusive");
         if (!opt.initial_covmat.empty()) {
             std::vector<std::vector<double>> L;
             bool ok = opt.initial_covmat.size() == par.size();
@@ -59,6 +116,12 @@ namespace FML::MCMC {
     }
 
     bool Sampler::is_root() const { return Parallel::rank() == 0; }
+
+    double Sampler::target_acceptance() const {
+        if (opt.target_acceptance > 0.0)
+            return opt.target_acceptance;
+        return opt.proposal == ProposalKind::RandomDirection ? 0.35 : 0.25;
+    }
 
     void Sampler::set_proposal(Chain & c, const std::vector<std::vector<double>> & cov) const {
         std::vector<std::vector<double>> L;
@@ -102,12 +165,13 @@ namespace FML::MCMC {
         const size_t d = par.size();
         const double rate = double(c.accepted_window) / opt.adapt_every;
         c.accepted_window = 0;
-        c.scale *= std::exp(2.0 * (rate - 0.25));
+        const double target = target_acceptance();
+        c.scale *= std::exp(2.0 * (rate - target));
         c.scale = std::clamp(c.scale, 1e-3, 1e3);
         if (n_slow < par.size() && opt.oversample_fast > 0) {
             const double rf = double(c.accepted_window_fast) / (double(opt.adapt_every) * opt.oversample_fast);
             c.accepted_window_fast = 0;
-            c.scale_fast = std::clamp(c.scale_fast * std::exp(2.0 * (rf - 0.25)), 1e-3, 1e3);
+            c.scale_fast = std::clamp(c.scale_fast * std::exp(2.0 * (rf - target)), 1e-3, 1e3);
         }
         const size_t n = c.history.size();
         if (n < std::max<size_t>(10 * d, 200))
@@ -134,8 +198,22 @@ namespace FML::MCMC {
         // instead of ~2.38/sqrt(n_slow)
         const bool slow_only = !fast_only && n_slow < d && opt.oversample_fast > 0;
         const size_t z_begin = fast_only ? n_slow : 0, z_end = slow_only ? n_slow : d;
-        for (size_t i = z_begin; i < z_end; i++)
-            z[i] = N(c.rng);
+        if (opt.proposal == ProposalKind::Gaussian) {
+            for (size_t i = z_begin; i < z_end; i++)
+                z[i] = N(c.rng);
+        } else {
+            const size_t n = z_end - z_begin;
+            const int b = fast_only ? 1 : 0;
+            auto & B = c.basis[b];
+            if (B.size() != n || c.basis_next[b] >= n) {
+                B = random_rotation(n, c.rng);
+                c.basis_next[b] = 0;
+            }
+            const size_t k = c.basis_next[b]++;
+            const double r = random_direction_length(n, c.rng);
+            for (size_t i = 0; i < n; i++)
+                z[z_begin + i] = r * B[i][k];
+        }
         const double sq = std::sqrt(fast_only ? c.scale_fast : c.scale);
         for (size_t i = 0; i < d; i++) {
             double v = 0.0;
@@ -309,6 +387,166 @@ namespace FML::MCMC {
         return worst;
     }
 
+    // Tail convergence as Cobaya: per chain the bounds of the central Rminus1_cl_level interval of each sampled
+    // parameter; the largest (over parameters and the two bounds) standard deviation of a bound over the chains,
+    // in units of the parameter's standard deviation (square root of the mean of the chain variances)
+    double Sampler::gelman_rubin_cl() const {
+        const size_t d = par.size();
+        const double a = 0.5 * (1.0 - opt.Rminus1_cl_level);
+        std::vector<double> local;
+        for (const auto & c : chains) {
+            const size_t n = c.rows.size();
+            local.push_back(double(n));
+            std::vector<double> lo(d), hi(d), var(d);
+            for (size_t p = 0; p < d; p++) {
+                std::vector<double> v(n);
+                double m = 0.0;
+                for (size_t k = 0; k < n; k++) {
+                    v[k] = c.rows[k][p];
+                    m += v[k] / double(n);
+                }
+                double s = 0.0;
+                for (double x : v)
+                    s += (x - m) * (x - m);
+                var[p] = n > 1 ? s / double(n - 1) : 0.0;
+                std::sort(v.begin(), v.end());
+                lo[p] = sorted_quantile(v, a);
+                hi[p] = sorted_quantile(v, 1.0 - a);
+            }
+            local.insert(local.end(), lo.begin(), lo.end());
+            local.insert(local.end(), hi.begin(), hi.end());
+            local.insert(local.end(), var.begin(), var.end());
+        }
+        const auto all = Parallel::allgather(local);
+        const size_t stride = 1 + 3 * d, m = all.size() / stride;
+        if (m < 2 || all[0] < 10)
+            return std::numeric_limits<double>::infinity();
+        double worst = 0.0;
+        for (size_t p = 0; p < d; p++) {
+            double W = 0.0;
+            for (size_t c = 0; c < m; c++)
+                W += all[c * stride + 1 + 2 * d + p] / double(m);
+            if (!(W > 0.0) || !std::isfinite(W))
+                return std::numeric_limits<double>::infinity();
+            for (size_t b = 0; b < 2; b++) {
+                double mean = 0.0, s = 0.0;
+                for (size_t c = 0; c < m; c++)
+                    mean += all[c * stride + 1 + b * d + p] / double(m);
+                for (size_t c = 0; c < m; c++) {
+                    const double x = all[c * stride + 1 + b * d + p] - mean;
+                    s += x * x / double(m); // population standard deviation over the chains, as Cobaya (numpy.std)
+                }
+                worst = std::max(worst, std::sqrt(s / W));
+            }
+        }
+        return worst;
+    }
+
+    // Smallest bulk/tail ESS (Diagnostics.h) over the sampled parameters, all chains gathered over the MPI processes.
+    // One chain: its two halves are passed as two chains. 0 if the diagnostics are not available (too few draws,
+    // a constant chain, ...)
+    double Sampler::smallest_ess() const {
+        const size_t d = par.size();
+        std::vector<double> local;
+        for (const auto & c : chains) {
+            local.push_back(double(c.rows.size()));
+            for (const auto & r : c.rows)
+                local.insert(local.end(), r.begin(), r.begin() + long(d));
+        }
+        const auto all = Parallel::allgather(local);
+        std::vector<std::vector<std::vector<double>>> cols(d); // [parameter][chain][draw]
+        size_t nmin = std::numeric_limits<size_t>::max();
+        for (size_t k = 0; k < all.size();) {
+            const size_t n = size_t(all[k++]);
+            nmin = std::min(nmin, n);
+            for (size_t p = 0; p < d; p++) {
+                cols[p].emplace_back(n);
+                for (size_t r = 0; r < n; r++)
+                    cols[p].back()[r] = all[k + r * d + p];
+            }
+            k += n * d;
+        }
+        if (cols.empty() || cols[0].empty() || nmin < 16)
+            return 0.0;
+        double worst = std::numeric_limits<double>::infinity();
+        for (size_t p = 0; p < d; p++) {
+            auto & ch = cols[p];
+            for (auto & c : ch)
+                c.resize(nmin); // lockstep chains have equal lengths; guard anyway
+            if (ch.size() == 1) {
+                const size_t h = nmin / 2;
+                std::vector<double> first(ch[0].begin(), ch[0].begin() + long(h)),
+                    second(ch[0].end() - long(h), ch[0].end());
+                ch = {first, second};
+            }
+            const auto dg = diagnose_chains(ch);
+            if (!dg.valid())
+                return 0.0;
+            worst = std::min(worst, std::min(dg.ess_bulk, dg.ess_tail));
+        }
+        return worst;
+    }
+
+    void Sampler::update_convergence() {
+        R1 = gelman_rubin();
+        if (opt.Rminus1_cl_stop > 0.0)
+            R1cl = gelman_rubin_cl();
+        if (opt.min_ess > 0.0)
+            ess_min = smallest_ess();
+    }
+
+    bool Sampler::stop_ok(long samples_per_chain) const {
+        if (samples_per_chain < opt.min_samples)
+            return false;
+        const bool ess_rule = opt.min_ess > 0.0;
+        if (opt.chains == 1) {
+            if (!ess_rule)
+                return false; // no R-1 with one chain: run to max_steps
+        } else {
+            if (!(R1 < opt.Rminus1_stop))
+                return false;
+            if (opt.Rminus1_cl_stop > 0.0 && !(R1cl < opt.Rminus1_cl_stop))
+                return false;
+        }
+        return !ess_rule || ess_min >= opt.min_ess;
+    }
+
+    void Sampler::hessian_proposal() {
+        const bool talk = opt.verbose && is_root();
+        const size_t d = par.size();
+        MinimizerOptions mo = opt.hessian_minimizer;
+        mo.verbose = mo.verbose && opt.verbose;
+        Minimizer mz(post, mo);
+        if (talk)
+            std::cout << "  hessian_covmat: finding the best fit\n" << std::flush;
+        hessian_fit = mz.run();
+        if (hessian_fit.x.size() != d || !std::isfinite(hessian_fit.logpost) || hessian_fit.logpost <= -1e299)
+            throw std::runtime_error("Sampler: hessian_covmat: the minimizer found no valid best fit");
+        std::vector<double> h(d);
+        for (size_t i = 0; i < d; i++)
+            h[i] = par[i].proposal > 0.0 ? par[i].proposal : 1e-2 * (par[i].max - par[i].min);
+        const auto H = mz.hessian(hessian_fit.x, h);
+        std::vector<std::vector<double>> C, L;
+        const bool pd = Minimizer::covariance(H, h, C);
+        if (!cholesky(C, L)) {
+            C = post.diagonal_covariance();
+            if (talk)
+                std::cout << "  WARNING: hessian_covmat: no usable Hessian, using the diagonal proposal widths\n";
+        } else if (!pd && talk) {
+            std::cout << "  WARNING: hessian_covmat: the Hessian is not positive definite at the best fit; using its "
+                         "diagonal\n";
+        }
+        opt.initial_covmat = C;
+        if (talk) {
+            std::cout << "  hessian_covmat: -2 ln P = " << -2.0 * hessian_fit.logpost << " at the best fit; sigma =";
+            for (size_t i = 0; i < d; i++)
+                std::cout << " " << std::sqrt(C[i][i]);
+            std::cout << "\n" << std::flush;
+        }
+        if (!opt.output_root.empty() && is_root())
+            write_covmat(opt.output_root + ".hessian.covmat", par, C);
+    }
+
     void Sampler::run() {
         const int rank = Parallel::rank(), nproc = Parallel::size();
         std::vector<int> mine; // global indices of the chains of this process
@@ -355,6 +593,8 @@ namespace FML::MCMC {
             else if (got[0] > 0.0)
                 throw std::runtime_error("Sampler: checkpoints found for only some of the chains");
         }
+        if (!resumed && opt.hessian_covmat)
+            hessian_proposal(); // sets opt.initial_covmat before the chains start
         if (!resumed) {
             // An exception must not leave the OpenMP region (std::terminate), and every process must throw
             std::string error;
@@ -450,8 +690,8 @@ namespace FML::MCMC {
         // Sampling
         long steps = std::max<long>(steps0, opt.burn_in);
         if (resumed && steps > opt.burn_in) {
-            R1 = gelman_rubin();
-            if (steps - opt.burn_in >= opt.min_samples && R1 < opt.Rminus1_stop)
+            update_convergence();
+            if (stop_ok(steps - opt.burn_in))
                 steps = opt.max_steps; // already done
         }
         while (true) {
@@ -462,7 +702,7 @@ namespace FML::MCMC {
             for (int i = 0; i < nc; i++)
                 advance(chains[i], n, false);
             steps += n;
-            R1 = gelman_rubin();
+            update_convergence();
             const double acc = mean_acceptance(true);
             checkpoint();
             double acc_fast = -1.0;
@@ -480,17 +720,26 @@ namespace FML::MCMC {
                           << acc;
                 if (acc_fast >= 0.0)
                     std::cout << " (fast " << acc_fast << ")";
-                std::cout << ", R-1 = " << R1 << "\n" << std::flush;
+                std::cout << ", R-1 = " << R1;
+                if (opt.Rminus1_cl_stop > 0.0)
+                    std::cout << ", R-1(cl) = " << R1cl;
+                if (opt.min_ess > 0.0)
+                    std::cout << ", min ESS = " << ess_min;
+                std::cout << "\n" << std::flush;
             }
-            if (steps - opt.burn_in >= opt.min_samples && R1 < opt.Rminus1_stop)
+            if (stop_ok(steps - opt.burn_in))
                 break;
         }
-        converged_flag = steps - opt.burn_in >= opt.min_samples && R1 < opt.Rminus1_stop;
-        if (!converged_flag && talk)
+        converged_flag = stop_ok(steps - opt.burn_in);
+        if (!converged_flag && talk) {
             std::cout << "  WARNING: stopped at max_steps = " << opt.max_steps << " without convergence (R-1 = " << R1
-                      << " >= " << opt.Rminus1_stop
-                      << "): the results may be biased; run longer, or start from a better covariance\n"
-                      << std::flush;
+                      << ", stop at " << opt.Rminus1_stop;
+            if (opt.Rminus1_cl_stop > 0.0)
+                std::cout << "; R-1(cl) = " << R1cl << ", stop at " << opt.Rminus1_cl_stop;
+            if (opt.min_ess > 0.0)
+                std::cout << "; min ESS = " << ess_min << ", needed " << opt.min_ess;
+            std::cout << "): the results may be biased; run longer, or start from a better covariance\n" << std::flush;
+        }
         gather_chains();
         // Best fit over all chains
         for (const auto & c : chains)
@@ -657,7 +906,7 @@ namespace FML::MCMC {
                 throw std::runtime_error("Sampler: cannot write " + tmp);
             const size_t d = par.size();
             f << std::setprecision(17);
-            f << "mcmc_checkpoint 1\n" << c.index << " " << d << " " << post.derived_names().size() << "\n";
+            f << "mcmc_checkpoint 2\n" << c.index << " " << d << " " << post.derived_names().size() << "\n";
             f << c.steps << " " << c.accepted << " " << c.steps_sampling << " " << c.accepted_sampling << " "
               << c.accepted_window << " " << c.steps_fast << " " << c.accepted_fast << " " << c.accepted_window_fast
               << " " << (c.frozen ? 1 : 0) << "\n";
@@ -679,6 +928,11 @@ namespace FML::MCMC {
                 vec(r);
             f << c.rows.size() << "\n"; // for a consistency check of <root>_<i>.txt
             f << c.rng << "\n";
+            for (int b = 0; b < 2; b++) { // version 2: RandomDirection basis
+                f << c.basis[b].size() << " " << c.basis_next[b] << "\n";
+                for (const auto & r : c.basis[b])
+                    vec(r);
+            }
         }
         std::rename(tmp.c_str(), (base + ".checkpoint").c_str());
     }
@@ -693,7 +947,7 @@ namespace FML::MCMC {
         int version = 0, idx = -1;
         size_t dd = 0, ndd = 0;
         f >> tag >> version >> idx >> dd >> ndd;
-        if (tag != "mcmc_checkpoint" || version != 1 || idx != index || dd != d || ndd != nd)
+        if (tag != "mcmc_checkpoint" || version < 1 || version > 2 || idx != index || dd != d || ndd != nd)
             throw std::runtime_error("Sampler: " + base + ".checkpoint does not match this run (parameters or chain)");
         int frozen = 0;
         f >> c.steps >> c.accepted >> c.steps_sampling >> c.accepted_sampling >> c.accepted_window >> c.steps_fast >>
@@ -719,6 +973,19 @@ namespace FML::MCMC {
             vec(r, d);
         size_t nrows = 0;
         f >> nrows >> c.rng;
+        for (int b = 0; b < 2; b++) {
+            c.basis[b].clear();
+            c.basis_next[b] = 0;
+            if (version < 2)
+                continue;
+            size_t nb = 0;
+            f >> nb >> c.basis_next[b];
+            if (nb > d)
+                throw std::runtime_error("Sampler: " + base + ".checkpoint has an invalid proposal basis");
+            c.basis[b].assign(nb, {});
+            for (auto & r : c.basis[b])
+                vec(r, nb);
+        }
         if (!f)
             throw std::runtime_error("Sampler: cannot read " + base + ".checkpoint");
         c.index = index;
@@ -756,7 +1023,12 @@ namespace FML::MCMC {
             std::ofstream f(root + ".summary.txt");
             const auto m = mean(), s = stddev();
             f << "# " << chains.size() << " chains, " << n_samples() << " samples after burn-in, acceptance "
-              << acceptance() << ", R-1 = " << R1 << "\n";
+              << acceptance() << ", R-1 = " << R1;
+            if (opt.Rminus1_cl_stop > 0.0)
+                f << ", R-1(cl " << opt.Rminus1_cl_level << ") = " << R1cl;
+            if (opt.min_ess > 0.0)
+                f << ", min ESS = " << ess_min;
+            f << "\n";
             f << "# best fit: -2 ln L = " << -2.0 * best_ll << ", -2 ln posterior = " << -2.0 * best_lp << "\n";
             f << "# name  mean  std  lower68  upper68  best_fit\n";
             for (size_t i = 0; i < post.names().size(); i++) {
