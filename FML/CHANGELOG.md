@@ -5,6 +5,17 @@ The entries below are relative to upstream commit `f9f666a` (April 2026).
 
 ## [Unreleased]
 
+### MCMC: affine-invariant ensemble sampler as emcee (MCMC/EnsembleSampler.h)
+- `run_ensemble`: red-blue walker updates in parallel over MPI processes and OpenMP threads; moves Stretch, Walk,
+  DE, DESnooker, KDE in weighted mixtures; emcee's autocorrelation-time stopping rule (`integrated_autocorr_time`,
+  steps > 50 tau and tau stable to 1%), automatic burn-in 3 tau; bitwise reproducible for any number of
+  processes/threads; exact resume. Output: all walkers after the burn-in as one GetDist chain.
+- `./mcmc`: `sampler = ensemble`, `ensemble_walkers`, `ensemble_moves` (e.g. `de:0.8,snooker:0.2`),
+  `ensemble_check_every`, `ensemble_tau_factor`, `ensemble_burn_in`, `ensemble_thin`.
+- Tests (`test_ensemble`, 44 checks): tau of AR(1); every move on a skewed Gamma target; affine invariance (bitwise);
+  6 decades of scale; prior bound; stopping rule; reproducibility; resume; MPI 1-4 bitwise identical.
+- DESI DR2 BAO + BBN: H0 = 68.58 +- 0.60 with stretch (216k evaluations) and with DE + snooker (80k), as Sampler.
+
 ### MCMC: nested sampling (MCMC/NestedSampler.h)
 - `run_nested`: Bayesian evidence and weighted posterior for a `Posterior` (flat or truncated-Gaussian priors via
   `prior_transform`). PolyChord-like: slice sampling along whitened directions of the live points; `batch` points

@@ -27,7 +27,12 @@
 //   mcmc_hessian_covmat = true initial proposal from the Hessian at the best fit (found with the minimize_*
 //                              options, one start unless minimize_starts is given; mcmc_covmat, if given, only
 //                              whitens the minimizer), written to <mcmc_output>.hessian.covmat
-//   sampler          = mcmc (default) | minimize | hessian | importance | nested
+//   sampler          = mcmc (default) | minimize | hessian | importance | nested | ensemble
+//   sampler = ensemble: affine-invariant ensemble sampler as emcee (MCMC/EnsembleSampler.h). ensemble_walkers
+//                      (default max(4 d, 16)), ensemble_moves (e.g. stretch:1 (default) or de:0.8,snooker:0.2; also
+//                      walk, kde), ensemble_check_every (500), ensemble_tau_factor (50: stop when steps > 50 tau),
+//                      ensemble_burn_in (-1: 3 tau), ensemble_thin (1), mcmc_max_steps; mcmc_covmat shapes the
+//                      starting ball. Output <mcmc_output>_1.txt (all walkers after the burn-in).
 //   sampler = nested:  nested sampling for the evidence ln Z and the posterior (MCMC/NestedSampler.h, PolyChord-like
 //                      slice sampling). nested_live (default 25 d), nested_repeats (5 d), nested_precision (0.001),
 //                      nested_batch (points per iteration, default MPI processes x threads). Output: the posterior
@@ -75,6 +80,7 @@
 #include <FML/MCMC/Chains.h>
 #include <FML/MCMC/Importance.h>
 #include <FML/MCMC/NestedSampler.h>
+#include <FML/MCMC/EnsembleSampler.h>
 #include <FML/MCMC/Minimizer.h>
 #include <FML/MCMC/Parallel.h>
 #include <FML/CosmologyFitting/SampledParameterMap.h>
@@ -191,6 +197,8 @@ int main(int argc, char ** argv) {
     std::string covmat_file, hessian_file, importance_root;
     FML::MCMC::ChainReadOptions importance_read;
     FML::MCMC::NestedOptions nopt;
+    FML::MCMC::EnsembleOptions eopt;
+    std::string ensemble_moves;
     bool importance_keep_derived = true;
     bool threads_set = false, minimize_starts_set = false;
     const auto labels = default_labels();
@@ -264,6 +272,18 @@ int main(int argc, char ** argv) {
                 covmat_file = v;
             else if (k == "mcmc_hessian")
                 hessian_file = v;
+            else if (k == "ensemble_walkers")
+                eopt.walkers = to_int(k, v);
+            else if (k == "ensemble_moves")
+                ensemble_moves = v;
+            else if (k == "ensemble_check_every")
+                eopt.check_every = to_int(k, v);
+            else if (k == "ensemble_tau_factor")
+                eopt.tau_factor = std::stod(v);
+            else if (k == "ensemble_burn_in")
+                eopt.burn_in = std::stol(v);
+            else if (k == "ensemble_thin")
+                eopt.thin = to_int(k, v);
             else if (k == "nested_live")
                 nopt.n_live = to_int(k, v);
             else if (k == "nested_repeats")
@@ -357,8 +377,31 @@ int main(int argc, char ** argv) {
             sampler = "importance";
         }
         if (sampler != "mcmc" && sampler != "minimize" && sampler != "hessian" && sampler != "importance" &&
-            sampler != "nested")
-            throw std::invalid_argument("sampler must be mcmc, minimize, hessian, importance or nested");
+            sampler != "nested" && sampler != "ensemble")
+            throw std::invalid_argument("sampler must be mcmc, minimize, hessian, importance, nested or ensemble");
+        if (!ensemble_moves.empty()) { // name:weight,name:weight
+            eopt.moves.clear();
+            for (const auto & item : split(ensemble_moves)) {
+                const auto c = item.find(':');
+                const std::string name = trim(item.substr(0, c));
+                const double w = c == std::string::npos ? 1.0 : std::stod(item.substr(c + 1));
+                FML::MCMC::EnsembleMove m;
+                if (name == "stretch")
+                    m = FML::MCMC::EnsembleMove::Stretch;
+                else if (name == "walk")
+                    m = FML::MCMC::EnsembleMove::Walk;
+                else if (name == "de")
+                    m = FML::MCMC::EnsembleMove::DE;
+                else if (name == "snooker")
+                    m = FML::MCMC::EnsembleMove::DESnooker;
+                else if (name == "kde")
+                    m = FML::MCMC::EnsembleMove::KDE;
+                else
+                    throw std::invalid_argument("ensemble_moves: unknown move '" + name +
+                                                "' (stretch, walk, de, snooker, kde)");
+                eopt.moves.push_back({m, w});
+            }
+        }
         if (sampler == "importance" && importance_root.empty())
             throw std::invalid_argument("sampler = importance needs importance_chains = root of the chains");
         if (sampler == "importance" && importance_root == opt.output_root)
@@ -712,6 +755,27 @@ int main(int argc, char ** argv) {
                                   << std::setprecision(4) << -2.0 * r.logpost - mn << "\n";
                     std::cout << "Profile written to " << file << "\n";
                 }
+            }
+            return 0;
+        }
+
+        if (sampler == "ensemble") {
+            eopt.seed = opt.seed;
+            eopt.threads = opt.threads;
+            eopt.output_root = opt.output_root;
+            eopt.resume = opt.resume;
+            eopt.checkpoint = opt.checkpoint;
+            eopt.verbose = opt.verbose;
+            eopt.max_steps = opt.max_steps;
+            eopt.initial_covmat = opt.initial_covmat;
+            const auto res = FML::MCMC::run_ensemble(post, eopt);
+            if (root) {
+                const auto m = res.posterior.mean(), sd = res.posterior.stddev();
+                std::cout << "\n";
+                for (size_t i = 0; i < res.posterior.columns.size(); i++)
+                    std::cout << "  " << std::left << std::setw(14) << res.posterior.columns[i].name
+                              << std::setprecision(6) << " = " << std::setw(11) << m[i] << " +- " << sd[i] << "\n";
+                std::cout << "Chain written to " << opt.output_root << "_1.txt (GetDist format)\n";
             }
             return 0;
         }

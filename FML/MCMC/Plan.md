@@ -33,8 +33,9 @@ Status: `[ ]` open, `[x]` done (with the date).
 
 ## 2. New samplers
 
-- [ ] **2.1 Affine-invariant ensemble sampler (emcee).** Stretch, walk, DE, DE-snooker and KDE moves, weighted
-  move mixtures, parallel over walkers; ensemble slice sampling (zeus) as a further move.
+- [x] **2.1 Affine-invariant ensemble sampler (emcee).** (done 2026-12-04) `EnsembleSampler.h`: stretch, walk, DE,
+  DE-snooker and KDE moves, weighted mixtures, red-blue updates over MPI/threads, autocorrelation stopping rule.
+- [ ] **2.1a Ensemble slice sampling (zeus)** as a further ensemble move.
 - [x] **2.2 Nested sampling.** (done 2026-12-04) `NestedSampler.h`: own PolyChord-like implementation (slice sampling
   along whitened directions, batch replacement over MPI/threads, simulated ln Z errors, exact resume).
 - [ ] **2.2a Clustering of the live points** (as PolyChord/MultiNest): per-cluster volumes and whitening, so separated
@@ -56,4 +57,4 @@ Status: `[ ]` open, `[x]` done (with the date).
 
 ## Order
 
-~~1.1, 1.2, 1.3, 1.6~~ → ~~3.1 (with 3.2, 3.6)~~ → ~~2.2~~ → 2.1 → the rest.
+~~1.1, 1.2, 1.3, 1.6~~ → ~~3.1 (with 3.2, 3.6)~~ → ~~2.2~~ → ~~2.1~~ → the rest.

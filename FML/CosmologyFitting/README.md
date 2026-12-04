@@ -5,7 +5,8 @@ adaptive Metropolis–Hastings sampler with several chains in parallel (OpenMP, 
 chains are written in GetDist format. With `sampler = minimize` it finds the best fit instead, optionally with a
 profile likelihood and the Hessian covariance (see "Best fits and profile likelihoods" below), and with
 `importance_chains` it reweights the chains of an earlier run to a changed posterior (see "Importance
-reweighting"); `sampler = nested` computes the Bayesian evidence (see "Evidence: nested sampling").
+reweighting"); `sampler = nested` computes the Bayesian evidence (see "Evidence: nested sampling"), and `sampler = ensemble`
+runs an emcee-like ensemble sampler (see "Ensemble sampler").
 
 The theory is the Einstein–Boltzmann solver of `FML/Cosmology` (see `../Cosmology/EinsteinBoltzmannSolver/README.md`
 for its parameters), the samplers are in `FML/MCMC` (namespace `FML::MCMC`: `Posterior`, `Sampler`, `Minimizer`),
@@ -228,6 +229,24 @@ cores (6 s for P(k), 6 s for the HMcode table); A_IA and the shifts are fast (0.
 | Mock TT, TE, EE, BB with f_cdi = 0.2, c_ad_cdi = 0.2, r = 0.05 (`params/mcmc_cmb_mock_iso_r.ini`, 10 μK′, ℓ ≤ 2000, f_sky = 0.4; 3 parameters, 30 s per point) | best fit f_cdi = 0.1997, c_ad_cdi = 0.2021, r = 0.0499 from (0.1, 0, 0.02), −2 ln L = 0.005 (110 evaluations); 2 starts agree to 0.004; Hessian σ(f_cdi) = 0.037, σ(c_ad_cdi) = 0.037 (correlation −0.49), σ(r) = 0.0052; a short MCMC from that covmat runs |
 | Mock TT, TE, EE with 10% of the dark matter in an axion of 10⁻²⁶ eV (`params/mcmc_cmb_mock_axion.ini`, `model = axion`, 10 μK′, ℓ ≤ 2000, f_sky = 0.4; 2 parameters, 10 s per point) | best fit ax_fraction = 0.1006, ax_log10_m = −25.997 from (0.05, −25.5), −2 ln L = 0.0015 (52 evaluations); the second start reaches 0.007; Hessian σ(ax_fraction) = 0.016, σ(ax_log10_m) = 0.096 (correlation 0.91) |
 | w0wa, DESI DR2 + distance priors + Pantheon+ (2 min on 2 cores incl. the profile) | best fit −2 ln L = 1423.017 (MCMC best sample 1423.07), w0 = −0.854, wa = −0.522; 4 starts agree to 0.004; Δχ² = −7.66 against the ΛCDM minimum (1430.675); profile Δχ²(w0 = −1) = 7.5; Hessian σ(w0) = 0.060, σ(wa) = 0.24 (MCMC 0.054, 0.22) |
+
+### Ensemble sampler
+
+```
+./mcmc params/mcmc_desi_bbn.ini sampler=ensemble ensemble_moves=de:0.8,snooker:0.2 mcmc_output=chains/desi_ens
+```
+
+`sampler = ensemble` runs the affine-invariant ensemble sampler of `FML/MCMC/EnsembleSampler.h` (as emcee): no
+proposal covariance to tune. Options: `ensemble_walkers` (max(4 d, 16)), `ensemble_moves` (`stretch` (default),
+`walk`, `de`, `snooker`, `kde` with weights, e.g. `de:0.8,snooker:0.2`), `ensemble_check_every` (500),
+`ensemble_tau_factor` (50), `ensemble_burn_in` (−1: 3τ), `ensemble_thin`, `mcmc_max_steps`; `mcmc_covmat` shapes the
+starting ball; `mcmc_seed`, `mcmc_threads`, `mcmc_resume`, `mcmc_checkpoint` apply. Output `<mcmc_output>_1.txt`.
+No fast/slow split: every move recomputes the theory, so for CMB likelihoods with nuisance parameters `mcmc` is
+cheaper.
+
+| Check | Result |
+|---|---|
+| DESI DR2 BAO + BBN, ΛCDM, `mcmc_sound_horizon = fit`, 16 walkers | stretch: τ = 47, 216k evaluations (4.9 min on 2 cores), H0 = 68.59 ± 0.60, ω_c = 0.1172 ± 0.0049; `de:0.8,snooker:0.2`: τ = 12, 80k evaluations (1.8 min), H0 = 68.58 ± 0.60, ω_c = 0.1172 ± 0.0049; `Sampler`: 68.57 ± 0.58, 0.1172 ± 0.0048 |
 
 ### Evidence: nested sampling
 

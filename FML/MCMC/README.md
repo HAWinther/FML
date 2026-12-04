@@ -10,6 +10,7 @@ Einstein–Boltzmann solver of `FML/Cosmology` as the theory.
 | `Sampler.h/.cpp` | `Sampler` (options `SamplerOptions`): adaptive Metropolis–Hastings with several chains in parallel (OpenMP threads and MPI processes), fast/slow parameters, Gaussian or random-direction proposal, initial proposal from the Hessian at the best fit, Gelman–Rubin convergence (means and, optionally, confidence limits) and an optional ESS stopping rule, checkpoints and resume, GetDist output |
 | `Minimizer.h/.cpp` | `Minimizer` (options `MinimizerOptions`): maximum of the posterior (Nelder–Mead with restarts, fast/slow split, several starts), profile likelihoods, Hessian covariance |
 | `Chains.h/.cpp` | `WeightedChains`: GetDist chains read (`read_chains`, with GetDist's `skip`/`thin`) and written (`write_chains`, `write_chain_summary`); weighted mean, standard deviation, covariance, quantiles, Kish effective samples |
+| `EnsembleSampler.h/.cpp` | Affine-invariant ensemble sampler as emcee (`run_ensemble`, `EnsembleOptions`, `EnsembleResult`, `integrated_autocorr_time`): stretch, walk, DE, DE-snooker and KDE moves with weights, autocorrelation stopping rule; see [Ensemble sampler](#ensemble-sampler) |
 | `NestedSampler.h/.cpp` | Nested sampling (`run_nested`, `NestedOptions`, `NestedResult`, `prior_transform`): Bayesian evidence ln Z with a calibrated error, and weighted posterior samples; PolyChord-like slice sampling; see [Nested sampling](#nested-sampling) |
 | `Importance.h/.cpp` | Importance reweighting of existing chains: `importance_reweight` (a new posterior) and `importance_add` (an extra likelihood term), with new derived parameters; see [Importance reweighting](#importance-reweighting) |
 | `HMC.h` | Header-only Hamiltonian Monte Carlo for gradient-based posteriors of any dimension (`run_hmc`, `HMCOptions`, `HMCMass`), plus `integrated_autocorrelation_time` and `gelman_rubin`; see [HMC](#hmc) |
@@ -17,7 +18,7 @@ Einstein–Boltzmann solver of `FML/Cosmology` as the theory.
 | `Parallel.h/.cpp` | The MPI operations the samplers need, on FML's MPI setup (`Global`); trivial without `USE_MPI` |
 | `example/` | A correlated 2D Gaussian: sampling, best fit, Hessian and a profile |
 | `Plan.md` | Capabilities still to add (from a comparison with Cobaya, MontePython and emcee), with status |
-| `tests/` | `test_nested` (prior transform incl. a truncated Gaussian in the tail; correlated Gaussians in 2D and 6D with exact ln Z; error calibration over seeds for batch 1 and 8; two modes; a Gaussian prior; a failing likelihood; reproducibility over threads; exact resume; output), `test_importance` (reading Sampler chains, skip/thin with multiplicities, weighted statistics, write/read; an extra Gaussian likelihood with the exact result, the same as a full new posterior, a narrower prior, the identity, new/replaced/dropped derived columns, errors), `test_sampler` (Cholesky, correlated Gaussian, priors, rejected regions, GetDist output, fast/slow, checkpoint/resume, confidence-limit and ESS stopping, random-direction proposal, Hessian proposal), `test_mclmc` (MAMS and MCLMC moments on a 60-dimensional Gaussian with operator and diagonal preconditioners, no preconditioner, a reflected half-normal parameter, EEVPD tuning, reproducibility), `test_hmc` (diagonal mass adaptation over 6 decades of variance, an operator mass block coupled to parameters, reflection at bounds, Gelman–Rubin), `test_minimizer` (Gaussian with prior, Rosenbrock, prior boundary, two peaks, fast/slow, profile, Hessian) |
+| `tests/` | `test_ensemble` (τ of AR(1) and white noise; every move and a mixture on a skewed Gamma target; affine invariance (bitwise); a Gaussian over 6 decades of scale; a prior bound; the stopping rule and burn-in; reproducibility; exact resume; output; errors), `test_nested` (prior transform incl. a truncated Gaussian in the tail; correlated Gaussians in 2D and 6D with exact ln Z; error calibration over seeds for batch 1 and 8; two modes; a Gaussian prior; a failing likelihood; reproducibility over threads; exact resume; output), `test_importance` (reading Sampler chains, skip/thin with multiplicities, weighted statistics, write/read; an extra Gaussian likelihood with the exact result, the same as a full new posterior, a narrower prior, the identity, new/replaced/dropped derived columns, errors), `test_sampler` (Cholesky, correlated Gaussian, priors, rejected regions, GetDist output, fast/slow, checkpoint/resume, confidence-limit and ESS stopping, random-direction proposal, Hessian proposal), `test_mclmc` (MAMS and MCLMC moments on a 60-dimensional Gaussian with operator and diagonal preconditioners, no preconditioner, a reflected half-normal parameter, EEVPD tuning, reproducibility), `test_hmc` (diagonal mass adaptation over 6 decades of variance, an operator mass block coupled to parameters, reflection at bounds, Gelman–Rubin), `test_minimizer` (Gaussian with prior, Rosenbrock, prior boundary, two peaks, fast/slow, profile, Hessian) |
 
 ## Usage
 
@@ -50,8 +51,8 @@ Minimizer::covariance(mz.hessian(best.x, h), h, C);
 ```
 
 A complete program is in `example/` (`make && ./mcmc`). Link `Posterior.o Sampler.o Minimizer.o Parallel.o
-Global.o` (FML modules `MCMC Global`, see `example/Makefile`), and `Chains.o Importance.o NestedSampler.o` for
-chain files, importance reweighting and nested sampling.
+Global.o` (FML modules `MCMC Global`, see `example/Makefile`), and `Chains.o Importance.o NestedSampler.o
+EnsembleSampler.o` for chain files, importance reweighting, nested sampling and the ensemble sampler.
 With MPI (`USE_MPI=true`) FML initializes MPI; the chains (and minimizer starts, profile points) are spread over
 the processes and every process gets all results.
 
@@ -239,6 +240,36 @@ c++ -std=c++17 -O2 -I/path/to/FML tests/diagnostics_driver.cpp -o /tmp/diagnosti
 python tests/check_diagnostics_reference.py --driver /tmp/diagnostics_driver
 # Add --write-header tests/DiagnosticsReference.h only to deliberately regenerate fixtures.
 ```
+
+## Ensemble sampler
+
+```cpp
+#include <FML/MCMC/EnsembleSampler.h>
+EnsembleOptions o;                                    // walkers = max(4 d, 16), stretch move
+o.moves = {{EnsembleMove::DE, 0.8}, {EnsembleMove::DESnooker, 0.2}};
+o.output_root = "chains/lcdm_ens";
+EnsembleResult r = run_ensemble(post, o);             // r.posterior, r.tau, r.mean_acceptance(), r.effective_samples()
+```
+
+- emcee's algorithm (Goodman & Weare 2010; Foreman-Mackey et al. 2013): every step the walkers are split at
+  random into two halves, each updated from the other (in parallel over MPI processes and OpenMP threads). Moves:
+  `Stretch` (default, a = 2), `Walk` (`walk_subset` helpers; emcee's default of all of them gives a low acceptance,
+  3 is better), `DE` (γ = 2.38/√(2d)), `DESnooker` (γ = 1.7), `KDE` (Gaussian KDE of the complement), in any
+  weighted mixture. All are affine invariant except the jitter of DE and the KDE bandwidth: no proposal covariance
+  is needed, and badly scaled posteriors cost nothing extra (`test_ensemble`: σ from 10⁻³ to 10³ with ρ = 0.95).
+- Stopping as recommended for emcee: every `check_every` steps the integrated autocorrelation time τ of each
+  parameter (`integrated_autocorr_time`: the autocorrelation function averaged over walkers, Sokal's window c = 5);
+  stop when the steps used exceed `tau_factor` (50) × max τ and τ changed by < `tau_rtol` (1%) since the last
+  check. Burn-in `burn_in` steps, or 3τ (default). `effective_samples()` = walkers × steps / τ.
+- Random numbers depend only on (seed, step, walker): bitwise identical results for any number of processes and
+  threads; resume (`<root>.ensemble_checkpoint` + `<root>.ensemble_walkers.txt`) continues exactly.
+- Every move is checked on a skewed target (three Gamma(2) parameters) to 4 standard errors, so a wrong Hastings
+  factor would show; over 8 seeds DE, stretch and snooker are unbiased to ~0.1% in mean and variance.
+- DESI DR2 BAO + BBN (ΛCDM, `mcmc_sound_horizon = fit`, 16 walkers): stretch τ = 47, 216k evaluations for ~4600
+  effective samples (the 1% τ criterion took 290 τ); DE 0.8 + snooker 0.2: τ = 12, 80k evaluations for ~6900;
+  both H0 = 68.58 ± 0.60 against 68.57 ± 0.58 from `Sampler`. For such posteriors, prefer the DE mixture.
+- Use for cheap likelihoods, strongly correlated or badly scaled posteriors without a covmat, few parameters. With
+  more than ~20–50 parameters, or an expensive likelihood and a good covmat, `Sampler` (fast/slow) or HMC do better.
 
 ## Nested sampling
 

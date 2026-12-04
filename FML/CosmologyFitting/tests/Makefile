@@ -22,7 +22,7 @@ endif
 include ../../Cosmology/EinsteinBoltzmannSolver/Cosmology.mk
 
 FML_MODULES := $(COSMO_MODULES) $(COSMO_FML_MODULES) MCMC Global CosmologyFitting
-MCMC_OBJS   := Posterior.o Sampler.o Minimizer.o Chains.o Importance.o NestedSampler.o Parallel.o Global.o
+MCMC_OBJS   := Posterior.o Sampler.o Minimizer.o Chains.o Importance.o NestedSampler.o EnsembleSampler.o Parallel.o Global.o
 FIT_OBJS    := Theory.o Likelihoods.o PlanckLikelihoods.o DESIFullShape.o SampledParameterMap.o
 
 $(TARGETS): %: %.o $(FIT_OBJS) $(MCMC_OBJS) $(COSMO_OBJS)
