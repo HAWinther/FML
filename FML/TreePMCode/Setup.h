@@ -107,6 +107,7 @@ namespace FML::NBODY::TREEPM {
         pofk.scale(box);
         if (FML::ThisTask == 0) {
             std::ofstream fp(filename);
+            assert_mpi(fp.is_open(), ("Cannot open [" + filename + "] for writing (does output_folder exist?)").c_str());
             fp << "# a = " << a << "  z = " << 1.0 / a - 1.0 << "  Poisson shot noise V sum(m^2) / sum(m)^2 = "
                << box * box * box * sum2 / (sum1 * sum1) << " (not subtracted)\n"
                << "# k (h/Mpc)   P(k) ((Mpc/h)^3)   P_linear(k)\n";
@@ -114,6 +115,19 @@ namespace FML::NBODY::TREEPM {
                 if (pofk.count[i] > 0)
                     fp << std::setw(15) << pofk.kbin[i] << " " << std::setw(15) << pofk.pofk[i] << " " << std::setw(15)
                        << plin(pofk.kbin[i]) << "\n";
+        }
+    }
+
+    /// Create the output folder and the folders above it (as mkdir -p; on all tasks, as FML::create_folder)
+    inline void create_output_folder(const std::string & folder) {
+        if (folder.empty())
+            return;
+        for (size_t pos = folder.find('/', 1); ; pos = folder.find('/', pos + 1)) {
+            const std::string sub = folder.substr(0, pos);
+            if (not sub.empty() and sub != "." and sub != "..")
+                FML::create_folder(sub);
+            if (pos == std::string::npos)
+                break;
         }
     }
 
@@ -517,6 +531,8 @@ namespace FML::NBODY::TREEPM {
             lcdm.OmegaB = s.OmegaB;
             if (not s.transfer_file.empty())
                 transfers = make_transfers(s.transfer_source, s.transfer_file, s.class_gauge, model, s.h, s.ns, s.A_s, s.k_pivot_mpc);
+            // The output folder (created if it does not exist: the outputs are not written otherwise)
+            create_output_folder(s.outdir);
             aini = 1.0 / (1.0 + s.zini);
             const Cosmology & ic_cosmo = s.ic_growth == "LCDM" ? lcdm : cosmo;
             growth_ini = ic_cosmo.D1(aini) / ic_cosmo.D1(1.0);
