@@ -5,6 +5,29 @@ The entries below are relative to upstream commit `f9f666a` (April 2026).
 
 ## [Unreleased]
 
+### MCMC: speed blocks, dragging, measured speeds, monitoring, covmats by name, evaluate mode, clustered nested sampling
+- Speed blocks: `SampledParameter::speed_block` (any number of speeds; `fast` is block 1), `SamplerOptions::oversample`
+  per block; each block's update moves the faster parameters along their regression; per-block scales.
+- `measure_speeds` (`measure_block_speeds`): oversampling (t_slow/t_block)^0.4 from timed evaluations (Planck
+  plik_lite + A_planck: 50 fast updates per step). `drag` (Neal 2005): dragging of the faster parameters along each
+  slow proposal; 2.6 times the slow ESS per slow evaluation when the fast parameters depend nonlinearly on the slow
+  ones, no gain for a linear dependence.
+- Monitoring: `<root>.progress`, `callback(SamplerProgress)` (can stop the run), stuck-chain detection (`max_tries`,
+  default max(1000, 40 d)), exceptions in a chain stop every MPI process with their message.
+- Covmats matched by name and aliases (`CovmatMatch`; `./mcmc` reads CosmoMC/Cobaya/Planck names) with validation.
+- Checkpoint format 3 (blocks, dragging, measured oversampling); formats 1 and 2 still resume. Two-speed runs give
+  the same numbers as before.
+- Nested sampling: clustering of the live points as PolyChord (per-cluster volumes and whitening, new points ∝ X_c,
+  simulated errors with Dirichlet splits), local evidences of the modes (`cluster_logZ`, errors, `posterior_cluster`).
+  Two 0.3/0.7 modes: split every time; ln Z error calibrated (2D: 0.135 vs reported 0.151; without clustering 0.180 vs
+  0.143); local ln Z unbiased in 2D and 5D.
+- `./mcmc`: `sampler = evaluate` (each likelihood's chi^2 and time, the theory time, speeds and the oversampling to
+  use), `mcmc_drag`, `mcmc_drag_steps`, `mcmc_measure_speeds`, `mcmc_oversample_power`, `mcmc_max_tries`,
+  `mcmc_progress`, `nested_clustering`; covmat report.
+- Tests: `test_sampler` 96 checks (+12: covmats, monitoring, blocks, speeds, dragging, resume); `test_nested` 48
+  (+6: clustering, local evidences, resume across a split). `test_sampler` now also passes on 2 MPI processes (the
+  call counts are summed over processes). Plan items 1.4, 1.7, 1.9, 2.2a and 3.3 done.
+
 ### MCMC: affine-invariant ensemble sampler as emcee (MCMC/EnsembleSampler.h)
 - `run_ensemble`: red-blue walker updates in parallel over MPI processes and OpenMP threads; moves Stretch, Walk,
   DE, DESnooker, KDE in weighted mixtures; emcee's autocorrelation-time stopping rule (`integrated_autocorr_time`,

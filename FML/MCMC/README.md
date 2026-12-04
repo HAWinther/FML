@@ -6,19 +6,19 @@ Einstein–Boltzmann solver of `FML/Cosmology` as the theory.
 
 | File | Contents |
 |---|---|
-| `Posterior.h/.cpp` | `Posterior`: the sampled parameters (`SampledParameter`: start, flat prior [min, max], step, optional Gaussian prior, fast flag), the derived parameters and the likelihood function (`LikelihoodFunction`: x → ln L and derived values); `evaluate`, `log_prior`; GetDist `.paramnames`/`.ranges`; covmat files and small linear algebra (`cholesky`, `spd_inverse`, `read_covmat`, `write_covmat`) |
-| `Sampler.h/.cpp` | `Sampler` (options `SamplerOptions`): adaptive Metropolis–Hastings with several chains in parallel (OpenMP threads and MPI processes), fast/slow parameters, Gaussian or random-direction proposal, initial proposal from the Hessian at the best fit, Gelman–Rubin convergence (means and, optionally, confidence limits) and an optional ESS stopping rule, checkpoints and resume, GetDist output |
+| `Posterior.h/.cpp` | `Posterior` (speed blocks, `measure_block_speeds`; covmats matched by name and aliases, `CovmatMatch`): the sampled parameters (`SampledParameter`: start, flat prior [min, max], step, optional Gaussian prior, fast flag), the derived parameters and the likelihood function (`LikelihoodFunction`: x → ln L and derived values); `evaluate`, `log_prior`; GetDist `.paramnames`/`.ranges`; covmat files and small linear algebra (`cholesky`, `spd_inverse`, `read_covmat`, `write_covmat`) |
+| `Sampler.h/.cpp` | `Sampler` (options `SamplerOptions`): adaptive Metropolis–Hastings with several chains in parallel (OpenMP threads and MPI processes), fast/slow parameters and any number of speed blocks with measured speeds and dragging, Gaussian or random-direction proposal, initial proposal from the Hessian at the best fit, Gelman–Rubin convergence (means and, optionally, confidence limits) and an optional ESS stopping rule, a progress file, callback and stuck-chain detection, checkpoints and resume, GetDist output |
 | `Minimizer.h/.cpp` | `Minimizer` (options `MinimizerOptions`): maximum of the posterior (Nelder–Mead with restarts, fast/slow split, several starts), profile likelihoods, Hessian covariance |
 | `Chains.h/.cpp` | `WeightedChains`: GetDist chains read (`read_chains`, with GetDist's `skip`/`thin`) and written (`write_chains`, `write_chain_summary`); weighted mean, standard deviation, covariance, quantiles, Kish effective samples |
 | `EnsembleSampler.h/.cpp` | Affine-invariant ensemble sampler as emcee (`run_ensemble`, `EnsembleOptions`, `EnsembleResult`, `integrated_autocorr_time`): stretch, walk, DE, DE-snooker and KDE moves with weights, autocorrelation stopping rule; see [Ensemble sampler](#ensemble-sampler) |
-| `NestedSampler.h/.cpp` | Nested sampling (`run_nested`, `NestedOptions`, `NestedResult`, `prior_transform`): Bayesian evidence ln Z with a calibrated error, and weighted posterior samples; PolyChord-like slice sampling; see [Nested sampling](#nested-sampling) |
+| `NestedSampler.h/.cpp` | Nested sampling (`run_nested`, `NestedOptions`, `NestedResult`, `prior_transform`): Bayesian evidence ln Z with a calibrated error, and weighted posterior samples; PolyChord-like slice sampling and clustering with local evidences of the modes; see [Nested sampling](#nested-sampling) |
 | `Importance.h/.cpp` | Importance reweighting of existing chains: `importance_reweight` (a new posterior) and `importance_add` (an extra likelihood term), with new derived parameters; see [Importance reweighting](#importance-reweighting) |
 | `HMC.h` | Header-only Hamiltonian Monte Carlo for gradient-based posteriors of any dimension (`run_hmc`, `HMCOptions`, `HMCMass`), plus `integrated_autocorrelation_time` and `gelman_rubin`; see [HMC](#hmc) |
 | `MCLMC.h` | Header-only microcanonical samplers: unadjusted MCLMC and Metropolis-adjusted MAMS (`run_mclmc`, `MCLMCOptions`, `MCLMCPreconditioner`), same execution hooks as `run_hmc`; see [MCLMC and MAMS](#mclmc-and-mams) |
 | `Parallel.h/.cpp` | The MPI operations the samplers need, on FML's MPI setup (`Global`); trivial without `USE_MPI` |
 | `example/` | A correlated 2D Gaussian: sampling, best fit, Hessian and a profile |
 | `Plan.md` | Capabilities still to add (from a comparison with Cobaya, MontePython and emcee), with status |
-| `tests/` | `test_ensemble` (τ of AR(1) and white noise; every move and a mixture on a skewed Gamma target; affine invariance (bitwise); a Gaussian over 6 decades of scale; a prior bound; the stopping rule and burn-in; reproducibility; exact resume; output; errors), `test_nested` (prior transform incl. a truncated Gaussian in the tail; correlated Gaussians in 2D and 6D with exact ln Z; error calibration over seeds for batch 1 and 8; two modes; a Gaussian prior; a failing likelihood; reproducibility over threads; exact resume; output), `test_importance` (reading Sampler chains, skip/thin with multiplicities, weighted statistics, write/read; an extra Gaussian likelihood with the exact result, the same as a full new posterior, a narrower prior, the identity, new/replaced/dropped derived columns, errors), `test_sampler` (Cholesky, correlated Gaussian, priors, rejected regions, GetDist output, fast/slow, checkpoint/resume, confidence-limit and ESS stopping, random-direction proposal, Hessian proposal), `test_mclmc` (MAMS and MCLMC moments on a 60-dimensional Gaussian with operator and diagonal preconditioners, no preconditioner, a reflected half-normal parameter, EEVPD tuning, reproducibility), `test_hmc` (diagonal mass adaptation over 6 decades of variance, an operator mass block coupled to parameters, reflection at bounds, Gelman–Rubin), `test_minimizer` (Gaussian with prior, Rosenbrock, prior boundary, two peaks, fast/slow, profile, Hessian) |
+| `tests/` | `test_sampler` also: covmats by name and aliases, monitoring (progress file, callback, stuck chains, exceptions), three speed blocks, measured speeds, dragging, exact resume with blocks and dragging; `test_nested` also: clustering and local evidences of two modes, resume across a split; `test_ensemble` (τ of AR(1) and white noise; every move and a mixture on a skewed Gamma target; affine invariance (bitwise); a Gaussian over 6 decades of scale; a prior bound; the stopping rule and burn-in; reproducibility; exact resume; output; errors), `test_nested` (prior transform incl. a truncated Gaussian in the tail; correlated Gaussians in 2D and 6D with exact ln Z; error calibration over seeds for batch 1 and 8; two modes; a Gaussian prior; a failing likelihood; reproducibility over threads; exact resume; output), `test_importance` (reading Sampler chains, skip/thin with multiplicities, weighted statistics, write/read; an extra Gaussian likelihood with the exact result, the same as a full new posterior, a narrower prior, the identity, new/replaced/dropped derived columns, errors), `test_sampler` (Cholesky, correlated Gaussian, priors, rejected regions, GetDist output, fast/slow, checkpoint/resume, confidence-limit and ESS stopping, random-direction proposal, Hessian proposal), `test_mclmc` (MAMS and MCLMC moments on a 60-dimensional Gaussian with operator and diagonal preconditioners, no preconditioner, a reflected half-normal parameter, EEVPD tuning, reproducibility), `test_hmc` (diagonal mass adaptation over 6 decades of variance, an operator mass block coupled to parameters, reflection at bounds, Gelman–Rubin), `test_minimizer` (Gaussian with prior, Rosenbrock, prior boundary, two peaks, fast/slow, profile, Hessian) |
 
 ## Usage
 
@@ -96,7 +96,37 @@ the processes and every process gets all results.
   definite gives its diagonal, with a warning. Exclusive with `initial_covmat`; skipped when resuming. Costs one
   minimization plus 2d² + 1 evaluations (spread over the MPI processes).
 - The new criteria and proposal give identical results with 1–4 MPI processes (4 chains), and the
-  random-direction basis is part of the checkpoint (format version 2; version 1 checkpoints still load).
+  random-direction basis is part of the checkpoint.
+- Speed blocks (more than two speeds): `SampledParameter::speed_block` (0 the slowest, non-decreasing along the
+  parameters; −1, the default, takes `fast` as block 1). `oversample[b]` updates of block b per step (empty:
+  `oversample_fast` for every faster block). An update of block b draws z in b only, so the parameters of b move with
+  their covariance and the faster ones along their regression; each block's scale is tuned in the burn-in. Test:
+  three blocks of a 7D Gaussian correlated across the blocks, exactly 1 + 2 + 3 evaluations per step, covariance to
+  0.06 in correlation units.
+- `measure_speeds = true`: before the burn-in, `measure_block_speeds` times evaluations that change one block only
+  (the likelihood can cache the rest) and sets `oversample[b] = max(1, round((t_0/t_b)^oversample_power))` (power 0.4,
+  as Cobaya). `./mcmc sampler=evaluate` on Planck plik_lite: 8.25 s per theory, 0.47 ms for A_planck → 50 fast
+  updates per step. `oversampling()` and `block_seconds()` give the choice.
+- `drag = true` (Neal 2005, as CosmoMC/Cobaya's dragging): a slow proposal y + v is accepted with the mean of
+  ln π(y_i + v) − ln π(y_i) along `drag_steps` − 1 fast updates under π(y)^(1−i/n) π(y + v)^(i/n), and replaces the
+  separate fast updates (two evaluations per drag step, at the old and the new slow point: a likelihood that caches
+  two theories, as `./mcmc`, makes both cheap). Measured (2 slow, 3 fast parameters; 4 chains of 50000 steps): when
+  the fast parameters depend nonlinearly on the slow ones (f ≈ a + 0.5 a²), dragging with 10 steps gives 2.6 times
+  the effective samples of the slow parameters per slow evaluation of 10 fast updates (R−1 0.011 against 0.049); for
+  a linear dependence it gains nothing, as the regression of the fast parameters on the slow ones already follows
+  it. Validated on a curved Gamma target (moments within 4 standard errors).
+- Covmats (`read_covmat` with a `CovmatMatch` and aliases): parameters are matched by name, also under other codes'
+  names (`./mcmc` maps CosmoMC/Cobaya/Planck `omegabh2`, `ombh2`, `omegach2`, `omch2`, `theta`, `tau`, `ns`, `mnu`,
+  `nnu`, `omegak`, `omk`, `omegam`, `w`, `calPlanck`); missing parameters get their proposal width, extra ones are
+  ignored, and the report says which. Duplicate names, non-finite or asymmetric matrices and a singular result are
+  refused with the reason.
+- Monitoring: `<root>.progress` (one line per round: steps, samples, acceptance, R−1, R−1(cl), min ESS, seconds);
+  `callback(SamplerProgress)` on every process after every round, returning false to stop (`stopped_by_callback()`);
+  `max_tries`: after the burn-in a chain rejecting more slow proposals in a row is stuck and the run stops with an
+  error naming it and its position (default max(1000, 40 d): Cobaya's 40 d is too tight for our whole-vector
+  proposals, which at 10% acceptance reject 40 in a row now and then; −1 off). An exception in a chain (other than
+  the likelihood's, which is a rejection) stops every MPI process with its message instead of terminating.
+- Checkpoint format 3 (speed blocks, dragging, measured oversampling); formats 1 and 2 (two speeds) still resume.
 - Checkpoints: after every round the chains and the full state of each chain (position, proposal, scales,
   counters, burn-in history, random generator) are written; with `resume = true` a run continues exactly as an
   uninterrupted one (with any number of MPI processes).
@@ -290,10 +320,17 @@ NestedResult r = run_nested(post, o);  // r.logZ, r.logZ_err, r.information, r.p
 - The error of ln Z comes from simulating the volume shrinkage (`n_sims`). Calibration over seeds (4D correlated
   Gaussian, n_live = 100): mean ln Z − exact = 0.006 (batch 1) and 0.08 (batch 8) with a scatter of 0.37 and 0.31,
   reported errors 0.34; over 200 seeds χ²/n = 1.00 for both batches. Errors agree with √(H/n_live).
-- No clustering of the live points: separated modes survive (new points start from live points in every mode) and
-  are unbiased on average, but single runs scatter more (two modes with 0.3/0.7 of the mass in 2D: mode mass
-  ±0.07 at n_live = 200 against ±0.03 ideally, ln Z error underestimated by ~15%). Use more live points for
-  multimodal posteriors. No fast/slow hierarchy yet.
+- Clustering (default, as PolyChord): every n_live/batch iterations each cluster's live points are split into the
+  components of their k-nearest-neighbour graph (whitened by the cluster; kept if k = max(5, d+1) and 2k agree and
+  every piece has ≥ max(d+2, 5) points). Each cluster has its own volume X_c (children get X_c m_j/n_c), new points
+  go to a cluster with probability ∝ X_c and use its whitening, and the simulated errors draw per-cluster shrinkage
+  and Dirichlet fractions at splits. `cluster_logZ`/`cluster_logZ_err` are the local evidences of the leaf clusters
+  (also those that die out when their mode's peak falls below the threshold); dead points of a parent are given to
+  the descendant leaf of their nearest neighbour, so the local evidences add up to Z. `posterior_cluster` labels
+  every posterior row. Two modes with 0.3/0.7 of the mass (40 seeds): split in every run; without clustering the
+  ln Z error was underestimated by 26% in 2D (scatter 0.180, reported 0.143), with it 0.135 against 0.151; local
+  ln Z unbiased in 2D (χ²/n 1.25, 1.05) and 5D (−0.04 ± 0.05, −0.02 ± 0.05; χ²/n 1.3, 1.8). A unimodal posterior is
+  not split (the result is then identical with `clustering = false`). No fast/slow hierarchy yet.
 - The random numbers of a point depend only on (seed, iteration, index in the batch): the same `batch` gives a
   bitwise identical result for any number of MPI processes and threads, and a resumed run
   (`<root>.nested_checkpoint`, `resume = true`) continues exactly.

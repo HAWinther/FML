@@ -25,6 +25,7 @@
 
 #include <set>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace FML::COSMOLOGY::FITTING {
@@ -36,6 +37,10 @@ namespace FML::COSMOLOGY::FITTING {
                             std::set<std::string> nuisance = {});
         RunSettings settings(const std::vector<double> & x) const; // throws for invalid points
         static const std::set<std::string> & aliases();
+        // Names of other codes for our parameters, for covmats (MCMC::read_covmat): (their name, ours), e.g. CosmoMC
+        // and Planck omegabh2, omegach2, theta (= 100 theta_MC), tau, ns, mnu, nnu, omegak, w, calPlanck and
+        // Cobaya ombh2, omch2, omk, omegam
+        static const std::vector<std::pair<std::string, std::string>> & covmat_aliases();
 
       private:
         std::vector<std::string> fixed, names;

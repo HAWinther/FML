@@ -30,9 +30,15 @@
 //     the chain can be reweighted, Importance.h), <root>.paramnames, .ranges, .summary.txt, .covmat, and
 //     <root>.evidence.txt (ln Z, its error, H, numbers of points and evaluations). Checkpoints
 //     <root>.nested_checkpoint.
-//   * Limits: no clustering of the live points (separated modes are kept, as the new points start from live points
-//     in every mode, but a mode can die out with too few live points, and directions are whitened over all modes);
-//     no fast/slow speed hierarchy. Defaults as PolyChord: n_live = 25 d, num_repeats = 5 d, precision 0.001.
+//   * Clustering (as PolyChord, on by default): every n_live / batch iterations the live points of each cluster are
+//     split into the connected components of their k-nearest-neighbour graph (in coordinates whitened by the
+//     cluster), if k = max(5, d + 1) and 2k give the same partition and no piece has fewer than cluster_min points.
+//     Every cluster keeps its own expected volume X_c (shrinking by 1/n_c per death in it; at a split the children
+//     get X_c m_j / n_c); a new point goes to a cluster with probability X_c / sum X (uniform sampling of the
+//     constrained prior), starts from one of its live points and uses its whitening. Separated modes then keep the
+//     right share of live points, and every final cluster has its own (local) evidence. The simulated errors draw
+//     the shrinkage per cluster and Dirichlet(m_1, ...) volume fractions at the splits.
+//   * Limits: no fast/slow speed hierarchy. Defaults as PolyChord: n_live = 25 d, num_repeats = 5 d, precision 0.001.
 // =============================================================================
 
 #include <FML/MCMC/Chains.h>
@@ -59,6 +65,8 @@ namespace FML::MCMC {
         bool resume = false;      // continue from <root>.nested_checkpoint if present
         bool verbose = true;      // progress on process 0
         int print_every = 0;      // iterations between progress lines (0: about n_live / batch)
+        bool clustering = true;   // cluster the live points (see the header); false: one cluster
+        int cluster_min = 0;      // smallest cluster that may split off (0: max(d + 2, 5) live points)
     };
 
     struct NestedResult {
@@ -70,6 +78,13 @@ namespace FML::MCMC {
         long n_like = 0;          // likelihood evaluations (all processes)
         bool converged = false;   // the precision criterion was met (not max_iterations)
         WeightedChains posterior; // one weighted chain: sampled parameters then derived
+        // Clusters: the leaves of the splits (clusters never split, also those that died out when their mode's
+        // likelihood stayed below the threshold), their ln Z (local evidences, adding up to Z) with errors, the number
+        // of splits, and the cluster of every row of posterior (e.g. to separate the modes)
+        int n_clusters = 1, n_splits = 0;
+        std::vector<int> cluster_ids;
+        std::vector<double> cluster_logZ, cluster_logZ_err;
+        std::vector<int> posterior_cluster;
     };
 
     // Unit hypercube -> parameters: flat on [min, max] or the Gaussian prior truncated to [min, max]

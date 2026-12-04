@@ -107,11 +107,13 @@ namespace FML::MCMC {
         struct LivePoint {
             std::vector<double> u, x, derived;
             double logL = NEG_INF;
+            int cluster = 0;
         };
         struct DeadPoint {
             std::vector<double> x, derived;
             double logL = NEG_INF;
-            int n = 0; // live points when it was removed
+            int n = 0;       // live points of its cluster when it was removed
+            int cluster = 0; // its cluster
         };
 
         // A point of the unit hypercube: parameters, ln L, derived (zeros if L = 0); counts the evaluation
@@ -232,6 +234,76 @@ namespace FML::MCMC {
             return L;
         }
 
+        // Unit-cube coordinates of points, whitened by their own covariance (Cholesky; diagonal if singular)
+        std::vector<std::vector<double>> whitened(const std::vector<LivePoint> & pts, std::size_t d) {
+            const auto L = live_cholesky(pts, d);
+            std::vector<double> m(d, 0.0);
+            for (const auto & p : pts)
+                for (std::size_t i = 0; i < d; i++)
+                    m[i] += p.u[i] / double(pts.size());
+            std::vector<std::vector<double>> w(pts.size(), std::vector<double>(d));
+            for (std::size_t k = 0; k < pts.size(); k++)
+                for (std::size_t i = 0; i < d; i++) { // solve L y = u - m
+                    double v = pts[k].u[i] - m[i];
+                    for (std::size_t j = 0; j < i; j++)
+                        v -= L[i][j] * w[k][j];
+                    w[k][i] = v / L[i][i];
+                }
+            return w;
+        }
+
+        // Connected components of the graph joining every point to its k nearest neighbours (either direction)
+        std::vector<int> knn_components(const std::vector<std::vector<double>> & w, int k, int & ncomp) {
+            const std::size_t m = w.size();
+            std::vector<std::vector<std::size_t>> adj(m);
+            std::vector<std::pair<double, std::size_t>> dist(m);
+            for (std::size_t a = 0; a < m; a++) {
+                for (std::size_t b = 0; b < m; b++) {
+                    double s = 0.0;
+                    for (std::size_t i = 0; i < w[a].size(); i++)
+                        s += (w[a][i] - w[b][i]) * (w[a][i] - w[b][i]);
+                    dist[b] = {b == a ? std::numeric_limits<double>::infinity() : s, b};
+                }
+                std::partial_sort(dist.begin(), dist.begin() + std::min<std::size_t>(std::size_t(k), m), dist.end());
+                for (int q = 0; q < k && std::size_t(q) < m - 1; q++) {
+                    adj[a].push_back(dist[std::size_t(q)].second);
+                    adj[dist[std::size_t(q)].second].push_back(a);
+                }
+            }
+            std::vector<int> label(m, -1);
+            ncomp = 0;
+            for (std::size_t a = 0; a < m; a++) {
+                if (label[a] >= 0)
+                    continue;
+                std::vector<std::size_t> stack = {a};
+                label[a] = ncomp;
+                while (!stack.empty()) {
+                    const auto v = stack.back();
+                    stack.pop_back();
+                    for (auto u : adj[v])
+                        if (label[u] < 0) {
+                            label[u] = ncomp;
+                            stack.push_back(u);
+                        }
+                }
+                ncomp++;
+            }
+            return label;
+        }
+
+        bool same_partition(const std::vector<int> & a, const std::vector<int> & b) {
+            std::vector<int> map_ab(a.size() + 1, -1), map_ba(b.size() + 1, -1);
+            for (std::size_t i = 0; i < a.size(); i++) {
+                auto & x = map_ab[std::size_t(a[i])];
+                auto & y = map_ba[std::size_t(b[i])];
+                if ((x >= 0 && x != b[i]) || (y >= 0 && y != a[i]))
+                    return false;
+                x = b[i];
+                y = a[i];
+            }
+            return true;
+        }
+
         // Tasks i = 0..n-1 spread over MPI processes (round robin) and OpenMP threads; task(i, evals) -> point.
         // Returns all points in task order on every process and adds the evaluations of all processes to n_like
         template <class F>
@@ -257,13 +329,14 @@ namespace FML::MCMC {
             Parallel::allreduce_sum(failed);
             if (failed[0] > 0.0)
                 throw std::runtime_error(error.empty() ? "nested sampling: a point failed on another process" : error);
-            const std::size_t stride = 3 + 2 * d + nd;
+            const std::size_t stride = 4 + 2 * d + nd;
             std::vector<double> pack;
             for (std::size_t t = 0; t < mine.size(); t++) {
                 const auto & p = local[t];
                 pack.push_back(double(mine[t]));
                 pack.push_back(double(evals[t]));
                 pack.push_back(p.logL);
+                pack.push_back(double(p.cluster));
                 pack.insert(pack.end(), p.u.begin(), p.u.end());
                 pack.insert(pack.end(), p.x.begin(), p.x.end());
                 pack.insert(pack.end(), p.derived.begin(), p.derived.end());
@@ -274,9 +347,10 @@ namespace FML::MCMC {
                 auto & p = out[std::size_t(all[k])];
                 n_like += long(all[k + 1]);
                 p.logL = all[k + 2];
-                p.u.assign(all.begin() + long(k + 3), all.begin() + long(k + 3 + d));
-                p.x.assign(all.begin() + long(k + 3 + d), all.begin() + long(k + 3 + 2 * d));
-                p.derived.assign(all.begin() + long(k + 3 + 2 * d), all.begin() + long(k + stride));
+                p.cluster = int(all[k + 3]);
+                p.u.assign(all.begin() + long(k + 4), all.begin() + long(k + 4 + d));
+                p.x.assign(all.begin() + long(k + 4 + d), all.begin() + long(k + 4 + 2 * d));
+                p.derived.assign(all.begin() + long(k + 4 + 2 * d), all.begin() + long(k + stride));
             }
             return out;
         }
@@ -341,6 +415,7 @@ namespace FML::MCMC {
             throw std::invalid_argument("run_nested: need n_live >= 2 and batch < n_live");
         if (!(opt.precision > 0.0) || opt.n_sims < 2)
             throw std::invalid_argument("run_nested: need precision > 0 and n_sims >= 2");
+        const int cmin = opt.cluster_min > 0 ? opt.cluster_min : std::max(int(d) + 2, 5);
         const int every = std::max(1, n / batch);
         const int ckpt_every = opt.checkpoint_every > 0 ? opt.checkpoint_every : every;
         const int print_every = opt.print_every > 0 ? opt.print_every : every;
@@ -348,10 +423,30 @@ namespace FML::MCMC {
         const bool files = !opt.output_root.empty();
         const std::string ckpt_file = opt.output_root + ".nested_checkpoint";
 
+        // State: live points (each in a cluster), dead points (cluster and its live points when removed), the
+        // clusters with their expected ln X and ln Z, and the splits (when, parent, children with their points)
+        struct Cluster {
+            int id = 0;
+            double logX = 0.0, logZ = NEG_INF;
+        };
+        struct Split {
+            long at = 0; // number of dead points when it happened
+            int parent = 0;
+            std::vector<std::pair<int, int>> children; // (id, live points)
+        };
         std::vector<LivePoint> live;
         std::vector<DeadPoint> dead;
+        std::vector<Cluster> clusters(1); // active clusters; cluster 0 is the whole prior
+        std::vector<Split> splits;
+        int next_id = 1;
         long iteration = 0, n_like = 0;
-        double logX = 0.0, logZ = NEG_INF; // expected ln X and running ln Z of the dead points
+        double logZ = NEG_INF; // expected, running
+        auto cluster_index = [&](int id) {
+            for (std::size_t c = 0; c < clusters.size(); c++)
+                if (clusters[c].id == id)
+                    return c;
+            throw std::runtime_error("run_nested: internal error (unknown cluster)");
+        };
 
         // ---- resume or start
         bool resumed = false;
@@ -361,8 +456,7 @@ namespace FML::MCMC {
             std::ifstream f(ckpt_file);
             if (f) {
                 std::vector<std::string> tok;
-                std::string t;
-                while (f >> t)
+                for (std::string t; f >> t;)
                     tok.push_back(t);
                 std::size_t k = 0;
                 auto num = [&]() {
@@ -370,21 +464,37 @@ namespace FML::MCMC {
                         throw std::runtime_error("run_nested: truncated " + ckpt_file);
                     return std::stod(tok[k++]);
                 };
-                if (tok.size() < 2 || tok[0] != "nested_checkpoint" || tok[1] != "1")
+                if (tok.size() < 2 || tok[0] != "nested_checkpoint" || (tok[1] != "1" && tok[1] != "2"))
                     throw std::runtime_error("run_nested: " + ckpt_file + " is not a nested-sampling checkpoint");
+                const int version = std::stoi(tok[1]);
                 k = 2;
                 const double sd = num(), snd = num(), sn = num(), sb = num(), sr = num(), ss = num();
+                const bool sclust = version >= 2 ? num() != 0.0 : false;
                 if (std::size_t(sd) != d || std::size_t(snd) != nd || int(sn) != n || int(sb) != batch ||
-                    int(sr) != nrep || std::uint64_t(ss) != (opt.seed & 0xffffffffffffULL))
+                    int(sr) != nrep || std::uint64_t(ss) != (opt.seed & 0xffffffffffffULL) ||
+                    (version >= 2 && sclust != opt.clustering))
                     throw std::runtime_error("run_nested: " + ckpt_file +
                                              " is from a run with other settings (parameters, n_live, batch, "
-                                             "num_repeats or seed)");
+                                             "num_repeats, seed or clustering)");
                 iteration = long(num());
                 n_like = long(num());
-                logX = num();
-                logZ = num();
+                if (version == 1) { // one cluster
+                    clusters[0].logX = num();
+                    logZ = num();
+                    clusters[0].logZ = logZ;
+                } else {
+                    logZ = num();
+                    next_id = int(num());
+                    clusters.resize(std::size_t(num()));
+                    for (auto & c : clusters) {
+                        c.id = int(num());
+                        c.logX = num();
+                        c.logZ = num();
+                    }
+                }
                 live.resize(std::size_t(n));
                 for (auto & p : live) {
+                    p.cluster = version >= 2 ? int(num()) : 0;
                     p.logL = num();
                     p.u.resize(d);
                     p.x.resize(d);
@@ -398,6 +508,7 @@ namespace FML::MCMC {
                 }
                 dead.resize(std::size_t(num()));
                 for (auto & p : dead) {
+                    p.cluster = version >= 2 ? int(num()) : 0;
                     p.n = int(num());
                     p.logL = num();
                     p.x.resize(d);
@@ -406,6 +517,18 @@ namespace FML::MCMC {
                         v = num();
                     for (auto & v : p.derived)
                         v = num();
+                }
+                if (version >= 2) {
+                    splits.resize(std::size_t(num()));
+                    for (auto & s : splits) {
+                        s.at = long(num());
+                        s.parent = int(num());
+                        s.children.resize(std::size_t(num()));
+                        for (auto & [id, m] : s.children) {
+                            id = int(num());
+                            m = int(num());
+                        }
+                    }
                 }
                 resumed = true;
                 if (talk)
@@ -425,7 +548,8 @@ namespace FML::MCMC {
             });
             if (talk)
                 std::cout << "  nested sampling: " << d << " parameters, " << n << " live points, " << nrep
-                          << " slice steps per point, " << batch << " per iteration\n"
+                          << " slice steps per point, " << batch << " per iteration"
+                          << (opt.clustering ? ", clustering" : "") << "\n"
                           << std::flush;
         }
         if (files && rank == 0)
@@ -440,15 +564,21 @@ namespace FML::MCMC {
                 if (!f)
                     throw std::runtime_error("run_nested: cannot write " + tmp);
                 f << std::setprecision(17);
-                f << "nested_checkpoint 1\n"
+                f << "nested_checkpoint 2\n"
                   << d << " " << nd << " " << n << " " << batch << " " << nrep << " " << (opt.seed & 0xffffffffffffULL)
-                  << "\n"
+                  << " " << (opt.clustering ? 1 : 0) << "\n"
                   << iteration << " " << n_like << " ";
-                write_number(f, logX);
-                f << " ";
                 write_number(f, logZ);
-                f << "\n";
+                f << " " << next_id << " " << clusters.size() << "\n";
+                for (const auto & c : clusters) {
+                    f << c.id << " ";
+                    write_number(f, c.logX);
+                    f << " ";
+                    write_number(f, c.logZ);
+                    f << "\n";
+                }
                 for (const auto & p : live) {
+                    f << p.cluster << " ";
                     write_number(f, p.logL);
                     for (double v : p.u)
                         f << " " << v;
@@ -460,7 +590,7 @@ namespace FML::MCMC {
                 }
                 f << dead.size() << "\n";
                 for (const auto & p : dead) {
-                    f << p.n << " ";
+                    f << p.cluster << " " << p.n << " ";
                     write_number(f, p.logL);
                     for (double v : p.x)
                         f << " " << v;
@@ -468,22 +598,104 @@ namespace FML::MCMC {
                         f << " " << v;
                     f << "\n";
                 }
+                f << splits.size() << "\n";
+                for (const auto & s : splits) {
+                    f << s.at << " " << s.parent << " " << s.children.size();
+                    for (const auto & [id, m] : s.children)
+                        f << " " << id << " " << m;
+                    f << "\n";
+                }
             }
             std::rename(tmp.c_str(), ckpt_file.c_str());
         };
 
+        // A point of cluster id with nlive points in that cluster is removed: its shell
         auto remove = [&](const LivePoint & p, int nlive) {
-            dead.push_back({p.x, p.derived, p.logL, nlive});
+            dead.push_back({p.x, p.derived, p.logL, nlive, p.cluster});
+            auto & c = clusters[cluster_index(p.cluster)];
             const double dlogX = -1.0 / nlive;
-            if (p.logL > NEG_INF)
-                logZ = log_add(logZ, p.logL + logX + std::log(-std::expm1(dlogX)));
-            logX += dlogX;
+            if (p.logL > NEG_INF) {
+                const double w = p.logL + c.logX + std::log(-std::expm1(dlogX));
+                logZ = log_add(logZ, w);
+                c.logZ = log_add(c.logZ, w);
+            }
+            c.logX += dlogX;
         };
-        auto live_evidence = [&]() { // ln (X mean L) of the live points
-            double s = NEG_INF;
-            for (const auto & p : live)
-                s = log_add(s, p.logL);
-            return logX + s - std::log(double(live.size()));
+        auto live_evidence = [&]() { // ln sum_c X_c (mean L in c)
+            double total = NEG_INF;
+            for (const auto & c : clusters) {
+                double s = NEG_INF;
+                int m = 0;
+                for (const auto & p : live)
+                    if (p.cluster == c.id) {
+                        s = log_add(s, p.logL);
+                        m++;
+                    }
+                if (m > 0)
+                    total = log_add(total, c.logX + s - std::log(double(m)));
+            }
+            return total;
+        };
+        // Re-cluster the live points of every cluster large enough (process-independent: same on all processes)
+        auto recluster = [&]() {
+            std::vector<Cluster> next;
+            for (const auto & c : clusters) {
+                std::vector<std::size_t> idx;
+                for (std::size_t i = 0; i < live.size(); i++)
+                    if (live[i].cluster == c.id)
+                        idx.push_back(i);
+                const int m = int(idx.size());
+                std::vector<int> labels;
+                int ncomp = 1;
+                if (m >= 2 * cmin) {
+                    std::vector<LivePoint> pts;
+                    for (auto i : idx)
+                        pts.push_back(live[i]);
+                    const auto w = whitened(pts, d);
+                    const int k1 = std::min(m - 1, std::max(5, int(d) + 1));
+                    const int k2 = std::min(m - 1, 2 * k1);
+                    int n1 = 0, n2 = 0;
+                    const auto l1 = knn_components(w, k1, n1);
+                    const auto l2 = knn_components(w, k2, n2);
+                    // a split is kept if both neighbourhoods give the same partition with no piece below cmin
+                    if (n1 >= 2 && n1 == n2 && same_partition(l1, l2)) {
+                        std::vector<int> sizes(std::size_t(n1), 0);
+                        for (int l : l1)
+                            sizes[std::size_t(l)]++;
+                        if (*std::min_element(sizes.begin(), sizes.end()) >= cmin) {
+                            labels = l1;
+                            ncomp = n1;
+                        }
+                    }
+                }
+                if (ncomp == 1) {
+                    next.push_back(c);
+                    continue;
+                }
+                Split s;
+                s.at = long(dead.size());
+                s.parent = c.id;
+                std::vector<int> sizes(std::size_t(ncomp), 0);
+                for (int l : labels)
+                    sizes[std::size_t(l)]++;
+                std::vector<int> ids(static_cast<std::size_t>(ncomp));
+                for (int q = 0; q < ncomp; q++) {
+                    ids[std::size_t(q)] = next_id++;
+                    s.children.push_back({ids[std::size_t(q)], sizes[std::size_t(q)]});
+                    Cluster child;
+                    child.id = ids[std::size_t(q)];
+                    child.logX = c.logX + std::log(double(sizes[std::size_t(q)]) / double(m));
+                    next.push_back(child);
+                }
+                for (std::size_t j = 0; j < idx.size(); j++)
+                    live[idx[j]].cluster = ids[std::size_t(labels[j])];
+                splits.push_back(std::move(s));
+                if (talk)
+                    std::cout << "  nested: cluster " << c.id << " (" << m << " live points) split into " << ncomp
+                              << " at iteration " << iteration << "\n"
+                              << std::flush;
+            }
+            clusters = std::move(next);
         };
 
         // ---- iterations
@@ -496,40 +708,75 @@ namespace FML::MCMC {
             }
             if (opt.max_iterations > 0 && iteration >= opt.max_iterations)
                 break;
-            // the batch lowest points
+            // the batch lowest points, each removed from its cluster
             std::vector<std::size_t> order(live.size());
             std::iota(order.begin(), order.end(), 0);
             std::stable_sort(order.begin(), order.end(), [&](std::size_t a, std::size_t b) {
                 return live[a].logL < live[b].logL;
             });
-            for (int j = 0; j < batch; j++)
-                remove(live[order[std::size_t(j)]], n - j);
+            std::vector<int> nlive_of(std::size_t(next_id), 0);
+            for (const auto & p : live)
+                nlive_of[std::size_t(p.cluster)]++;
+            for (int j = 0; j < batch; j++) {
+                const auto & p = live[order[std::size_t(j)]];
+                remove(p, nlive_of[std::size_t(p.cluster)]--);
+            }
             const double threshold = live[order[std::size_t(batch - 1)]].logL;
             std::vector<LivePoint> rest;
             for (std::size_t j = std::size_t(batch); j < order.size(); j++)
                 rest.push_back(std::move(live[order[j]]));
-            std::vector<std::size_t> starts;
-            for (std::size_t j = 0; j < rest.size(); j++)
-                if (rest[j].logL > threshold)
-                    starts.push_back(j);
-            if (starts.empty())
+            // clusters with points left; starting points (above the threshold) and whitening of each
+            std::vector<Cluster> alive;
+            std::vector<std::vector<std::size_t>> starts;
+            std::vector<std::vector<std::vector<double>>> chol;
+            std::vector<double> cum; // cumulative X_c of the clusters that can grow (relative to the largest)
+            double lxmax = NEG_INF;
+            for (const auto & c : clusters)
+                lxmax = std::max(lxmax, c.logX);
+            for (const auto & c : clusters) {
+                std::vector<LivePoint> members;
+                std::vector<std::size_t> st;
+                for (std::size_t j = 0; j < rest.size(); j++)
+                    if (rest[j].cluster == c.id) {
+                        members.push_back(rest[j]);
+                        if (rest[j].logL > threshold)
+                            st.push_back(j);
+                    }
+                if (members.empty())
+                    continue; // the cluster has died out
+                alive.push_back(c);
+                starts.push_back(st);
+                chol.push_back(members.size() >= d + 2 ? live_cholesky(members, d) : live_cholesky(rest, d));
+                cum.push_back((cum.empty() ? 0.0 : cum.back()) + (st.empty() ? 0.0 : std::exp(c.logX - lxmax)));
+            }
+            clusters = alive;
+            if (cum.empty() || !(cum.back() > 0.0))
                 throw std::runtime_error(threshold == NEG_INF ?
                                              "run_nested: the likelihood is zero at all live points" :
                                              "run_nested: the likelihood is flat over the live points (a plateau)");
-            const auto Lc = live_cholesky(rest, d);
             auto fresh = parallel_points(batch, d, nd, nt, n_like, [&](int j, long & evals) {
                 auto rng = task_rng(opt.seed, std::uint64_t(iteration + 1), std::uint64_t(j), 0x736c);
-                std::uniform_int_distribution<std::size_t> pick(0, starts.size() - 1);
-                const auto & s = rest[starts[pick(rng)]];
-                return new_point(post, s, threshold, Lc, nrep, rng, evals);
+                // a cluster with probability proportional to its volume, then a start point in it
+                std::uniform_real_distribution<double> U(0.0, 1.0);
+                const double r = U(rng) * cum.back();
+                std::size_t c = 0;
+                while (c + 1 < cum.size() && (r >= cum[c] || starts[c].empty()))
+                    c++;
+                std::uniform_int_distribution<std::size_t> pick(0, starts[c].size() - 1);
+                auto p = new_point(post, rest[starts[c][pick(rng)]], threshold, chol[c], nrep, rng, evals);
+                p.cluster = alive[c].id;
+                return p;
             });
             live = std::move(rest);
             for (auto & p : fresh)
                 live.push_back(std::move(p));
             iteration++;
+            if (opt.clustering && iteration % every == 0)
+                recluster();
             if (talk && iteration % print_every == 0)
-                std::cout << "  nested: iteration " << iteration << ", " << dead.size()
-                          << " dead points, ln Z = " << std::setprecision(6) << logZ
+                std::cout << "  nested: iteration " << iteration << ", " << dead.size() << " dead points, "
+                          << clusters.size() << " cluster" << (clusters.size() > 1 ? "s" : "")
+                          << ", ln Z = " << std::setprecision(6) << logZ
                           << ", ln(Z_live / Z) = " << live_evidence() - logZ << ", " << n_like
                           << " likelihood evaluations\n"
                           << std::flush;
@@ -538,7 +785,7 @@ namespace FML::MCMC {
         }
         write_checkpoint();
 
-        // ---- final live points as the last shells, then the evidence with simulated shrinkage
+        // ---- final live points as the last shells of their clusters
         NestedResult res;
         res.iterations = iteration;
         res.n_dead = long(dead.size());
@@ -550,18 +797,108 @@ namespace FML::MCMC {
             std::stable_sort(order.begin(), order.end(), [&](std::size_t a, std::size_t b) {
                 return live[a].logL < live[b].logL;
             });
-            for (std::size_t j = 0; j < order.size(); j++)
-                remove(live[order[j]], int(order.size() - j));
+            std::vector<int> nlive_of(std::size_t(next_id), 0);
+            for (const auto & p : live)
+                nlive_of[std::size_t(p.cluster)]++;
+            for (auto i : order)
+                remove(live[i], nlive_of[std::size_t(live[i].cluster)]--);
         }
-        std::vector<double> logw(dead.size());
+
+        // ---- replay of the deaths and splits: expected (sim < 0) or simulated volumes. Returns the ln weights of
+        // the dead points; adds ln Z of every final cluster to lz_cluster (by position in clusters)
+        // the leaf clusters (never split; also those that died out): their local evidences add up to Z
+        std::vector<int> leaves;
+        for (int id = 0; id < next_id; id++)
+            if (std::none_of(splits.begin(), splits.end(), [&](const Split & s) { return s.parent == id; }))
+                leaves.push_back(id);
+        // every dead point is attributed to a leaf: its own cluster, or (dead before a split) the descendant leaf
+        // with the nearest point (prior-scaled coordinates), so that the local evidences include the mass collected
+        // before the modes were split
+        std::vector<int> leaf_of(dead.size());
         {
-            double lx = 0.0;
+            std::vector<int> parent_of(std::size_t(next_id), -1);
+            for (const auto & sp : splits)
+                for (const auto & ch : sp.children)
+                    parent_of[std::size_t(ch.first)] = sp.parent;
+            auto descends = [&](int leaf, int anc) {
+                for (int c = leaf; c >= 0; c = parent_of[std::size_t(c)])
+                    if (c == anc)
+                        return true;
+                return false;
+            };
+            std::vector<bool> is_leaf(std::size_t(next_id), false);
+            for (int l : leaves)
+                is_leaf[std::size_t(l)] = true;
+            auto scaled = [&](const std::vector<double> & x, std::size_t i) {
+                const auto & p = post.params()[i];
+                return (x[i] - p.min) / (p.max - p.min);
+            };
+            std::vector<std::size_t> in_leaf;
+            for (std::size_t i = 0; i < dead.size(); i++)
+                if (is_leaf[std::size_t(dead[i].cluster)])
+                    in_leaf.push_back(i);
             for (std::size_t i = 0; i < dead.size(); i++) {
-                const double dl = -1.0 / dead[i].n;
-                logw[i] = dead[i].logL > NEG_INF ? dead[i].logL + lx + std::log(-std::expm1(dl)) : NEG_INF;
-                lx += dl;
+                const int c = dead[i].cluster;
+                leaf_of[i] = c;
+                if (is_leaf[std::size_t(c)] || dead[i].logL == NEG_INF)
+                    continue;
+                double best = std::numeric_limits<double>::infinity();
+                for (auto j : in_leaf) {
+                    if (!descends(dead[j].cluster, c))
+                        continue;
+                    double s2 = 0.0;
+                    for (std::size_t k = 0; k < d; k++)
+                        s2 += std::pow(scaled(dead[i].x, k) - scaled(dead[j].x, k), 2);
+                    if (s2 < best) {
+                        best = s2;
+                        leaf_of[i] = dead[j].cluster;
+                    }
+                }
             }
         }
+        auto replay = [&](int sim, std::vector<double> & lz_cluster) {
+            std::mt19937_64 rng = task_rng(opt.seed, 0x5157, std::uint64_t(sim < 0 ? 0 : sim), 0x7a);
+            std::uniform_real_distribution<double> U(0.0, 1.0);
+            std::vector<double> lx(std::size_t(next_id), NEG_INF);
+            lx[0] = 0.0;
+            std::vector<double> logw(dead.size(), NEG_INF), lzc(std::size_t(next_id), NEG_INF);
+            std::size_t s = 0;
+            for (std::size_t i = 0; i <= dead.size(); i++) {
+                for (; s < splits.size() && splits[s].at == long(i); s++) {
+                    const auto & sp = splits[s];
+                    int m = 0;
+                    for (const auto & ch : sp.children)
+                        m += ch.second;
+                    std::vector<double> f;
+                    double fs = 0.0;
+                    for (const auto & ch : sp.children) { // expected m_j / m, or Dirichlet(m_1, ..., m_k)
+                        double g = double(ch.second) / double(m);
+                        if (sim >= 0)
+                            g = std::gamma_distribution<double>(double(ch.second), 1.0)(rng);
+                        f.push_back(g);
+                        fs += g;
+                    }
+                    for (std::size_t q = 0; q < f.size(); q++)
+                        lx[std::size_t(sp.children[q].first)] = lx[std::size_t(sp.parent)] + std::log(f[q] / fs);
+                }
+                if (i == dead.size())
+                    break;
+                const auto & p = dead[i];
+                const double t = sim < 0 ? -1.0 / p.n : std::log(1.0 - U(rng)) / p.n;
+                double & x = lx[std::size_t(p.cluster)];
+                if (p.logL > NEG_INF) {
+                    logw[i] = p.logL + x + std::log(-std::expm1(t));
+                    lzc[std::size_t(leaf_of[i])] = log_add(lzc[std::size_t(leaf_of[i])], logw[i]);
+                }
+                x += t;
+            }
+            lz_cluster.assign(leaves.size(), NEG_INF);
+            for (std::size_t c = 0; c < leaves.size(); c++)
+                lz_cluster[c] = lzc[std::size_t(leaves[c])];
+            return logw;
+        };
+        std::vector<double> lzc;
+        const auto logw = replay(-1, lzc);
         res.logZ = NEG_INF;
         for (double w : logw)
             res.logZ = log_add(res.logZ, w);
@@ -571,24 +908,36 @@ namespace FML::MCMC {
         for (std::size_t i = 0; i < dead.size(); i++)
             if (logw[i] > NEG_INF)
                 res.information += std::exp(logw[i] - res.logZ) * (dead[i].logL - res.logZ);
+        res.cluster_logZ = lzc;
         {
+            const std::size_t nc = leaves.size();
             double s = 0.0, s2 = 0.0;
+            std::vector<double> cs(nc, 0.0), cs2(nc, 0.0);
             for (int sim = 0; sim < opt.n_sims; sim++) {
-                auto rng = task_rng(opt.seed, 0x5157, std::uint64_t(sim), 0x7a);
-                std::uniform_real_distribution<double> U(0.0, 1.0);
-                double lx = 0.0, lz = NEG_INF;
-                for (const auto & p : dead) {
-                    const double t = std::log(1.0 - U(rng)) / p.n; // ln of t ~ Beta(n, 1)
-                    if (p.logL > NEG_INF)
-                        lz = log_add(lz, p.logL + lx + std::log(-std::expm1(t)));
-                    lx += t;
-                }
+                std::vector<double> lc;
+                const auto w = replay(sim, lc);
+                double lz = NEG_INF;
+                for (double v : w)
+                    lz = log_add(lz, v);
                 s += lz;
                 s2 += lz * lz;
+                for (std::size_t c = 0; c < nc; c++)
+                    if (lc[c] > NEG_INF) {
+                        cs[c] += lc[c];
+                        cs2[c] += lc[c] * lc[c];
+                    }
             }
-            const double m = s / opt.n_sims;
-            res.logZ_err = std::sqrt(std::max(0.0, (s2 - opt.n_sims * m * m) / (opt.n_sims - 1.0)));
+            auto stdev = [&](double a, double a2) {
+                const double m = a / opt.n_sims;
+                return std::sqrt(std::max(0.0, (a2 - opt.n_sims * m * m) / (opt.n_sims - 1.0)));
+            };
+            res.logZ_err = stdev(s, s2);
+            for (std::size_t c = 0; c < nc; c++)
+                res.cluster_logZ_err.push_back(stdev(cs[c], cs2[c]));
         }
+        res.n_clusters = int(leaves.size());
+        res.n_splits = int(splits.size());
+        res.cluster_ids = leaves;
 
         // ---- posterior chain
         auto & ch = res.posterior;
@@ -609,6 +958,7 @@ namespace FML::MCMC {
         }
         ch.add_chain();
         const double wmax = *std::max_element(logw.begin(), logw.end());
+        std::vector<int> row_cluster;
         for (std::size_t i = 0; i < dead.size(); i++) {
             const double w = std::exp(logw[i] - wmax);
             if (!(w > 0.0))
@@ -618,28 +968,45 @@ namespace FML::MCMC {
             ch.weight[0].push_back(w);
             ch.minuslogpost[0].push_back(-(dead[i].logL + post.log_prior(dead[i].x)));
             ch.values[0].push_back(std::move(row));
+            row_cluster.push_back(leaf_of[i]);
         }
+        res.posterior_cluster = row_cluster;
         if (talk) {
             std::cout << "  nested sampling " << (converged ? "converged" : "stopped at max_iterations")
                       << ": ln Z = " << std::setprecision(8) << res.logZ << " +- " << std::setprecision(3)
                       << res.logZ_err << ", information H = " << res.information << " nats, " << iteration
                       << " iterations, " << res.n_like << " likelihood evaluations, posterior effective samples "
-                      << ch.kish_ess() << "\n"
-                      << std::flush;
+                      << ch.kish_ess() << "\n";
+            if (res.n_clusters > 1) {
+                std::cout << "  " << res.n_clusters << " clusters (" << clusters.size()
+                          << " alive at the end); their ln Z (posterior mass):";
+                for (std::size_t c = 0; c < lzc.size(); c++)
+                    std::cout << " " << std::setprecision(5) << lzc[c] << " +- " << std::setprecision(2)
+                              << res.cluster_logZ_err[c] << " (" << std::exp(lzc[c] - res.logZ) << ")";
+                std::cout << "\n";
+            }
+            std::cout << std::flush;
         }
         if (files && rank == 0) {
             write_chains(opt.output_root, ch);
             std::ostringstream h1, h2;
             h1 << std::setprecision(10) << "nested sampling: ln Z = " << res.logZ << " +- " << res.logZ_err;
             h2 << "information H = " << res.information << " nats, " << n << " live points, " << res.n_dead
-               << " dead points, " << res.n_like << " likelihood evaluations" << (converged ? "" : " (not converged)");
+               << " dead points, " << res.n_like << " likelihood evaluations, " << res.n_clusters << " clusters"
+               << (converged ? "" : " (not converged)");
             write_chain_summary(opt.output_root, ch, {h1.str(), h2.str()});
             std::ofstream f(opt.output_root + ".evidence.txt");
             f << std::setprecision(12)
-              << "# logZ logZ_err information n_live num_repeats iterations n_dead n_like "
-                 "converged\n"
+              << "# logZ logZ_err information n_live num_repeats iterations n_dead n_like converged n_clusters\n"
               << res.logZ << " " << res.logZ_err << " " << res.information << " " << n << " " << nrep << " "
-              << iteration << " " << res.n_dead << " " << res.n_like << " " << (converged ? 1 : 0) << "\n";
+              << iteration << " " << res.n_dead << " " << res.n_like << " " << (converged ? 1 : 0) << " "
+              << res.n_clusters << "\n";
+            if (res.n_clusters > 1) {
+                f << "# clusters (leaves of the splits): id logZ logZ_err posterior_mass\n";
+                for (std::size_t c = 0; c < lzc.size(); c++)
+                    f << "# " << res.cluster_ids[c] << " " << lzc[c] << " " << res.cluster_logZ_err[c] << " "
+                      << std::exp(lzc[c] - res.logZ) << "\n";
+            }
         }
         Parallel::barrier();
         return res;

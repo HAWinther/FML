@@ -29,6 +29,7 @@ Method & Use for & In \file{./mcmc} \\
 importance reweighting (\cref{sec:fit-importance}) & adding or changing a likelihood or prior without sampling again & \code{importance_chains} \\
 \code{run_hmc}, \code{run_mclmc} (\cref{sec:fit-hmc,sec:fit-mclmc}) & many parameters with gradients (field-level inference) & --- \\
 \cls{Minimizer} (\cref{sec:fit-minimizer}) & best fits, profile likelihoods, Hessian covariances & \code{sampler = minimize}, \code{hessian} \\
+\cls{Posterior} evaluation & one point: each likelihood's $\chi^2$ and time, the speeds of the parameters & \code{sampler = evaluate} \\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -47,7 +48,16 @@ deviation over the chains of the bounds of the central 95\% interval, in units o
 smallest bulk/tail effective sample size of the sampled parameters (\cref{sec:fit-diagnostics}) must reach \code{min_ess}, which is also the stopping
 rule for a single chain. The proposal is Gaussian or, as in CosmoMC and Cobaya, along one direction of a cycling random orthonormal basis with an
 exponential/Gaussian mixture for the length (\code{ProposalKind::RandomDirection}). With \code{hessian_covmat} the initial proposal is the inverse
-Hessian of $-\ln P$ at the best fit, as MontePython's inverse Fisher matrix. Checkpoints hold the complete chain state, so a resumed run continues exactly as
+Hessian of $-\ln P$ at the best fit, as MontePython's inverse Fisher matrix.
+
+Parameters can be grouped into any number of speed blocks (\code{speed_block}), slowest first; an update of a block draws only its coordinates
+of $Lz$, so its parameters move with their covariance and the faster ones along their regression, and each block gets its own oversampling and
+scale. With \code{measure_speeds} the sampler times evaluations that change one block only and updates block $b$ $(t_0/t_b)^{0.4}$ times per
+step, as Cobaya. With \code{drag}, the faster parameters are dragged along each slow proposal \cite{Neal2005,Lewis2013}: $n-1$ fast updates
+under $\pi(y)^{1-i/n}\pi(y+v)^{i/n}$, and the proposal is accepted with the mean of $\ln\pi(y_i+v)-\ln\pi(y_i)$ along the path. This pays
+when the fast parameters depend nonlinearly on the slow ones (2.6 times the effective samples per slow evaluation in a test); for a linear
+dependence the regression already follows it. A progress file, a callback after every round (which can stop the run) and a test for stuck
+chains monitor long runs; covariance files are matched by parameter name, including other codes' names. Checkpoints hold the complete chain state, so a resumed run continues exactly as
 an uninterrupted one, with any number of processes. Output is in GetDist format.
 
 \section{Hamiltonian Monte Carlo}\label{sec:fit-hmc}
@@ -96,7 +106,9 @@ point of higher likelihood. As in PolyChord \cite{Handley2015}, replacements are
 along directions whitened by the covariance of the live points. Several points are replaced per iteration, so that MPI processes and threads
 work in parallel; the volume bookkeeping counts the live points removed one by one. The error of $\ln Z$ follows from simulating the shrinkage
 factors $t\sim{\rm Beta}(n,1)$; it agrees with the scatter over seeds. The dead points, weighted by $L_i\,\Delta X_i/Z$, are the posterior.
-The live points are not clustered: separated modes survive but single runs scatter more.
+As in PolyChord the live points are clustered: the connected components of their $k$-nearest-neighbour graph become separate clusters with
+their own volumes $X_c$, new points go to cluster $c$ with probability $X_c/\sum X$ and use its whitening, and every final cluster
+has a local evidence; for two modes these are the evidences of the modes.
 
 \section{Importance reweighting}\label{sec:fit-importance}
 
@@ -139,7 +151,8 @@ than numbers. $\hat R<1.01$ and ESS above $\sim100$ per chain are screening crit
 Sampler: correlated Gaussians, priors, rejected regions, GetDist output, fast/slow and checkpoint/resume. Importance reweighting: an extra Gaussian likelihood
 (exact posterior), a full new posterior, a narrower prior (half-normal), the identity, identical results on 1--4 MPI processes. Nested sampling:
 exact $\ln Z$ for correlated Gaussians, a Gaussian prior, two modes and a likelihood that fails in part of the prior; the error of $\ln Z$
-equals the scatter over 200 seeds ($\chi^2/n=1.00$). Ensemble sampler: the autocorrelation time of AR(1) series, every move on a skewed (Gamma)
+equals the scatter over 200 seeds ($\chi^2/n=1.00$); with clustering, two modes are split in every run and their local evidences are
+unbiased. Speed blocks: exact numbers of evaluations per block, covariances across three blocks; dragging on a curved target; measured speeds. Ensemble sampler: the autocorrelation time of AR(1) series, every move on a skewed (Gamma)
 target, affine invariance (bitwise), six decades of scale, a prior bound, reproducibility over processes and threads. HMC: diagonal mass adaptation over six decades of
 variance, an operator mass block coupled to parameters, reflection at bounds. MCLMC/MAMS: moments of a 60-dimensional Gaussian with operator and
 diagonal preconditioners and without, a reflected half-normal parameter, the tuned energy error, reproducibility. Minimiser: a 4D Gaussian with a prior (maximum to $<0.005\sigma$), Rosenbrock
@@ -151,7 +164,8 @@ diagonal preconditioners and without, a reflected half-normal parameter, the tun
 \file{./mcmc} reads a parameter file in the format of the solver's \file{./cmb} (\cref{ch:background}): any solver parameter can be fixed, \code{sample_<name> =
 start, min, max, step} samples it (also the aliases \code{H0}, \code{omega_b}, \code{omega_cdm}, \code{Omega_m}, \code{logA}, \code{tau_reio} and
 \code{theta_MC_100}), and \code{sampler} selects \code{mcmc}, \code{ensemble}, \code{nested}, \code{minimize} (with profiles and a Hessian) or
-\code{hessian}; \code{importance_chains} reweights an earlier run instead (\cref{tab:fit-samplers}). The theory is computed only as far as
+\code{hessian}, or \code{evaluate} (one point with the $\chi^2$ and time of every likelihood and the speeds of the slow and fast
+parameters); \code{importance_chains} reweights an earlier run instead (\cref{tab:fit-samplers}). The theory is computed only as far as
 the likelihoods need: the background for supernovae; the recombination history for BAO and distance priors ($r_d$, $z_*$); the full lensed CMB spectra for the
 CMB likelihoods. The likelihoods:
 \begin{itemize}

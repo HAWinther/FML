@@ -51,6 +51,10 @@ Options, all off by default:
 <li><b>Effective sample size</b> (<tt>min_ess</tt>): the smallest bulk/tail ESS of the sampled parameters (see <a href="#Diagnostics" style="display: inline">diagnostics</a>) must reach a target. With a single chain this is the stopping rule.</li>
 <li><b>Random-direction proposal</b> (<tt>proposal = ProposalKind::RandomDirection</tt>): the CosmoMC/Cobaya proposal, one direction of a cycling random basis per step with an exponential/Gaussian mixture for the length. With our adapted scale it was not more efficient than the Gaussian in tests, so the Gaussian stays the default.</li>
 <li><b>Initial proposal from the Hessian</b> (<tt>hessian_covmat = true</tt>, as MontePython's inverse Fisher matrix): the sampler first finds the best fit and starts from the inverse Hessian there.</li>
+<li><b>Speed blocks</b> (<tt>speed_block</tt>): any number of speeds, each block with its own oversampling and step size. <tt>measure_speeds = true</tt> times evaluations that change one block only and updates block $b$ $(t_0/t_b)^{0.4}$ times per step, as Cobaya (Planck plik_lite with A_planck: 50 fast updates per step).</li>
+<li><b>Dragging</b> (<tt>drag = true</tt>, <a href="https://arxiv.org/abs/math/0502099" style="display: inline">Neal 2005</a>, as CosmoMC/Cobaya): the fast parameters are dragged along each slow proposal through a sequence of interpolated posteriors. It pays when the fast parameters depend nonlinearly on the slow ones (2.6 times the effective samples per slow evaluation in a test); for a linear dependence the regression of the fast on the slow parameters already does the job.</li>
+<li><b>Monitoring</b>: a <tt>.progress</tt> file with one line per round, a <tt>callback</tt> after every round that can stop the run, and a test for stuck chains (<tt>max_tries</tt>); an error in one chain stops every MPI process cleanly.</li>
+<li><b>Covmats matched by name</b>, also under CosmoMC, Cobaya and Planck names (<tt>omegabh2</tt>, <tt>omch2</tt>, <tt>theta</tt>, <tt>tau</tt>, <tt>ns</tt>, ...), with a report of what matched and checks of the matrix.</li>
 </ul>
 <div style="text-align: center">
   <div style="width:700px;display: inline-block;text-align: left">
@@ -210,7 +214,7 @@ std::cout &lt;&lt; r.logZ &lt;&lt; " +- " &lt;&lt; r.logZ_err &lt;&lt; "\n";</pr
   </div>
 </div>
 <p>
-On DESI DR2 BAO + BBN: $\ln Z = -13.63\pm0.30$ for $\Lambda$CDM (2.8 minutes on 2 cores) and $-14.61\pm0.27$ for $w_0w_a$CDM with $w_0\in[-2,0]$, $w_a\in[-3,2]$, so $\ln B = -0.98\pm0.40$: the better fit ($\Delta\chi^2\approx-2.9$) does not pay for the larger prior volume. The evidence depends on the prior ranges, so compare models with priors you mean. The live points are not yet clustered: separated modes survive and are right on average, but single runs scatter more, so use more live points for multimodal posteriors.
+On DESI DR2 BAO + BBN: $\ln Z = -13.63\pm0.30$ for $\Lambda$CDM (2.8 minutes on 2 cores) and $-14.61\pm0.27$ for $w_0w_a$CDM with $w_0\in[-2,0]$, $w_a\in[-3,2]$, so $\ln B = -0.98\pm0.40$: the better fit ($\Delta\chi^2\approx-2.9$) does not pay for the larger prior volume. The evidence depends on the prior ranges, so compare models with priors you mean. The live points are clustered as in PolyChord: separated modes become separate clusters with their own volumes and whitening, new points go to each cluster in proportion to its volume, and every mode gets its own (local) evidence. For two modes holding 0.3 and 0.7 of the mass the split happens in every run, the local evidences are unbiased, and the error of $\ln Z$ stays calibrated (without clustering it was 26% too small in 2D).
 </p>
 
 <header class="entry-header text-center">
@@ -258,6 +262,7 @@ Adding BBN to DESI DR2 BAO chains this way took 1.6 minutes instead of 16 for a 
 <tr><td style="padding: 4px 12px;">importance reweighting</td><td style="padding: 4px 12px;">adding or changing a likelihood or prior without sampling again</td><td style="padding: 4px 12px;"><tt>importance_chains</tt></td></tr>
 <tr><td style="padding: 4px 12px;"><tt>run_hmc</tt>, <tt>run_mclmc</tt></td><td style="padding: 4px 12px;">many parameters with gradients (field-level inference)</td><td style="padding: 4px 12px;">&mdash;</td></tr>
 <tr><td style="padding: 4px 12px;"><tt>Minimizer</tt></td><td style="padding: 4px 12px;">best fits, profile likelihoods, Hessian covariances</td><td style="padding: 4px 12px;"><tt>sampler = minimize</tt>, <tt>hessian</tt></td></tr>
+<tr><td style="padding: 4px 12px;">evaluation</td><td style="padding: 4px 12px;">one point: the &chi;<sup>2</sup> and time of each likelihood, the speeds of the parameters</td><td style="padding: 4px 12px;"><tt>sampler = evaluate</tt></td></tr>
 </table>
 <p>
 All of them write GetDist chains, run in parallel over MPI processes and OpenMP threads, and can resume from checkpoints. Further planned capabilities (dragging and speed hierarchies, general priors, parallel tempering, NUTS, clustering for nested sampling, ...) are listed in <a href="https://github.com/HAWinther/FML/blob/master/FML/MCMC/Plan.md" style="display: inline">MCMC/Plan.md</a>.
@@ -314,6 +319,7 @@ python3 python/fetch_planck_data.py           # CamSpec PR4 and the Planck 2018 
 ./mcmc params/mcmc_planck_lite_lcdm.ini         # Planck 2018 plik_lite (use precision = fast)
 ./mcmc params/mcmc_lcdm_desi_fs_bbn.ini         # DESI DR1 full shape + BBN
 ./mcmc params/mcmc_fds_cmb_desi_dovekie.ini     # the Fading Dark Sector: CMB + DESI DR2 BAO + DES-Dovekie
+./mcmc params/mcmc_planck_lite_lcdm.ini sampler=evaluate   # chi^2, timings, speeds
 ./mcmc params/mcmc_desi_bbn.ini sampler=nested  # the evidence ln Z
 ./mcmc params/mcmc_desi_bbn.ini sampler=ensemble \
        ensemble_moves=de:0.8,snooker:0.2        # emcee-like ensemble

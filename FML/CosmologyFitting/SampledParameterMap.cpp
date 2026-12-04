@@ -11,6 +11,24 @@
 
 namespace FML::COSMOLOGY::FITTING {
 
+    const std::vector<std::pair<std::string, std::string>> & SampledParameterMap::covmat_aliases() {
+        static const std::vector<std::pair<std::string, std::string>> a = {{"omegabh2", "omega_b"},
+                                                                           {"ombh2", "omega_b"},
+                                                                           {"omegach2", "omega_cdm"},
+                                                                           {"omch2", "omega_cdm"},
+                                                                           {"theta", "theta_MC_100"},
+                                                                           {"tau", "tau_reio"},
+                                                                           {"ns", "n_s"},
+                                                                           {"mnu", "m_nu"},
+                                                                           {"nnu", "Neff"},
+                                                                           {"omegak", "OmegaK"},
+                                                                           {"omk", "OmegaK"},
+                                                                           {"omegam", "Omega_m"},
+                                                                           {"w", "w0"},
+                                                                           {"calPlanck", "A_planck"}};
+        return a;
+    }
+
     const std::set<std::string> & SampledParameterMap::aliases() {
         static const std::set<std::string> a =
             {"H0", "omega_b", "omega_cdm", "Omega_m", "logA", "tau_reio", "theta_MC_100", "log10_bd_omega", "inv_bd_omega"};

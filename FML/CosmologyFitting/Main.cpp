@@ -12,8 +12,9 @@
 //   gauss_<name>     = mean, sigma                                an additional Gaussian prior on it
 //   mcmc_chains, mcmc_threads, mcmc_burn_in, mcmc_adapt_every, mcmc_min_samples, mcmc_max_steps, mcmc_check_every,
 //   mcmc_Rminus1, mcmc_seed, mcmc_output (output root, e.g. chains/lcdm), mcmc_sound_horizon (recombination | fit)
-//   mcmc_covmat      = file    initial proposal covariance (GetDist .covmat: "# name1 name2 ..." + matrix);
-//                              parameters not in the file get their diagonal proposal^2
+//   mcmc_covmat      = file    initial proposal covariance (GetDist .covmat: "# name1 name2 ..." + matrix), matched by
+//                              name, also CosmoMC/Cobaya/Planck names (omegabh2, omch2, theta, tau, ns, ...);
+//                              parameters not in the file get their diagonal proposal^2, others are ignored
 //   mcmc_resume      = true    continue from <mcmc_output>_<i>.checkpoint (written after every round unless
 //                              mcmc_checkpoint = false) if present for all chains
 //   mcmc_oversample_fast = n   fast-only updates per step for the nuisance parameters (default 4; the theory is
@@ -27,7 +28,20 @@
 //   mcmc_hessian_covmat = true initial proposal from the Hessian at the best fit (found with the minimize_*
 //                              options, one start unless minimize_starts is given; mcmc_covmat, if given, only
 //                              whitens the minimizer), written to <mcmc_output>.hessian.covmat
-//   sampler          = mcmc (default) | minimize | hessian | importance | nested | ensemble
+//   sampler          = mcmc (default) | minimize | hessian | importance | nested | ensemble | evaluate
+//   sampler = evaluate: one point (the start values) instead of sampling: every parameter, the chi^2 and the time of
+//                      each likelihood, the time of the theory, the derived parameters and ln posterior, and the
+//                      measured speeds of the slow and fast parameters with the oversampling measure_speeds would
+//                      choose (as Cobaya's evaluate sampler)
+//   mcmc_drag = true           drag the nuisance (fast) parameters along each slow proposal (Neal 2005, as CosmoMC/
+//                              Cobaya drag) instead of separate fast updates; mcmc_drag_steps (default: max(2,
+//                              mcmc_oversample_fast)); best when the nuisance parameters depend nonlinearly on the
+//                              cosmology
+//   mcmc_measure_speeds = true time slow and fast evaluations before the burn-in and set the fast updates per step to
+//                              (t_slow / t_fast)^mcmc_oversample_power (default 0.4)
+//   mcmc_max_tries = n         a chain rejecting n slow proposals in a row after the burn-in is stuck: stop with an
+//                              error (default max(1000, 40 d); -1: never). <mcmc_output>.progress gets one line per
+//                              round (mcmc_progress = false: none)
 //   sampler = ensemble: affine-invariant ensemble sampler as emcee (MCMC/EnsembleSampler.h). ensemble_walkers
 //                      (default max(4 d, 16)), ensemble_moves (e.g. stretch:1 (default) or de:0.8,snooker:0.2; also
 //                      walk, kde), ensemble_check_every (500), ensemble_tau_factor (50: stop when steps > 50 tau),
@@ -35,7 +49,8 @@
 //                      starting ball. Output <mcmc_output>_1.txt (all walkers after the burn-in).
 //   sampler = nested:  nested sampling for the evidence ln Z and the posterior (MCMC/NestedSampler.h, PolyChord-like
 //                      slice sampling). nested_live (default 25 d), nested_repeats (5 d), nested_precision (0.001),
-//                      nested_batch (points per iteration, default MPI processes x threads). Output: the posterior
+//                      nested_batch (points per iteration, default MPI processes x threads), nested_clustering
+//                      (true: separate modes get their own clusters and local ln Z). Output: the posterior
 //                      as <mcmc_output>_1.txt (weighted), <mcmc_output>.evidence.txt; mcmc_seed, mcmc_threads,
 //                      mcmc_resume and mcmc_checkpoint apply. Gaussian priors (gauss_*) are part of the prior.
 //   importance_chains = root   (sampler = importance, implied by this key) instead of sampling: reweight the chains
@@ -266,6 +281,18 @@ int main(int argc, char ** argv) {
                     throw std::invalid_argument(k + ": gaussian or random_direction, not '" + v + "'");
             } else if (k == "mcmc_hessian_covmat")
                 opt.hessian_covmat = to_bool(k, v);
+            else if (k == "mcmc_drag")
+                opt.drag = to_bool(k, v);
+            else if (k == "mcmc_drag_steps")
+                opt.drag_steps = to_int(k, v);
+            else if (k == "mcmc_measure_speeds")
+                opt.measure_speeds = to_bool(k, v);
+            else if (k == "mcmc_oversample_power")
+                opt.oversample_power = std::stod(v);
+            else if (k == "mcmc_max_tries")
+                opt.max_tries = std::stol(v);
+            else if (k == "mcmc_progress")
+                opt.progress_file = to_bool(k, v);
             else if (k == "mcmc_output")
                 opt.output_root = v;
             else if (k == "mcmc_covmat")
@@ -292,6 +319,8 @@ int main(int argc, char ** argv) {
                 nopt.precision = std::stod(v);
             else if (k == "nested_batch")
                 nopt.batch = to_int(k, v);
+            else if (k == "nested_clustering")
+                nopt.clustering = to_bool(k, v);
             else if (k == "importance_chains")
                 importance_root = v;
             else if (k == "importance_skip")
@@ -377,8 +406,9 @@ int main(int argc, char ** argv) {
             sampler = "importance";
         }
         if (sampler != "mcmc" && sampler != "minimize" && sampler != "hessian" && sampler != "importance" &&
-            sampler != "nested" && sampler != "ensemble")
-            throw std::invalid_argument("sampler must be mcmc, minimize, hessian, importance, nested or ensemble");
+            sampler != "nested" && sampler != "ensemble" && sampler != "evaluate")
+            throw std::invalid_argument(
+                "sampler must be mcmc, minimize, hessian, importance, nested, ensemble or evaluate");
         if (!ensemble_moves.empty()) { // name:weight,name:weight
             eopt.moves.clear();
             for (const auto & item : split(ensemble_moves)) {
@@ -648,16 +678,28 @@ int main(int argc, char ** argv) {
         for (const auto & p : params)
             x0.push_back(p.start);
         if (!covmat_file.empty()) {
-            std::vector<std::string> missing;
-            opt.initial_covmat = FML::MCMC::read_covmat(covmat_file, params, missing);
+            FML::MCMC::CovmatMatch match;
+            opt.initial_covmat =
+                FML::MCMC::read_covmat(covmat_file, params, match, SampledParameterMap::covmat_aliases());
             mopt.covmat = opt.initial_covmat;
             if (root) {
-                std::cout << "  initial proposal from " << covmat_file;
-                if (!missing.empty()) {
-                    std::cout << " (not in the file, diagonal:";
-                    for (const auto & m : missing)
-                        std::cout << " " << m;
+                std::cout << "  initial proposal from " << covmat_file << ": " << match.matched.size() << " of "
+                          << params.size() << " parameters";
+                if (!match.aliased.empty()) {
+                    std::cout << " (";
+                    for (size_t i = 0; i < match.aliased.size(); i++)
+                        std::cout << (i ? ", " : "") << match.aliased[i].first << " as " << match.aliased[i].second;
                     std::cout << ")";
+                }
+                if (!match.missing.empty()) {
+                    std::cout << "; not in the file (diagonal proposal^2):";
+                    for (const auto & m : match.missing)
+                        std::cout << " " << m;
+                }
+                if (!match.ignored.empty()) {
+                    std::cout << "; ignored (not sampled):";
+                    for (const auto & m : match.ignored)
+                        std::cout << " " << m;
                 }
                 std::cout << "\n";
             }
@@ -685,6 +727,55 @@ int main(int argc, char ** argv) {
         std::vector<double> steps;
         for (const auto & p : params)
             steps.push_back(p.proposal);
+
+        if (sampler == "evaluate") { // one point with timings (process 0)
+            if (root) {
+                const int repeats = 3;
+                Utils::Timer tt;
+                Cached c = evaluate(x0);
+                const double t_theory = tt.elapsed();
+                Theory & t = *c.theory;
+                for (const auto & [n, val] : fixed_nuisance)
+                    t.set_nuisance(n, val);
+                for (size_t i = n_slow; i < params.size(); i++)
+                    t.set_nuisance(params[i].name, x0[i]);
+                std::cout << "\nEvaluation at the start point\n  parameters:\n";
+                for (size_t i = 0; i < params.size(); i++)
+                    std::cout << "    " << std::left << std::setw(16) << params[i].name << std::setprecision(8) << x0[i]
+                              << (i >= n_slow ? "  (fast)" : "") << "\n";
+                std::cout << "  theory (slow parameters): " << std::setprecision(4) << t_theory << " s\n"
+                          << "  likelihoods (chi^2 = -2 ln L, seconds per call):\n";
+                double chi2 = 0.0;
+                for (const auto & L : likes) {
+                    Utils::Timer tl;
+                    double l = 0.0;
+                    for (int r = 0; r < repeats; r++)
+                        l = L->loglike(t);
+                    chi2 += -2.0 * l;
+                    std::cout << "    " << std::left << std::setw(26) << L->name() + " " << std::setprecision(8)
+                              << -2.0 * l << "   " << std::setprecision(3) << tl.elapsed() / repeats << " s\n";
+                }
+                const auto pt = post.evaluate(x0);
+                std::cout << "  total chi^2 = " << std::setprecision(10) << chi2
+                          << ", ln prior = " << post.log_prior(x0) << ", ln posterior = " << pt.logpost
+                          << "\n  derived:\n";
+                for (size_t i = 0; i < dn.size() && i < pt.derived.size(); i++)
+                    std::cout << "    " << std::left << std::setw(16) << dn[i] << std::setprecision(8) << pt.derived[i]
+                              << "\n";
+                if (post.n_blocks() > 1) {
+                    const auto sp = FML::MCMC::measure_block_speeds(post, x0);
+                    std::cout << "  speeds: " << std::setprecision(3) << sp[0] << " s per evaluation changing the slow "
+                              << "parameters, " << sp[1] << " s changing only the fast ones; mcmc_measure_speeds would "
+                              << "use "
+                              << std::max(
+                                     1,
+                                     int(std::lround(std::pow(sp[0] / std::max(sp[1], 1e-300), opt.oversample_power))))
+                              << " fast updates per step\n";
+                }
+            }
+            Parallel::barrier();
+            return 0;
+        }
 
         if (sampler == "hessian") { // covariance from the Hessian at the start point
             Minimizer mz(post, mopt);
@@ -792,6 +883,13 @@ int main(int argc, char ** argv) {
                 const auto m = res.posterior.mean(), sd = res.posterior.stddev();
                 std::cout << "\nln Z = " << std::setprecision(8) << res.logZ << " +- " << std::setprecision(3)
                           << res.logZ_err << " (information " << res.information << " nats)\n";
+                if (res.n_clusters > 1) {
+                    std::cout << res.n_clusters << " modes (clusters), local ln Z:";
+                    for (size_t c = 0; c < res.cluster_logZ.size(); c++)
+                        std::cout << " " << std::setprecision(6) << res.cluster_logZ[c] << " +- "
+                                  << std::setprecision(3) << res.cluster_logZ_err[c];
+                    std::cout << "\n";
+                }
                 for (size_t i = 0; i < res.posterior.columns.size(); i++)
                     std::cout << "  " << std::left << std::setw(14) << res.posterior.columns[i].name
                               << std::setprecision(6) << " = " << std::setw(11) << m[i] << " +- " << sd[i] << "\n";

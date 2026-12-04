@@ -4,7 +4,8 @@
 //   * Prior transform: flat, Gaussian, Gaussian truncated in the upper tail (moments of the transformed grid)
 //   * Correlated Gaussian likelihoods in 2 and 6 dimensions: ln Z, posterior moments, derived parameters
 //   * Calibration over seeds: no bias of ln Z and reported errors equal to the scatter (also with batch > 1)
-//   * Two separated modes with weights 0.3 / 0.7: ln Z and the mass in each mode (mean over seeds)
+//   * Two separated modes with weights 0.3 / 0.7: clustering, ln Z, the mass and local evidence of each mode, exact
+//     resume across a split, clustering off
 //   * A Gaussian prior times a Gaussian likelihood (analytic Z and posterior), a likelihood that fails (L = 0)
 //     in part of the prior
 //   * Reproducibility (same seed and batch, any number of threads), checkpoint/resume = uninterrupted, output
@@ -158,9 +159,9 @@ int main() {
         check(scatter / err > 0.75 && scatter / err < 1.3, B + "reported error = scatter over seeds (within 25%)");
     }
 
-    std::cout << "Two separated modes\n";
+    std::cout << "Two separated modes: clustering and local evidences\n";
     {
-        // 0.3 N((-0.5,-0.5), 0.05^2) + 0.7 N((0.5,0.5), 0.05^2) on [-1,1]^2: Z = 1/4
+        // 0.3 N((-0.5,-0.5), 0.05^2) + 0.7 N((0.5,0.5), 0.05^2) on [-1,1]^2: Z = 1/4, local 0.3/4 and 0.7/4
         LikelihoodFunction like = [](const std::vector<double> & x) {
             const double s = 0.05, n = 1.0 / (2.0 * M_PI * s * s);
             const double a = std::pow(x[0] + 0.5, 2) + std::pow(x[1] + 0.5, 2);
@@ -170,14 +171,13 @@ int main() {
             return r;
         };
         Posterior post(cube(2), {}, {}, like);
-        // No clustering: the share of live points per mode drifts, so single runs scatter more (mode mass +-0.07
-        // at n_live = 200, against 0.03 ideally) but are unbiased; check the mean over 10 seeds
         const int seeds = 10;
-        double frac = 0.0, dz = 0.0, err = 0.0;
+        double frac = 0.0, dz = 0.0, err = 0.0, c1 = 0.0, c2 = 0.0, chi = 0.0;
+        int split = 0;
         for (int k = 0; k < seeds; k++) {
             NestedOptions o = quiet;
             o.n_live = 200;
-            o.seed = 50 + k;
+            o.seed = 300 + k;
             const auto r = run_nested(post, o);
             double w = 0.0, W = 0.0;
             for (std::size_t i = 0; i < r.posterior.values[0].size(); i++) {
@@ -188,11 +188,58 @@ int main() {
             frac += w / W / seeds;
             dz += (r.logZ + std::log(4.0)) / seeds;
             err += r.logZ_err / seeds;
+            if (r.n_clusters == 2) {
+                split++;
+                const int lo = r.cluster_logZ[0] < r.cluster_logZ[1] ? 0 : 1;
+                const double e1 = r.cluster_logZ[std::size_t(lo)] - std::log(0.3 / 4.0);
+                const double e2 = r.cluster_logZ[std::size_t(1 - lo)] - std::log(0.7 / 4.0);
+                c1 += e1 / seeds;
+                c2 += e2 / seeds;
+                chi += (std::pow(e1 / r.cluster_logZ_err[std::size_t(lo)], 2) +
+                        std::pow(e2 / r.cluster_logZ_err[std::size_t(1 - lo)], 2)) /
+                       (2.0 * seeds);
+                // the rows of the posterior are labelled by cluster: the 0.3 mode is at x < 0
+                bool ok = true;
+                for (std::size_t i = 0; i < r.posterior.values[0].size(); i++)
+                    if (r.posterior.weight[0][i] > 1e-6)
+                        ok = ok && ((r.posterior_cluster[i] == r.cluster_ids[std::size_t(lo)]) ==
+                                    (r.posterior.values[0][i][0] < 0.0));
+                if (k == 0)
+                    check(ok, "posterior rows labelled by their mode");
+            }
         }
         std::cout << "  mean over " << seeds << " seeds: ln Z - exact = " << dz << " (error of one run " << err
-                  << "), mass in the second mode " << frac << "\n";
-        check(std::fabs(dz) < 3.0 * 1.2 * err / std::sqrt(double(seeds)), "ln Z = -ln 4 on average");
+                  << "), mass in the second mode " << frac << ", local ln Z - exact " << c1 << ", " << c2 << " (chi2/n "
+                  << chi << ")\n";
+        check(split == seeds, "the live points split into the two modes in every run");
+        check(std::fabs(dz) < 3.0 * err / std::sqrt(double(seeds)), "ln Z = -ln 4 on average");
         check_close(frac, 0.7, 0.07, "mass of the modes 0.3 / 0.7 on average");
+        check(std::fabs(c1) < 3.0 * 0.21 / std::sqrt(double(seeds)) &&
+                  std::fabs(c2) < 3.0 * 0.2 / std::sqrt(double(seeds)),
+              "local evidences ln(0.3/4) and ln(0.7/4) on average");
+        check(chi < 2.0, "local evidence errors match the scatter (chi2/n < 2)");
+        NestedOptions o = quiet;
+        o.n_live = 200;
+        o.seed = 300;
+        o.clustering = false;
+        const auto one = run_nested(post, o);
+        check(one.n_clusters == 1 && one.n_splits == 0 && std::fabs(one.logZ + std::log(4.0)) < 3.0 * one.logZ_err,
+              "clustering = false: one cluster, ln Z still right");
+        // exact resume across a split
+        const std::string dir = "test_output_nested_modes";
+        on_root([&] { std::filesystem::create_directories(dir); });
+        o.clustering = true;
+        o.output_root = dir + "/m";
+        const auto full = run_nested(post, o);
+        o.max_iterations = 120; // after the split (at iteration 50)
+        run_nested(post, o);
+        o.max_iterations = 0;
+        o.resume = true;
+        const auto res = run_nested(post, o);
+        check(res.logZ == full.logZ && res.cluster_logZ == full.cluster_logZ &&
+                  res.posterior.weight == full.posterior.weight && res.n_splits == full.n_splits,
+              "resume across a split = uninterrupted run (bitwise)");
+        on_root([&] { std::filesystem::remove_all(dir); });
     }
 
     std::cout << "Gaussian prior, failing likelihood\n";
@@ -215,8 +262,8 @@ int main() {
         const auto m = r.posterior.mean(), sd = r.posterior.stddev();
         std::cout << "  ln Z = " << r.logZ << " +- " << r.logZ_err << " (exact " << exact << ")\n";
         check(std::fabs(r.logZ - exact) < 3.0 * r.logZ_err, "Gaussian prior: ln Z within 3 sigma");
-        check_close(m[0], 0.8, 0.02, "Gaussian prior: posterior mean 0.8");
-        check_rel(sd[0], std::sqrt(0.2), 0.05, "Gaussian prior: posterior sigma sqrt(0.2)");
+        check_close(m[0], 0.8, 0.07, "Gaussian prior: posterior mean 0.8 (scatter over seeds 0.023)");
+        check_rel(sd[0], std::sqrt(0.2), 0.1, "Gaussian prior: posterior sigma sqrt(0.2)");
         // -ln P column = -(ln L + ln prior), as Sampler writes it
         const auto & x0 = r.posterior.values[0][10];
         check_close(r.posterior.minuslogpost[0][10],

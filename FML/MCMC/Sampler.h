@@ -49,6 +49,7 @@
 #include <FML/MCMC/Minimizer.h>
 
 #include <cstdint>
+#include <functional>
 #include <limits>
 #include <random>
 #include <string>
@@ -65,6 +66,18 @@ namespace FML::MCMC {
     //                    E|z|^2 = n as for the Gaussian, so scale and covariance mean the same for both.
     enum class ProposalKind { Gaussian, RandomDirection };
 
+    // State of a run after a round of check_every steps, for SamplerOptions::callback and the .progress file
+    struct SamplerProgress {
+        bool burn_in = false;    // still in the burn-in
+        long steps = 0;          // steps per chain so far (including the burn-in)
+        long samples = 0;        // post-burn-in steps per chain
+        double acceptance = 0.0; // of the slow updates (burn-in: so far; sampling: of the sampling phase)
+        double Rminus1 = 0.0;    // inf during the burn-in and with one chain
+        double Rminus1_cl = 0.0; // NaN unless Rminus1_cl_stop > 0
+        double min_ess = 0.0;    // NaN unless min_ess > 0
+        double seconds = 0.0;    // since run() started
+    };
+
     struct SamplerOptions {
         int chains = 4;
         int threads = 0;    // 0: one per chain (bounded by OpenMP's maximum)
@@ -79,6 +92,24 @@ namespace FML::MCMC {
         bool verbose = true;
         std::vector<std::vector<double>> initial_covmat; // d x d proposal covariance at the start (empty: diagonal)
         int oversample_fast = 4;                         // fast-only updates per step (if there are fast parameters)
+
+        // Speed blocks (Posterior: SampledParameter::fast / speed_block) and dragging (Lewis 2013, Neal 2005)
+        //   oversample: updates per step of each block (entry 0, the slowest block, is ignored: 1); empty:
+        //   oversample_fast for every faster block. An update of block b draws the coordinates of b in L z only, so
+        //   the parameters of b move with their covariance and the faster ones along their regression on them; a
+        //   block with 0 updates is drawn together with the slower one before it.
+        //   measure_speeds: before the burn-in, time evaluations that change one block only
+        //   (measure_block_speeds) and set oversample[b] = max(1, round((t_0 / t_b)^oversample_power)) (as Cobaya).
+        //   drag: each slow proposal y = x + v (v = L z with z in the slow block) is dragged: drag_steps - 1 updates
+        //   of all faster parameters under pi_i(y) ~ pi(y)^(1 - i/n) pi(y + v)^(i/n), then the proposal (y_n + v) is
+        //   accepted with exp of the mean of ln pi(y_i + v) - ln pi(y_i) along the path (Neal 2005). Two
+        //   evaluations per intermediate step (old and new slow point: a likelihood caching two theories makes both
+        //   cheap); no separate fast updates. drag_steps 0: max(2, oversample of block 1).
+        std::vector<int> oversample;
+        bool measure_speeds = false;
+        double oversample_power = 0.4;
+        bool drag = false;
+        int drag_steps = 0;
         bool checkpoint = true; // write chains and checkpoints after every round (needs output_root)
         bool resume = false;    // continue from <output_root>_<i>.checkpoint if present for every chain
 
@@ -103,6 +134,19 @@ namespace FML::MCMC {
         // burn-in, find the best fit with a Minimizer (hessian_minimizer options) and use the inverse of the Hessian
         // of -ln P there as initial_covmat (written to <output_root>.hessian.covmat). If the Hessian is not positive
         // definite its diagonal is used, with a warning. Not with initial_covmat; skipped when resuming.
+        // Monitoring and robustness
+        //   progress_file: <output_root>.progress, one line per round (as Cobaya's): steps, samples, acceptance,
+        //   R-1, R-1(cl), min ESS, seconds. callback: called on every process after every round (burn-in and
+        //   sampling) with the same SamplerProgress; returning false on any process stops the run (converged() is
+        //   then false). max_tries: in the sampling phase a chain that rejects more than this many slow proposals in
+        //   a row is stuck (e.g. on a spike of the posterior), and the run stops with an error naming it
+        //   (0: max(1000, 40 d); Cobaya's 40 d is too tight for whole-vector Gaussian proposals, which at 10%
+        //   acceptance reject 40 in a row now and then; < 0: never). An exception in a chain (not one of the
+        //   likelihood, which counts as a rejection) stops every process with that message instead of terminating.
+        bool progress_file = true;
+        std::function<bool(const SamplerProgress &)> callback;
+        long max_tries = 0;
+
         bool hessian_covmat = false;
         MinimizerOptions hessian_minimizer = [] {
             MinimizerOptions m;
@@ -140,6 +184,11 @@ namespace FML::MCMC {
         // Explicit post-run rank-normalized diagnostics; sampled and derived columns.
         ChainDiagnostics diagnostics(std::size_t column) const;
         bool converged() const { return converged_flag; } // R-1 < Rminus1_stop with min_samples (not max_steps)
+        bool stopped_by_callback() const { return callback_stop; }
+        // Updates per step of each speed block (after measure_speeds: the measured choice) and the measured seconds
+        // per evaluation of each block (empty without measure_speeds)
+        const std::vector<int> & oversampling() const { return over; }
+        const std::vector<double> & block_seconds() const { return tblock; }
         double acceptance() const;
         std::vector<double> best_fit() const { return best; } // sampled then derived
         double best_loglike() const { return best_ll; }
@@ -160,15 +209,18 @@ namespace FML::MCMC {
             std::vector<std::vector<double>> rows;    // post-burn-in states incl. derived
             std::vector<double> rows_lp;
             long steps = 0, accepted = 0, accepted_sampling = 0, steps_sampling = 0, accepted_window = 0;
-            long steps_fast = 0, accepted_fast = 0, accepted_window_fast = 0;
-            double scale = 1.0, scale_fast = 1.0;
-            bool frozen = false;                // burn-in over, proposal frozen
-            std::vector<std::vector<double>> L; // Cholesky factor of the proposal covariance
+            // blocks 1 .. nb-1 (index b - 1): scale, updates, accepted, accepted since the last adaptation
+            std::vector<double> bscale;
+            std::vector<long> bsteps, baccepted, bwindow;
+            long reject_streak = 0, max_streak = 0; // consecutive rejected slow proposals (sampling phase)
+            double scale = 1.0;                     // of the slow (block 0) updates
+            bool frozen = false;                    // burn-in over, proposal frozen
+            std::vector<std::vector<double>> L;     // Cholesky factor of the proposal covariance
             std::mt19937_64 rng;
             // RandomDirection proposal: current orthonormal basis (rows: coordinates, columns: directions) and the
             // next column, for the main (slow or all parameters) and the fast-only updates
-            std::vector<std::vector<double>> basis[2];
-            std::size_t basis_next[2] = {0, 0};
+            std::vector<std::vector<std::vector<double>>> basis; // per block
+            std::vector<std::size_t> basis_next;
             std::vector<double> best_x, best_derived;
             double best_lp = -std::numeric_limits<double>::infinity(), best_ll = 0.0;
         };
@@ -181,7 +233,7 @@ namespace FML::MCMC {
         double R1cl = std::numeric_limits<double>::quiet_NaN();
         double ess_min = std::numeric_limits<double>::quiet_NaN();
         MinimizerResult hessian_fit;
-        bool converged_flag = false;
+        bool converged_flag = false, callback_stop = false;
         std::vector<double> best;
         double best_ll = -std::numeric_limits<double>::infinity(), best_lp = -std::numeric_limits<double>::infinity();
 
@@ -199,11 +251,18 @@ namespace FML::MCMC {
         void write_output() const;
         void gather_chains(); // MPI: every process gets all chains (in global order)
         bool is_root() const;
-        size_t n_slow = 0;                         // parameters 0..n_slow-1 are slow, the rest fast
-        bool mh_update(Chain & c, bool fast_only); // one Metropolis-Hastings update; true if accepted
+        size_t n_slow = 0;                       // parameters 0..n_slow-1 are slow, the rest fast
+        size_t nb = 1;                           // speed blocks
+        std::vector<int> over;                   // updates per step of each block
+        std::vector<double> tblock;              // measured seconds per evaluation of each block
+        int drag_n = 0;                          // interpolation steps of dragging (0: no dragging)
+        bool mh_update(Chain & c, size_t block); // one Metropolis-Hastings update of a block; true if accepted
+        bool drag_update(Chain & c);             // a dragged slow update; true if accepted
+        size_t z_end(size_t block) const;        // coordinates drawn by an update of block: block_begin .. z_end
+        void init_blocks(Chain & c) const;
         void write_chain_file(const Chain & c, const std::string & file) const;
         void write_checkpoint(const Chain & c) const;
-        bool load_checkpoint(Chain & c, int index) const;
+        bool load_checkpoint(Chain & c, int index); // sets over from the checkpoint
     };
 
 } // namespace FML::MCMC

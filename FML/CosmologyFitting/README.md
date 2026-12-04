@@ -42,6 +42,10 @@ MCMC-specific entries are:
 | `mcmc_Rminus1_cl = 0.2`, `mcmc_Rminus1_cl_level = 0.95` | Also require the chains to agree on the 95% bounds to 0.2 sigma (Cobaya's tail criterion; default off) |
 | `mcmc_min_ess = 1000` | Also require a bulk/tail ESS of at least 1000 for every sampled parameter (default off; the stopping rule with `mcmc_chains = 1`) |
 | `mcmc_proposal = random_direction`, `mcmc_target_acceptance` | CosmoMC/Cobaya random-direction proposal instead of the Gaussian (default `gaussian`) |
+| `mcmc_covmat = file` | Initial proposal; parameters matched by name, also CosmoMC/Cobaya/Planck names (`omegabh2`, `ombh2`, `omegach2`, `omch2`, `theta`, `tau`, `ns`, `mnu`, `nnu`, `omegak`, `omegam`, `w`, `calPlanck`); the run reports what matched, what is missing (diagonal proposal²) and what is ignored |
+| `mcmc_drag = true`, `mcmc_drag_steps` | Drag the nuisance parameters along each slow proposal (Neal 2005, as CosmoMC/Cobaya) instead of separate fast updates; for nuisance parameters that depend nonlinearly on the cosmology |
+| `mcmc_measure_speeds = true`, `mcmc_oversample_power = 0.4` | Time slow and fast evaluations before the burn-in and use (t_slow/t_fast)^0.4 fast updates per step (Planck plik_lite: 50) |
+| `mcmc_max_tries`, `mcmc_progress` | Stuck-chain test (default max(1000, 40 d) rejections in a row after the burn-in; −1 off); `<mcmc_output>.progress` with one line per round (default on) |
 | `mcmc_hessian_covmat = true` | Initial proposal from the Hessian at the best fit (found with the `minimize_*` options, one start by default), written to `<mcmc_output>.hessian.covmat` |
 | `mcmc_covmat = file` | Initial proposal covariance (GetDist `.covmat`, e.g. from an earlier run); parameters missing from it get their step² |
 | `sampler = mcmc` | `mcmc` (default), `minimize` (best fit, below) or `hessian` (the next entry) |
@@ -230,6 +234,18 @@ cores (6 s for P(k), 6 s for the HMcode table); A_IA and the shifts are fast (0.
 | Mock TT, TE, EE with 10% of the dark matter in an axion of 10⁻²⁶ eV (`params/mcmc_cmb_mock_axion.ini`, `model = axion`, 10 μK′, ℓ ≤ 2000, f_sky = 0.4; 2 parameters, 10 s per point) | best fit ax_fraction = 0.1006, ax_log10_m = −25.997 from (0.05, −25.5), −2 ln L = 0.0015 (52 evaluations); the second start reaches 0.007; Hessian σ(ax_fraction) = 0.016, σ(ax_log10_m) = 0.096 (correlation 0.91) |
 | w0wa, DESI DR2 + distance priors + Pantheon+ (2 min on 2 cores incl. the profile) | best fit −2 ln L = 1423.017 (MCMC best sample 1423.07), w0 = −0.854, wa = −0.522; 4 starts agree to 0.004; Δχ² = −7.66 against the ΛCDM minimum (1430.675); profile Δχ²(w0 = −1) = 7.5; Hessian σ(w0) = 0.060, σ(wa) = 0.24 (MCMC 0.054, 0.22) |
 
+### Evaluating one point
+
+```
+./mcmc params/mcmc_planck_lite_lcdm.ini sampler=evaluate
+```
+
+`sampler = evaluate` evaluates the start point instead of sampling (as Cobaya's `evaluate`): every parameter, the χ²
+and the time per call of each likelihood, the time of the theory, ln prior and ln posterior, the derived parameters,
+and the measured speeds of the slow and fast parameters with the oversampling `mcmc_measure_speeds` would choose. On
+Planck plik_lite (ΛCDM + A_planck, `precision = fast`, 2 cores): theory 8.4 s, likelihood 0.3 ms, χ² = 588.07; 8.25 s
+per evaluation changing the cosmology against 0.47 ms changing only A_planck, so 50 fast updates per step.
+
 ### Ensemble sampler
 
 ```
@@ -260,7 +276,7 @@ cheaper.
 (with its error) in `<mcmc_output>.evidence.txt`, and the posterior as one weighted chain `<mcmc_output>_1.txt`
 (GetDist). The evidence depends on the prior ranges (`sample_*` min/max, `gauss_*`): compare models with priors
 you mean. Options `nested_live` (25 d), `nested_repeats` (5 d), `nested_precision` (0.001), `nested_batch`
-(MPI processes × threads); `mcmc_seed`, `mcmc_threads`, `mcmc_resume`, `mcmc_checkpoint` apply. The cost is
+(MPI processes × threads), `nested_clustering` (true: separated modes get their own clusters and local ln Z); `mcmc_seed`, `mcmc_threads`, `mcmc_resume`, `mcmc_checkpoint` apply. The cost is
 roughly n_live × num_repeats × (H + a few) × 5 evaluations, so use the fast settings to explore.
 
 | Check | Result |

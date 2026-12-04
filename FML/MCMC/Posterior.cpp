@@ -1,5 +1,7 @@
 #include <FML/MCMC/Posterior.h>
 
+#include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <fstream>
 #include <iomanip>
@@ -28,17 +30,49 @@ namespace FML::MCMC {
             dlabels = dnames;
         for (const auto & d : dnames)
             all_names.push_back(d);
-        nslow = par.size();
-        for (size_t i = 0; i < par.size(); i++)
-            if (par[i].fast) {
-                nslow = i;
-                break;
+        // speed blocks: from speed_block, else fast; non-decreasing, renumbered without gaps
+        bstart.assign(1, 0);
+        int prev = -1;
+        for (size_t i = 0; i < par.size(); i++) {
+            const int b = par[i].speed_block >= 0 ? par[i].speed_block : (par[i].fast ? 1 : 0);
+            if (b < prev)
+                throw std::invalid_argument(par[i].speed_block >= 0 ?
+                                                "Posterior: parameters must be ordered by speed_block (slowest first)" :
+                                                "Posterior: fast parameters must come after the slow ones");
+            if (b > prev && i > 0)
+                bstart.push_back(i);
+            prev = b;
+        }
+        bstart.push_back(par.size());
+        nslow = bstart[1];
+    }
+
+    size_t Posterior::block_of(size_t i) const {
+        size_t b = 0;
+        while (b + 1 < n_blocks() && i >= bstart[b + 1])
+            b++;
+        return b;
+    }
+
+    std::vector<double> measure_block_speeds(const Posterior & post, const std::vector<double> & x, int n) {
+        std::vector<double> t(post.n_blocks(), 0.0);
+        post.evaluate(x); // fill the caches of the likelihood at x
+        for (size_t b = 0; b < post.n_blocks(); b++) {
+            const auto start = std::chrono::steady_clock::now();
+            for (int k = 0; k < n; k++) {
+                std::vector<double> y = x;
+                for (size_t i = post.block_begin(b); i < post.block_end(b); i++) {
+                    const auto & p = post.params()[i];
+                    const double step = 1e-3 * p.proposal * (k + 1) * (k % 2 ? -1.0 : 1.0);
+                    y[i] = std::clamp(x[i] + step, p.min, p.max);
+                }
+                post.evaluate(y);
+                post.evaluate(x); // back to x, so the next block starts from cached slower parts
             }
-        for (size_t i = nslow; i < par.size(); i++)
-            if (!par[i].fast)
-                throw std::invalid_argument("Posterior: fast parameters must come after the slow ones");
-        if (nslow == 0)
-            nslow = par.size(); // all fast: no distinction
+            // the evaluations at x reuse everything; count only the changed ones (half of the time is a lower bound)
+            t[b] = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count() / n;
+        }
+        return t;
     }
 
     double Posterior::log_prior(const std::vector<double> & x) const {
@@ -156,6 +190,16 @@ namespace FML::MCMC {
     std::vector<std::vector<double>> read_covmat(const std::string & file,
                                                  const std::vector<SampledParameter> & par,
                                                  std::vector<std::string> & missing) {
+        CovmatMatch m;
+        auto C = read_covmat(file, par, m);
+        missing.insert(missing.end(), m.missing.begin(), m.missing.end());
+        return C;
+    }
+
+    std::vector<std::vector<double>> read_covmat(const std::string & file,
+                                                 const std::vector<SampledParameter> & par,
+                                                 CovmatMatch & match,
+                                                 const std::vector<std::pair<std::string, std::string>> & aliases) {
         std::ifstream in(file);
         if (!in)
             throw std::runtime_error("cannot open covmat " + file);
@@ -165,41 +209,98 @@ namespace FML::MCMC {
             throw std::runtime_error(file + ": first line must be '# name1 name2 ...'");
         std::istringstream hs(line.substr(1));
         std::vector<std::string> names;
-        std::string n;
-        while (hs >> n)
+        for (std::string n; hs >> n;) {
+            if (n.size() > 1 && n.back() == '*')
+                n.pop_back(); // GetDist marks derived parameters with *
+            if (std::find(names.begin(), names.end(), n) != names.end())
+                throw std::runtime_error(file + ": parameter " + n + " appears twice");
             names.push_back(n);
+        }
         std::vector<std::vector<double>> M;
         while (std::getline(in, line)) {
             std::istringstream is(line);
             std::vector<double> r;
-            double v;
-            while (is >> v)
+            for (std::string t; is >> t;) {
+                size_t pos = 0;
+                double v = 0.0;
+                try {
+                    v = std::stod(t, &pos);
+                } catch (const std::exception &) {
+                    pos = 0;
+                }
+                if (pos != t.size())
+                    throw std::runtime_error(file + ": not a number: '" + t + "'");
                 r.push_back(v);
+            }
             if (!r.empty())
                 M.push_back(r);
         }
         if (M.size() != names.size())
-            throw std::runtime_error(file + ": matrix size does not match the names");
+            throw std::runtime_error(file + ": " + std::to_string(M.size()) + " rows for " +
+                                     std::to_string(names.size()) + " names");
         for (const auto & r : M)
             if (r.size() != names.size())
                 throw std::runtime_error(file + ": matrix not square");
+        const size_t nf = names.size();
+        for (size_t a = 0; a < nf; a++)
+            for (size_t b = 0; b < nf; b++) {
+                if (!std::isfinite(M[a][b]))
+                    throw std::runtime_error(file + ": non-finite entry for " + names[a] + ", " + names[b]);
+                const double scale = std::sqrt(std::fabs(M[a][a] * M[b][b]));
+                if (std::fabs(M[a][b] - M[b][a]) > 1e-6 * scale + 1e-300)
+                    throw std::runtime_error(file + ": not symmetric (" + names[a] + ", " + names[b] + ")");
+            }
         const size_t d = par.size();
-        std::vector<std::vector<double>> C(d, std::vector<double>(d, 0.0));
         std::vector<int> idx(d, -1);
+        std::vector<bool> used(nf, false);
         for (size_t i = 0; i < d; i++) {
-            for (size_t k = 0; k < names.size(); k++)
+            for (size_t k = 0; k < nf; k++)
                 if (names[k] == par[i].name)
                     idx[i] = int(k);
             if (idx[i] < 0)
-                missing.push_back(par[i].name);
+                for (const auto & [other, ours] : aliases)
+                    if (ours == par[i].name)
+                        for (size_t k = 0; k < nf; k++)
+                            if (names[k] == other && idx[i] < 0) {
+                                idx[i] = int(k);
+                                match.aliased.push_back({other, ours});
+                            }
+            if (idx[i] < 0)
+                match.missing.push_back(par[i].name);
+            else {
+                if (used[size_t(idx[i])])
+                    throw std::runtime_error(file + ": " + names[size_t(idx[i])] +
+                                             " matches more than one sampled parameter");
+                used[size_t(idx[i])] = true;
+                match.matched.push_back(par[i].name);
+            }
         }
+        for (size_t k = 0; k < nf; k++)
+            if (!used[k])
+                match.ignored.push_back(names[k]);
+        std::vector<std::vector<double>> C(d, std::vector<double>(d, 0.0));
         for (size_t i = 0; i < d; i++)
             for (size_t j = 0; j < d; j++) {
                 if (idx[i] >= 0 && idx[j] >= 0)
-                    C[i][j] = M[idx[i]][idx[j]];
+                    C[i][j] = 0.5 * (M[size_t(idx[i])][size_t(idx[j])] + M[size_t(idx[j])][size_t(idx[i])]);
                 else if (i == j)
                     C[i][i] = par[i].proposal * par[i].proposal;
             }
+        std::vector<std::vector<double>> L;
+        if (!cholesky(C, L)) {
+            // find the first parameter whose leading block is singular
+            std::string bad;
+            for (size_t k = 1; k <= d && bad.empty(); k++) {
+                std::vector<std::vector<double>> S(k, std::vector<double>(k));
+                for (size_t a = 0; a < k; a++)
+                    for (size_t b = 0; b < k; b++)
+                        S[a][b] = C[a][b];
+                if (!cholesky(S, L))
+                    bad = par[k - 1].name;
+            }
+            throw std::runtime_error(file + ": the covariance of the sampled parameters is not positive definite (at " +
+                                     bad + "); a parameter may be fixed in the run of the covmat or duplicated");
+        }
         return C;
     }
 
