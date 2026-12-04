@@ -296,7 +296,7 @@ const auto hmc = FML::MCMC::diagnose_hmc_chains(runs, 0);    // several HMCResul
 <ul>
 <li>Supernovae: Pantheon+, DES-SN5YR, DES-Dovekie (DES-SN5YR recalibrated) and Union3 (absolute magnitude marginalized analytically), and binned JLA.</li>
 <li>BAO and RSD: DESI DR1 and DR2 with their full covariance; BOSS DR12 (BAO and full shape) and eBOSS DR16 LRG and quasars; BBN prior on $\omega_b$.</li>
-<li>Galaxy clustering: DESI DR1 ShapeFit, and the DESI DR1 full-shape power spectra as DESI's own likelihood (velocileptors' REPT, the physical bias basis, analytic marginalization of the counterterms and stochastic terms; equal to DESI's code path to $10^{-7}$ in $\ln L$).</li>
+<li>Galaxy clustering: DESI DR1 ShapeFit, and the DESI DR1 full-shape power spectra as DESI's own likelihood (velocileptors' <a href="perturbationtheory.php#REPT" style="display: inline">REPT</a>, the physical bias basis, analytic marginalization of the counterterms and stochastic terms; equal to DESI's code path to $10^{-7}$ in $\ln L$).</li>
 <li>Weak lensing: KiDS-1000 cosmic shear (COSEBIs), with the theory from the <a href="weaklensing.php#CosmicShear" style="display: inline">weak-lensing module</a>.</li>
 <li>CMB: Planck 2018 distance priors, Planck 2018 plik_lite TT/TE/EE (+ low-$\ell$ TT), Planck 2018 low-$\ell$ TT (Commander) and EE (SimAll), the high-$\ell$ Planck PR4 CamSpec (NPIPE) TTTEEE likelihood, Planck 2018 lensing (also CMB-marginalized), ACT DR6 (+ Planck PR4) lensing, and an exact Gaussian mock CMB likelihood for forecasts. The ported likelihoods equal the reference codes (Cobaya, act_dr6_lenslike) to $10^{-8}$-$10^{-14}$.</li>
 </ul>

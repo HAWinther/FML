@@ -34,8 +34,8 @@ Each page below explains the theory behind the methods and shows how to use them
 <p class="page-toc">
   <span class="toc-group">3. Cosmological theory</span><br>
   <a href="cosmology.php" class="toc-sub">3.1 Einstein&ndash;Boltzmann Solver: models, equations, recombination, perturbations, spectra and nonlinear power (FML::COSMOLOGY)</a><br>
-  <a href="perturbationtheory.php" class="toc-sub">3.2 One-loop SPT, TNS, EFTofLSS, correlation multipoles and FFTLog (FML::PERTURBATION)</a><br>
-  <a href="lpt.php" class="toc-sub">3.3 Lagrangian perturbation theory: 1&ndash;3LPT and the arbitrary-order EdS solver (FML::COSMOLOGY::LPT)</a><br>
+  <a href="perturbationtheory.php" class="toc-sub">3.2 Perturbation theory for power spectra: Eulerian (SPT, modified gravity, TNS, EFTofLSS, REPT) and Lagrangian (Zel'dovich, CLEFT, redshift-space LPT), FFTLog (FML::PERTURBATION)</a><br>
+  <a href="lpt.php" class="toc-sub">3.3 Lagrangian displacement fields: 1&ndash;3LPT, the arbitrary-order EdS solver and initial conditions (FML::COSMOLOGY::LPT)</a><br>
   <a href="halomodel.php" class="toc-sub">3.4 Halo models: HMcode, Halofit+Bird, ReACT and AxionHMcode, plus HOD and baryonification</a><br>
 </p>
 

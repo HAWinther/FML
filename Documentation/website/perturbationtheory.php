@@ -7,8 +7,8 @@
   <?php include('head.php'); ?>
 
   <!-- Set title and description -->
-  <title>FML::PERTURBATION: SPT, TNS, EFTofLSS and FFTLog</title>
-  <meta name="description" content="One-loop spectra, redshift-space TNS and EFTofLSS models, correlation multipoles and FFTLog transforms">
+  <title>FML::PERTURBATION: Eulerian and Lagrangian perturbation theory for power spectra</title>
+  <meta name="description" content="One-loop Eulerian and Lagrangian perturbation theory: SPT, modified-gravity kernels, TNS, EFTofLSS, REPT, Zel'dovich and CLEFT hybrid-bias spectra, redshift-space LPT, no-wiggle splits, correlation multipoles and FFTLog">
 
   </head>
 

@@ -88,7 +88,7 @@ ReACT uses $P_{\rm NL,target}(k,z)=R(k,z)P_{\rm NL,pseudo}(k,z)$, where the pseu
 <hr/>
 
 <p>
-<tt>ScreenedSphericalCollapse.h</tt> solves collapse with a model-dependent fifth force; <tt>HaloModelReaction.h</tt> combines target and matched-pseudo halo terms. <tt>PerturbationTheory/MGOneLoop.h</tt> supplies time-dependent modified-gravity kernels for the one-loop matching scale. These form the native <tt>nonlinear = react</tt> solver path; no external ReACT runtime backend is required.
+<tt>ScreenedSphericalCollapse.h</tt> solves collapse with a model-dependent fifth force; <tt>HaloModelReaction.h</tt> combines target and matched-pseudo halo terms. <a href="perturbationtheory.php#MGOneLoop" style="display: inline"><tt>PerturbationTheory/MGOneLoop.h</tt></a> supplies time-dependent modified-gravity kernels for the one-loop matching scale. These form the native <tt>nonlinear = react</tt> solver path; no external ReACT runtime backend is required.
 </p>
 <p>
 The reaction multiplies a matched HMcode-2020 pseudo spectrum. Comparisons with a pinned ACTio-ReACTio build cover selected GR, CPL, $f(R)$ and nDGP cases, with documented environment and third-order-kernel conventions. In particular, the upstream and corrected $f(R)$ third-order kernels are distinct choices; reference-code agreement alone is not a new accuracy calibration. Above the configured reaction redshift range, the solver uses the matched baseline with $R=1$.

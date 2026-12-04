@@ -8,8 +8,8 @@
 
   <!-- Set title and description -->
 
-  <title>FML::COSMOLOGY::LPT</title>
-  <meta name="description" content="Lagrangian perturbation theory. Compute displacement fields. 1LPT. 2LPT. Density reconstruction. RSD reconstruction.">
+  <title>FML::COSMOLOGY::LPT: Lagrangian displacement fields and initial conditions</title>
+  <meta name="description" content="Lagrangian displacement fields on a grid: 1LPT, 2LPT, 3LPT and arbitrary-order EdS LPT, growth factors, reconstruction and initial conditions from the Big Bang">
 
   </head>
 
