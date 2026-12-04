@@ -97,7 +97,7 @@ At each order the divergence and curl sources are built from the full displaceme
 $$\begin{aligned}
 d_n\equiv\nabla\!\cdot\Psi_n={}&-\frac12\sum_{r+s=n}M_{rs}\left(1-\frac{4rs}{(2n+3)(n-1)}\right)Q(A^{(r)},A^{(s)})\\
 &-\frac16\sum_{r+s+t=n}M_{rst}\left(1-\frac{4(rs+st+tr)}{(2n+3)(n-1)}\right)R(A^{(r)},A^{(s)},A^{(t)}),\\
-c_n\equiv\nabla\!\times\Psi_n={}&\sum_{r+s=n,\,r<s}\frac{s-r}{n}K(A^{(r)},A^{(s)}).
+c_n\equiv\nabla\!\times\Psi_n={}&\sum_{r+s=n,\,r\lt s}\frac{s-r}{n}K(A^{(r)},A^{(s)}).
 \end{aligned}$$
 <p>
 Pair/triple sums use the corresponding symmetry multiplicities. A Fourier Helmholtz inversion recovers each vector coefficient from its divergence and curl. The independent sparse reference and low-order checks validate coefficient agreement through order six in double precision, including transverse feedback and nonlinear intermediate modes that later return to the requested output band.
