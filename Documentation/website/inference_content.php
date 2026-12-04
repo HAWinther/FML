@@ -12,12 +12,16 @@
 <a href="#Minimizer">3. Best fits, profile likelihoods and Hessians (FML::MCMC::Minimizer)</a><br>
 <a href="#HMC">4. Hamiltonian Monte Carlo (FML::MCMC::run_hmc)</a><br>
 <a href="#MCLMC">5. Microcanonical samplers: MCLMC and MAMS (FML::MCMC::run_mclmc)</a><br>
-<a href="#Diagnostics">6. Convergence diagnostics</a><br>
-<a href="#Fitting">7. Cosmological parameter fits (CosmologyFitting)</a><br>
-<a href="#Emulator">8. The EuclidEmulator2</a><br>
-<a href="#NeuralNetwork">9. Trainable neural-network emulators</a><br>
-<a href="#CosmicShear">10. Tomographic cosmic shear and COSEBIs</a><br>
-<a href="#References">11. Method references and scope</a><br>
+<a href="#Ensemble">6. Affine-invariant ensemble sampler, as emcee (FML::MCMC::run_ensemble)</a><br>
+<a href="#Nested">7. Nested sampling and the Bayesian evidence (FML::MCMC::run_nested)</a><br>
+<a href="#Importance">8. Importance reweighting and chain files (FML::MCMC::importance_reweight)</a><br>
+<a href="#Which">9. Which sampler to use</a><br>
+<a href="#Diagnostics">10. Convergence diagnostics</a><br>
+<a href="#Fitting">11. Cosmological parameter fits (CosmologyFitting)</a><br>
+<a href="#Emulator">12. The EuclidEmulator2</a><br>
+<a href="#NeuralNetwork">13. Trainable neural-network emulators</a><br>
+<a href="#CosmicShear">14. Tomographic cosmic shear and COSEBIs</a><br>
+<a href="#References">15. Method references and scope</a><br>
 </p>
 
 <header class="entry-header text-center">
@@ -37,8 +41,17 @@ Given data $d$ and a model with parameters $\theta$, the posterior is $P(\theta|
 <p>
 From the current point $\theta$ a proposal $\theta' = \theta + sL\vec z$ ($\vec z$ standard normal, $LL^T$ the proposal covariance, $s$ a scale) is accepted with probability $\min[1, P(\theta'|d)/P(\theta|d)]$. During the burn-in the covariance is adapted to the sample covariance of the chain (Haario et al. 2001) and the scale towards 25% acceptance; at the end of the burn-in the covariance pooled from all chains is frozen, so the sampling phase is an exact Markov chain. Several chains run in parallel (OpenMP threads and MPI processes) and the run stops when every chain has enough samples and the Gelman&ndash;Rubin statistic satisfies $R - 1 &lt; \epsilon$,
 $$\hat R = \sqrt{\frac{\frac{n-1}{n}W + \frac{1}{n}B}{W}},$$
-with $W$ the mean within-chain and $B/n$ the between-chain variance. Optional extra stopping criteria: the chains must agree on the tails (<tt>Rminus1_cl_stop</tt>, as Cobaya: the spread over the chains of the bounds of the central 95% interval in units of the posterior width), and the smallest bulk/tail effective sample size must reach <tt>min_ess</tt> (the stopping rule for a single chain). <tt>proposal = ProposalKind::RandomDirection</tt> gives the CosmoMC/Cobaya proposal (one direction of a cycling random basis, exponential/Gaussian length mixture), and <tt>hessian_covmat = true</tt> starts from the inverse Hessian at the best fit (as MontePython's inverse Fisher matrix). Fast/slow parameters (<a href="https://arxiv.org/abs/1304.4473" style="display: inline">Lewis 2013</a>; method reference <a href="https://github.com/cmbant/CosmoMC" style="display: inline">CosmoMC</a>): parameters that are cheap to vary (e.g. likelihood nuisance parameters, with the theory cached) are updated <tt>oversample_fast</tt> times per step along their conditional directions. The slow move draws only the slow Cholesky coordinates, moving fast parameters along their regression on the slow ones; its step scale depends on the slow dimension. Fast-only moves use the conditional covariance and a separately tuned scale. The full state of each chain is checkpointed, and a resumed run continues exactly as an uninterrupted one. Chains are written in GetDist format.
+with $W$ the mean within-chain and $B/n$ the between-chain variance. Fast/slow parameters (<a href="https://arxiv.org/abs/1304.4473" style="display: inline">Lewis 2013</a>; method reference <a href="https://github.com/cmbant/CosmoMC" style="display: inline">CosmoMC</a>): parameters that are cheap to vary (e.g. likelihood nuisance parameters, with the theory cached) are updated <tt>oversample_fast</tt> times per step along their conditional directions. The slow move draws only the slow Cholesky coordinates, moving fast parameters along their regression on the slow ones; its step scale depends on the slow dimension. Fast-only moves use the conditional covariance and a separately tuned scale. The full state of each chain is checkpointed, and a resumed run continues exactly as an uninterrupted one. Chains are written in GetDist format; the parameter names are written when the run starts, so an interrupted run can be read too.
 </p>
+<p>
+Options, all off by default:
+</p>
+<ul>
+<li><b>Convergence of the tails</b> (<tt>Rminus1_cl_stop</tt>, <tt>Rminus1_cl_level</tt>, as in Cobaya): the chains must also agree on the bounds of the central 95% interval, to a fraction of the posterior width. $R-1$ on the means is often reached long before: on a test posterior $R - 1 &lt; 0.05$ after 500 samples per chain, the tails after 19&nbsp;000.</li>
+<li><b>Effective sample size</b> (<tt>min_ess</tt>): the smallest bulk/tail ESS of the sampled parameters (see <a href="#Diagnostics" style="display: inline">diagnostics</a>) must reach a target. With a single chain this is the stopping rule.</li>
+<li><b>Random-direction proposal</b> (<tt>proposal = ProposalKind::RandomDirection</tt>): the CosmoMC/Cobaya proposal, one direction of a cycling random basis per step with an exponential/Gaussian mixture for the length. With our adapted scale it was not more efficient than the Gaussian in tests, so the Gaussian stays the default.</li>
+<li><b>Initial proposal from the Hessian</b> (<tt>hessian_covmat = true</tt>, as MontePython's inverse Fisher matrix): the sampler first finds the best fit and starts from the inverse Hessian there.</li>
+</ul>
 <div style="text-align: center">
   <div style="width:700px;display: inline-block;text-align: left">
     <pre class="prettyprint">
@@ -56,16 +69,13 @@ b.start = 0.0; b.min = -10; b.max = 10; b.proposal = 2.0;
 Posterior post({a, b}, {"a_plus_b"}, {"a+b"}, like);
 SamplerOptions opt;
 opt.output_root = "chains/toy";      // GetDist chains, .paramnames, .ranges, .covmat, .summary.txt
+opt.Rminus1_cl_stop = 0.2;           // optional: tails must agree (Cobaya)
+opt.min_ess = 1000;                  // optional: >= 1000 effective samples
+opt.hessian_covmat = true;           // optional: covmat from the Hessian
 Sampler mc(post, opt);
 mc.run();                            // mc.mean(), mc.stddev(), mc.covariance(), mc.best_fit(), mc.Rminus1()</pre>
   </div>
 </div>
-
-<p><b>Ensemble sampler.</b> <tt>MCMC/EnsembleSampler.h</tt> (<tt>run_ensemble</tt>) is the affine-invariant ensemble sampler of <a href="https://doi.org/10.2140/camcos.2010.5.65" style="display: inline">Goodman &amp; Weare (2010)</a> as in <a href="https://doi.org/10.1086/670067" style="display: inline">emcee</a>: walkers move using each other, so no proposal covariance is needed and correlated or badly scaled parameters cost nothing extra. Moves: stretch, walk, differential evolution, DE-snooker and a kernel-density proposal, in weighted mixtures. The run stops after 50 integrated autocorrelation times. In <tt>./mcmc</tt>: <tt>sampler = ensemble</tt>, e.g. with <tt>ensemble_moves = de:0.8,snooker:0.2</tt>.</p>
-
-<p><b>Nested sampling.</b> <tt>MCMC/NestedSampler.h</tt> (<tt>run_nested</tt>) computes the Bayesian evidence $Z = \int L\,\pi\,d\theta$ for model comparison (<a href="https://doi.org/10.1214/06-BA127" style="display: inline">Skilling 2006</a>). Live points drawn from the prior are replaced one shell at a time by points of higher likelihood, found as in <a href="https://doi.org/10.1093/mnras/stv1911" style="display: inline">PolyChord</a> by slice sampling along directions whitened by the live points. Several points per iteration run in parallel over MPI processes and threads; the error of $\ln Z$ comes from simulating the volume shrinkage and matches the scatter over seeds. The weighted dead points are the posterior. In <tt>./mcmc</tt>: <tt>sampler = nested</tt>.</p>
-
-<p><b>Importance reweighting.</b> <tt>MCMC/Importance.h</tt> gives the samples of an existing run new weights for a changed posterior instead of sampling again (as Cobaya's post-processing): each row gets $w\,P_{\rm new}/P_{\rm old}$, from a new posterior (<tt>importance_reweight</tt>) or an extra likelihood term (<tt>importance_add</tt>), with new derived parameters, one evaluation per distinct sample over MPI processes and threads. Kish's effective sample size before and after shows how much is left. <tt>MCMC/Chains.h</tt> reads and writes GetDist chains with weighted statistics. In <tt>./mcmc</tt>: <tt>importance_chains = chains/desi</tt>.</p>
 
 <header class="entry-header text-center">
   <h1 class="entry-title" id="Minimizer">Best fits, profile likelihoods and Hessians</h1>
@@ -145,6 +155,115 @@ MCLMCResult r = run_mclmc(U, {0.1, 0.1}, MCLMCPreconditioner{}, opt); // U as fo
 </div>
 
 <header class="entry-header text-center">
+  <h1 class="entry-title" id="Ensemble">Affine-invariant ensemble sampler</h1>
+</header>
+<hr/>
+
+<p>
+<tt>EnsembleSampler.h</tt> (<tt>run_ensemble</tt>) is the ensemble sampler of <a href="https://doi.org/10.2140/camcos.2010.5.65" style="display: inline">Goodman &amp; Weare (2010)</a> as implemented in <a href="https://doi.org/10.1086/670067" style="display: inline">emcee</a>. A set of walkers explores the posterior, each moved using the positions of the others, so there is no proposal covariance to tune, and linear rescalings or correlations of the parameters do not change the efficiency (on a test posterior with widths from $10^{-3}$ to $10^3$ and correlation 0.95 no covmat is needed). The stretch move, for example, proposes
+$$\theta' = \theta_c + z\,(\theta - \theta_c),\qquad g(z)\propto z^{-1/2}\ {\rm on}\ [1/a, a],$$
+with $\theta_c$ another walker, and accepts with probability $\min[1, z^{d-1}P(\theta')/P(\theta)]$. Every step the walkers are split at random into two halves that are updated from each other, in parallel over MPI processes and threads. The moves are those of emcee, in any weighted mixture:
+</p>
+<ul>
+<li><b>Stretch</b> (default, $a = 2$) and <b>Walk</b> (a Gaussian step with the covariance of a few other walkers; <tt>walk_subset = 3</tt> works better than emcee's default of all of them);</li>
+<li><b>DE</b>, differential evolution, $\theta' = \theta + \gamma(\theta_1 - \theta_2)$ with $\gamma = 2.38/\sqrt{2d}$ (<a href="https://doi.org/10.1007/s11222-006-8769-1" style="display: inline">ter Braak 2006</a>), and <b>DESnooker</b> (<a href="https://doi.org/10.1007/s11222-008-9104-9" style="display: inline">ter Braak &amp; Vrugt 2008</a>);</li>
+<li><b>KDE</b>, an independent proposal from a Gaussian kernel density estimate of the other walkers.</li>
+</ul>
+<p>
+The run stops as recommended for emcee: when it is longer than 50 integrated autocorrelation times $\tau$ (the autocorrelation function averaged over walkers, with Sokal's window) and $\tau$ has settled to 1%; $3\tau$ steps are discarded as burn-in. The random numbers depend only on the seed, the step and the walker, so a run gives the same result for any number of MPI processes and threads and can resume exactly. Every move is checked on a skewed target, where a wrong acceptance factor would show as a bias.
+</p>
+<div style="text-align: center">
+  <div style="width:700px;display: inline-block;text-align: left">
+    <pre class="prettyprint">
+#include &lt;FML/MCMC/EnsembleSampler.h&gt;
+EnsembleOptions eo;                    // walkers = max(4 d, 16)
+eo.moves = {{EnsembleMove::DE, 0.8}, {EnsembleMove::DESnooker, 0.2}};
+eo.output_root = "chains/toy_ens";     // one GetDist chain, all walkers
+EnsembleResult r = run_ensemble(post, eo);   // post as for Sampler
+// r.posterior, r.tau, r.mean_acceptance(), r.effective_samples()</pre>
+  </div>
+</div>
+<p>
+On DESI DR2 BAO + BBN ($\Lambda$CDM, 16 walkers) the stretch move has $\tau = 47$ and needed 216k evaluations, the DE + snooker mixture $\tau = 12$ and 80k evaluations; both give $H_0 = 68.58\pm0.60$, as the Metropolis&ndash;Hastings sampler. The ensemble sampler has no fast/slow split, so for CMB likelihoods with many nuisance parameters the Metropolis&ndash;Hastings sampler is cheaper.
+</p>
+
+<header class="entry-header text-center">
+  <h1 class="entry-title" id="Nested">Nested sampling and the Bayesian evidence</h1>
+</header>
+<hr/>
+
+<p>
+<tt>NestedSampler.h</tt> (<tt>run_nested</tt>) computes the Bayesian evidence
+$$Z = \int L(\theta)\,\pi(\theta)\,d\theta,$$
+the normalization of the posterior, which compares models: the ratio of evidences (the Bayes factor) weighs how well each model fits against how much prior volume it spends. Nested sampling (<a href="https://doi.org/10.1214/06-BA127" style="display: inline">Skilling 2006</a>) draws $n$ live points from the prior and repeatedly replaces the one with the lowest likelihood $L_i$ by a new prior point with a higher likelihood. The prior volume $X$ inside the likelihood contour then shrinks on average by $e^{-1/n}$ per step, and
+$$Z \approx \sum_i L_i\,(X_{i-1} - X_i),\qquad X_i \approx e^{-i/n}.$$
+New points are found as in <a href="https://doi.org/10.1093/mnras/stv1911" style="display: inline">PolyChord</a>, by slice sampling in the unit hypercube of the prior along directions whitened by the covariance of the live points. Several points are replaced per iteration, so that MPI processes and threads work in parallel; the varying number of live points is in the volume bookkeeping. The error of $\ln Z$ comes from simulating the random shrinkage factors; over 200 seeds it equals the actual scatter ($\chi^2/n = 1.00$). The removed points, weighted by $L_i(X_{i-1} - X_i)/Z$, are the posterior. The priors are the flat ranges and the Gaussian priors of the <tt>Posterior</tt>, normalized.
+</p>
+<div style="text-align: center">
+  <div style="width:700px;display: inline-block;text-align: left">
+    <pre class="prettyprint">
+#include &lt;FML/MCMC/NestedSampler.h&gt;
+NestedOptions no;                      // n_live = 25 d, num_repeats = 5 d
+no.output_root = "chains/toy_ns";      // posterior chain, .evidence.txt
+NestedResult r = run_nested(post, no); // also r.information, r.posterior
+std::cout &lt;&lt; r.logZ &lt;&lt; " +- " &lt;&lt; r.logZ_err &lt;&lt; "\n";</pre>
+  </div>
+</div>
+<p>
+On DESI DR2 BAO + BBN: $\ln Z = -13.63\pm0.30$ for $\Lambda$CDM (2.8 minutes on 2 cores) and $-14.61\pm0.27$ for $w_0w_a$CDM with $w_0\in[-2,0]$, $w_a\in[-3,2]$, so $\ln B = -0.98\pm0.40$: the better fit ($\Delta\chi^2\approx-2.9$) does not pay for the larger prior volume. The evidence depends on the prior ranges, so compare models with priors you mean. The live points are not yet clustered: separated modes survive and are right on average, but single runs scatter more, so use more live points for multimodal posteriors.
+</p>
+
+<header class="entry-header text-center">
+  <h1 class="entry-title" id="Importance">Importance reweighting and chain files</h1>
+</header>
+<hr/>
+
+<p>
+<tt>Importance.h</tt> gives the samples of an existing run new weights for a changed posterior instead of sampling again, as Cobaya's post-processing or MontePython's importance sampling: a sample with weight $w$ gets
+$$w' = w\,\frac{P_{\rm new}(\theta)}{P_{\rm old}(\theta)},$$
+from a new posterior (<tt>importance_reweight</tt>, for adding or replacing likelihoods or changing priors) or an extra likelihood term (<tt>importance_add</tt>, also for chains of other codes), with new derived parameters. It costs one evaluation per distinct sample, spread over MPI processes and threads. It only works while the new posterior lies within the old one: Kish's effective sample size $(\sum w)^2/\sum w^2$ before and after shows how many samples are left, and the report warns below 10%. <tt>Chains.h</tt> reads and writes GetDist chains (with GetDist's burn-in removal and thinning) and gives weighted means, covariances and quantiles.
+</p>
+<div style="text-align: center">
+  <div style="width:700px;display: inline-block;text-align: left">
+    <pre class="prettyprint">
+#include &lt;FML/MCMC/Chains.h&gt;
+#include &lt;FML/MCMC/Importance.h&gt;
+auto chains = read_chains("chains/desi");  // GetDist: _*.txt, .paramnames
+// x = the columns named in importance_add, here omega_b
+LikelihoodFunction bbn = [](const std::vector&lt;double&gt; &amp; x) {
+  LikelihoodResult r;
+  r.loglike = -0.5 * std::pow((x[0] - 0.02218) / 0.00055, 2);
+  return r;
+};
+auto res = importance_add(chains, {"omega_b"}, bbn);
+// or: importance_reweight(chains, new_posterior)
+std::cout &lt;&lt; importance_report(res);       // effective samples left
+write_chains("chains/desi_bbn", res.chains);</pre>
+  </div>
+</div>
+<p>
+Adding BBN to DESI DR2 BAO chains this way took 1.6 minutes instead of 16 for a new run, left 24% of the effective samples, and gives $H_0 = 68.56\pm0.60$ against $68.58\pm0.60$ from sampling the combination directly.
+</p>
+
+<header class="entry-header text-center">
+  <h1 class="entry-title" id="Which">Which sampler to use</h1>
+</header>
+<hr/>
+
+<table style="margin: auto; border-collapse: collapse;">
+<tr><th style="text-align:left; padding: 4px 12px;">Method</th><th style="text-align:left; padding: 4px 12px;">Use for</th><th style="text-align:left; padding: 4px 12px;">In <tt>./mcmc</tt></th></tr>
+<tr><td style="padding: 4px 12px;"><tt>Sampler</tt></td><td style="padding: 4px 12px;">the default; expensive likelihoods with fast nuisance parameters, a covmat at hand</td><td style="padding: 4px 12px;"><tt>sampler = mcmc</tt></td></tr>
+<tr><td style="padding: 4px 12px;"><tt>run_ensemble</tt></td><td style="padding: 4px 12px;">cheap likelihoods, correlated or badly scaled parameters, no covmat</td><td style="padding: 4px 12px;"><tt>sampler = ensemble</tt></td></tr>
+<tr><td style="padding: 4px 12px;"><tt>run_nested</tt></td><td style="padding: 4px 12px;">the evidence for model comparison; multimodal posteriors</td><td style="padding: 4px 12px;"><tt>sampler = nested</tt></td></tr>
+<tr><td style="padding: 4px 12px;">importance reweighting</td><td style="padding: 4px 12px;">adding or changing a likelihood or prior without sampling again</td><td style="padding: 4px 12px;"><tt>importance_chains</tt></td></tr>
+<tr><td style="padding: 4px 12px;"><tt>run_hmc</tt>, <tt>run_mclmc</tt></td><td style="padding: 4px 12px;">many parameters with gradients (field-level inference)</td><td style="padding: 4px 12px;">&mdash;</td></tr>
+<tr><td style="padding: 4px 12px;"><tt>Minimizer</tt></td><td style="padding: 4px 12px;">best fits, profile likelihoods, Hessian covariances</td><td style="padding: 4px 12px;"><tt>sampler = minimize</tt>, <tt>hessian</tt></td></tr>
+</table>
+<p>
+All of them write GetDist chains, run in parallel over MPI processes and OpenMP threads, and can resume from checkpoints. Further planned capabilities (dragging and speed hierarchies, general priors, parallel tempering, NUTS, clustering for nested sampling, ...) are listed in <a href="https://github.com/HAWinther/FML/blob/master/FML/MCMC/Plan.md" style="display: inline">MCMC/Plan.md</a>.
+</p>
+
+<header class="entry-header text-center">
   <h1 class="entry-title" id="Diagnostics">Convergence diagnostics</h1>
 </header>
 <hr/>
@@ -170,7 +289,7 @@ const auto hmc = FML::MCMC::diagnose_hmc_chains(runs, 0);    // several HMCResul
 <hr/>
 
 <p>
-<tt>./mcmc</tt> in <tt>FML/CosmologyFitting</tt> samples (or minimizes, profiles, or computes the Hessian of) the posterior of any parameter of the Einstein&ndash;Boltzmann solver, including the parameters of the models beyond $\Lambda$CDM, from a parameter file in the same format as <tt>./cmb</tt>. The theory is computed only as far as the likelihoods need (supernovae need only the background, BAO also the recombination history). Available likelihoods:
+<tt>./mcmc</tt> in <tt>FML/CosmologyFitting</tt> samples (with any of the samplers above: <tt>sampler = mcmc</tt>, <tt>ensemble</tt> or <tt>nested</tt>; or minimizes, profiles, computes the Hessian of, or importance-reweights chains with) the posterior of any parameter of the Einstein&ndash;Boltzmann solver, including the parameters of the models beyond $\Lambda$CDM, from a parameter file in the same format as <tt>./cmb</tt>. The theory is computed only as far as the likelihoods need (supernovae need only the background, BAO also the recombination history). Available likelihoods:
 </p>
 <ul>
 <li>Supernovae: Pantheon+, DES-SN5YR, DES-Dovekie (DES-SN5YR recalibrated) and Union3 (absolute magnitude marginalized analytically), and binned JLA.</li>
@@ -195,6 +314,11 @@ python3 python/fetch_planck_data.py           # CamSpec PR4 and the Planck 2018 
 ./mcmc params/mcmc_planck_lite_lcdm.ini         # Planck 2018 plik_lite (use precision = fast)
 ./mcmc params/mcmc_lcdm_desi_fs_bbn.ini         # DESI DR1 full shape + BBN
 ./mcmc params/mcmc_fds_cmb_desi_dovekie.ini     # the Fading Dark Sector: CMB + DESI DR2 BAO + DES-Dovekie
+./mcmc params/mcmc_desi_bbn.ini sampler=nested  # the evidence ln Z
+./mcmc params/mcmc_desi_bbn.ini sampler=ensemble \
+       ensemble_moves=de:0.8,snooker:0.2        # emcee-like ensemble
+./mcmc params/mcmc_desi_bbn.ini importance_chains=chains/desi \
+       mcmc_output=chains/desi_bbn              # reweight earlier chains
 python3 python/plot_chains.py chains/lcdm_desi_planckdp_pantheonplus
 
 # params/mcmc_w0wa.ini: any ./cmb parameter fixes a value; sample_* = start, min, max, step

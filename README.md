@@ -107,7 +107,9 @@ cosmological model you add.
   with screening.
 
 **Inference**
-- MCMC (adaptive Metropolis–Hastings), HMC and microcanonical (MCLMC, MAMS) samplers, a minimizer with profile likelihoods, and
+- MCMC (adaptive Metropolis–Hastings, an emcee-like affine-invariant ensemble sampler), nested sampling for the Bayesian
+  evidence, importance reweighting of existing chains, HMC and microcanonical (MCLMC, MAMS) samplers, a minimizer with
+  profile likelihoods, and
   [cosmological fits](FML/CosmologyFitting/README.md) with supernovae (Pantheon+, DES-SN5YR, DES-Dovekie, Union3), BAO
   and RSD (DESI DR1/DR2, BOSS, eBOSS), DESI DR1 ShapeFit and full-shape power spectra, KiDS-1000 cosmic shear, BBN and
   the CMB (Planck 2018 plik_lite, low-ℓ and lensing, Planck PR4 CamSpec, ACT DR6 lensing), and trainable

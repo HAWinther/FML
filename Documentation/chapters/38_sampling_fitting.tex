@@ -1,17 +1,37 @@
 \chapter{Sampling, optimisation and cosmology fitting}\label{ch:sampling-fitting}
-\chapterstatus{written}{2026-11-20}
+\chapterstatus{written}{2026-12-04}
 
-General samplers and optimisers for any posterior (adaptive Metropolis--Hastings, Hamiltonian Monte Carlo, microcanonical samplers, Nelder--Mead with profile
-likelihoods), convergence diagnostics, and the program \file{./mcmc} that fits cosmological parameters to supernova, BAO and CMB data with
-the Einstein--Boltzmann solver as the theory.
+General samplers and optimisers for any posterior (adaptive Metropolis--Hastings, an affine-invariant ensemble sampler, Hamiltonian Monte Carlo,
+microcanonical samplers, Nelder--Mead with profile likelihoods), nested sampling for the Bayesian evidence, importance reweighting of existing
+chains, convergence diagnostics, and the program \file{./mcmc} that fits cosmological parameters to supernova, BAO and CMB data with the
+Einstein--Boltzmann solver as the theory. \Cref{tab:fit-samplers} says which method to use when.
 
 \begin{modulebox}{MCMC, CosmologyFitting}
 \nsp{FML::MCMC}: \file{MCMC/Posterior.h} (\cls{Posterior}, \cls{SampledParameter}), \file{MCMC/Sampler.h} (\cls{Sampler}), \file{MCMC/Minimizer.h}
 (\cls{Minimizer}), \file{MCMC/HMC.h} (\code{run_hmc}, \cls{HMCOptions}, \cls{HMCMass}), \file{MCMC/HMCCheckpoint.h}, \file{MCMC/Chains.h}, \file{MCMC/Importance.h}, \file{MCMC/NestedSampler.h} (\code{run_nested}), \file{MCMC/EnsembleSampler.h} (\code{run_ensemble}), \file{MCMC/MCLMC.h} (\code{run_mclmc}, \cls{MCLMCOptions}, \cls{MCLMCPreconditioner}), \file{MCMC/Diagnostics.h}
 (\code{diagnose_chains}), \file{MCMC/Parallel.h}. \nsp{FML::COSMOLOGY::FITTING}: \file{CosmologyFitting/Theory.h}, \file{Likelihoods.h},
 \file{SampledParameterMap.h}; the program \file{CosmologyFitting/mcmc} with parameter files in \file{params/} and data in \file{external/}.\par
-Documentation: \file{MCMC/README.md}, \file{CosmologyFitting/README.md}. Tests: \file{MCMC/tests}, \file{CosmologyFitting/tests}.
+Documentation: \file{MCMC/README.md}, \file{CosmologyFitting/README.md}, the plan of further capabilities \file{MCMC/Plan.md}. Tests:
+\file{MCMC/tests}, \file{CosmologyFitting/tests}.
 \end{modulebox}
+
+\begin{table}[htbp]
+\centering\small
+\caption{The samplers of \file{FML/MCMC} and when to use them. All take a \cls{Posterior} (except HMC and MCLMC, which need a potential with its
+gradient), run in parallel over MPI processes and threads, write GetDist chains and can resume from checkpoints.}\label{tab:fit-samplers}
+\begin{tabular}{>{\raggedright\arraybackslash}p{0.27\textwidth}>{\raggedright\arraybackslash}p{0.38\textwidth}>{\raggedright\arraybackslash}p{0.27\textwidth}}
+\toprule
+Method & Use for & In \file{./mcmc} \\
+\midrule
+\cls{Sampler} (\cref{sec:fit-mh}) & the default; expensive likelihoods with fast nuisance parameters, a covmat at hand & \code{sampler = mcmc} \\
+\code{run_ensemble} (\cref{sec:fit-ensemble}) & cheap likelihoods, correlated or badly scaled parameters, no covmat & \code{sampler = ensemble} \\
+\code{run_nested} (\cref{sec:fit-nested}) & the evidence for model comparison; multimodal posteriors & \code{sampler = nested} \\
+importance reweighting (\cref{sec:fit-importance}) & adding or changing a likelihood or prior without sampling again & \code{importance_chains} \\
+\code{run_hmc}, \code{run_mclmc} (\cref{sec:fit-hmc,sec:fit-mclmc}) & many parameters with gradients (field-level inference) & --- \\
+\cls{Minimizer} (\cref{sec:fit-minimizer}) & best fits, profile likelihoods, Hessian covariances & \code{sampler = minimize}, \code{hessian} \\
+\bottomrule
+\end{tabular}
+\end{table}
 
 \section{Metropolis--Hastings}\label{sec:fit-mh}
 
@@ -88,6 +108,26 @@ before and after shows how many samples are left. \file{MCMC/Chains.h} reads and
 \code{skip} and \code{thin}) and computes weighted statistics. In \code{./mcmc}, \code{importance_chains} selects it; adding BBN to DESI DR2 BAO chains
 leaves 24\% of the effective samples and gives $H_0=68.56\pm0.60$.
 
+\begin{cppcode}[The evidence, an ensemble run and importance reweighting for the same posterior]
+#include <FML/MCMC/NestedSampler.h>
+#include <FML/MCMC/EnsembleSampler.h>
+#include <FML/MCMC/Importance.h>
+using namespace FML::MCMC;
+Posterior post(params, derived_names, derived_labels, like);
+
+NestedOptions no;                       // n_live = 25 d, num_repeats = 5 d
+no.output_root = "chains/model_ns";
+NestedResult ns = run_nested(post, no); // ns.logZ, ns.logZ_err, ns.posterior
+
+EnsembleOptions eo;                     // walkers = max(4 d, 16), stops at 50 tau
+eo.moves = {{EnsembleMove::DE, 0.8}, {EnsembleMove::DESnooker, 0.2}};
+EnsembleResult ens = run_ensemble(post, eo); // ens.posterior, ens.tau
+
+auto chains = read_chains("chains/model_ns"); // or any GetDist chains
+auto rw = importance_add(chains, {"omega_b"}, extra_likelihood);
+std::cout << importance_report(rw);     // effective samples left
+\end{cppcode}
+
 \section{Diagnostics}\label{sec:fit-diagnostics}
 
 \file{Diagnostics.h} implements the rank-normalised split-$\hat R$, its folded version, and bulk and tail effective sample sizes \cite{Vehtari2021}: ranks with
@@ -110,7 +150,8 @@ diagonal preconditioners and without, a reflected half-normal parameter, the tun
 
 \file{./mcmc} reads a parameter file in the format of the solver's \file{./cmb} (\cref{ch:background}): any solver parameter can be fixed, \code{sample_<name> =
 start, min, max, step} samples it (also the aliases \code{H0}, \code{omega_b}, \code{omega_cdm}, \code{Omega_m}, \code{logA}, \code{tau_reio} and
-\code{theta_MC_100}), and \code{sampler} selects \code{mcmc}, \code{minimize} (with profiles and a Hessian) or \code{hessian}. The theory is computed only as far as
+\code{theta_MC_100}), and \code{sampler} selects \code{mcmc}, \code{ensemble}, \code{nested}, \code{minimize} (with profiles and a Hessian) or
+\code{hessian}; \code{importance_chains} reweights an earlier run instead (\cref{tab:fit-samplers}). The theory is computed only as far as
 the likelihoods need: the background for supernovae; the recombination history for BAO and distance priors ($r_d$, $z_*$); the full lensed CMB spectra for the
 CMB likelihoods. The likelihoods:
 \begin{itemize}
@@ -140,6 +181,18 @@ $\le4\times10^{-4}$ and $3\times10^{-3}$. Mapped onto the DESI multipoles (\file
 changes $\chi^2$ by 0.011 (0.001 after refitting $b_1$, $\alpha_0$, $\alpha_2$ and the shot noise) and the FDS-specific part by 0.001,
 against the model's $\Delta\chi^2\approx-14$ to $-20$: EdS kernels are enough for these fits.
 
+\paragraph*{Evidence, ensemble sampling and reweighting.} The same parameter file runs with any of the samplers. For DESI DR2 BAO + BBN with the
+fitted sound horizon, nested sampling gives $\ln Z=-13.63\pm0.30$ for $\Lambda$CDM and $-14.61\pm0.27$ for $w_0w_a$CDM with $w_0\in[-2,0]$,
+$w_a\in[-3,2]$: $\ln B=-0.98\pm0.40$, the better fit ($\Delta\chi^2\approx-2.9$) does not pay for the larger prior volume. The ensemble sampler
+with differential-evolution and snooker moves reaches $H_0=68.58\pm0.60$ with 80\,000 evaluations, as \cls{Sampler}. Adding BBN to DESI-only
+chains by importance reweighting takes 1.6 minutes instead of 16 for a new run and gives the same $H_0$ to $0.03\sigma$.
+\begin{paramfile}[Nested sampling, the ensemble sampler and importance reweighting from the command line]
+./mcmc params/mcmc_desi_bbn.ini mcmc_sound_horizon=fit sampler=nested mcmc_output=chains/lcdm_ns
+./mcmc params/mcmc_desi_bbn.ini sampler=ensemble ensemble_moves=de:0.8,snooker:0.2
+./mcmc params/mcmc_desi_bbn.ini likelihoods=desi_dr2 mcmc_output=chains/desi
+./mcmc params/mcmc_desi_bbn.ini importance_chains=chains/desi mcmc_output=chains/desi_bbn
+\end{paramfile}
+
 \begin{paramfile}[A w0wa fit to DESI DR2, Planck distance priors and Pantheon+]
 model       = w0wa
 likelihoods = desi_dr2, planck_dp, pantheonplus
@@ -158,7 +211,8 @@ to $10^{-13}$ in $\ln L$ and the lensing likelihood equal to Cobaya's to $10^{-1
 $\chi^2$; the Planck low-$\ell$ TT and EE likelihoods equal to Cobaya's to $10^{-14}$ in $\ln L$ and CamSpec PR4 to $10^{-8}$ (relative) in $\chi^2$, ACT DR6 lensing equal to act\_dr6\_lenslike to $10^{-14}$; DESI DR1 full shape equal to DESI's code path (velocileptors) to $10^{-7}$ in $\ln L$ for the same
 linear inputs, whose $P_{cb}$ agrees with CAMB's to $10^{-4}$. DESI DR2 + BBN gives $\Om=0.2975\pm0.0085$, $hr_d=101.53\pm0.72$\,Mpc, $H_0=68.53\pm0.60$, as the DESI analysis. DESI DR2 + distance priors + Pantheon+ in $w_0w_a$:
 $w_0=-0.848\pm0.054$, $w_a=-0.55\pm0.22$, $\Delta\chi^2=-7.6$ against $\Lambda$CDM. The plik\_lite (+ lensing) best fit agrees with the Planck 2018 best-fit parameters to a
-fraction of $\sigma$; mock CMB fits with isocurvature, tensors or ultralight axions recover the fiducial values.
+fraction of $\sigma$; mock CMB fits with isocurvature, tensors or ultralight axions recover the fiducial values. With DESI DR2 BAO + BBN, the
+posteriors of nested sampling, the ensemble sampler and importance reweighting agree with \cls{Sampler}'s to $\le0.06\sigma$.
 \end{validation}
 
 \begin{figure}[htbp]
