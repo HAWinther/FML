@@ -1,5 +1,5 @@
 \chapter{Field-level inference}\label{ch:field-level}
-\chapterstatus{written}{2026-11-20}
+\chapterstatus{written}{2026-12-04}
 
 Field-level inference samples the joint posterior of the initial density field and the parameters given a tracer field, without
 compressing the data into summary statistics \cite{JascheWandelt2013,Stadler2024}. \fml{} has a periodic framework (forward models,
@@ -10,9 +10,11 @@ masked Cartesian survey layer, a differentiable particle-mesh forward model, and
 \nsp{FML::FIELDLEVEL::FRAMEWORK}: \file{FieldLevel/Framework.h} (\cls{Configuration}, \cls{Model}, \cls{Posterior}, \code{map},
 \code{sample}, \code{linear_conditional}), \file{DistributedLinear.h}, \file{DistributedLPT.h}, \file{DistributedAssignment.h},
 \file{SurveyLikelihood.h}, \file{ParticleMesh.h}, \file{ParticleMeshAdjoint.h}, \file{ParticleMeshPosterior.h},
-\file{Checkpoint.h}, \file{SurveyCheckpoint.h}, \file{Frontend.h}; \nsp{FML::FIELDLEVEL}: \file{FieldLevelBAO.h}.\par
+\file{Checkpoint.h}, \file{SurveyCheckpoint.h}, \file{Frontend.h}, \file{EulerianBias.h}, \file{DistributedEulerianLPT.h},
+\file{MarginalizedBias.h} (\cls{BiasMarginalizedPosterior}), \file{FixedIC.h}; \nsp{FML::FIELDLEVEL}: \file{FieldLevelBAO.h}.\par
 Documentation: \file{FieldLevel/docs/BAO.md}, \file{docs/FRAMEWORK.md}, \file{docs/SURVEY.md}, \file{docs/PARTICLE_MESH.md}, \file{docs/PM_ADJOINT.md},
-\file{docs/PM_POSTERIOR.md}, \file{docs/KNOWN_ISSUES.md}. Tests and validation records in \file{FieldLevel/tests} and \file{FieldLevel/validation/survey}.
+\file{docs/PM_POSTERIOR.md}, \file{docs/EULERIAN_BIAS.md}, \file{docs/MARGINALIZED_BIAS.md}, \file{docs/KNOWN_ISSUES.md}. Tests and validation records in
+\file{FieldLevel/tests} and \file{FieldLevel/validation/survey}; the fixed-IC galaxy example in \file{FieldLevel/example/fixed_ic}.
 \end{modulebox}
 
 \section{The probability model}\label{sec:fl-model}
@@ -72,6 +74,40 @@ fingerprint of the backend and grid partition for exact same-layout restarts.
 Fourier modes synthesised to real space, and either a Gaussian field likelihood or a Poisson count likelihood with a positive log-link,
 $\ln\lambda_i=\ln E_i+\ln S_i+\delta_i-{\rm offset}$, $U_i=\lambda_i-n_i\ln\lambda_i+\ln n_i!$, both with MPI adjoints.
 
+\section{Eulerian bias and analytic bias marginalisation}\label{sec:fl-eulerian}
+
+For galaxy catalogues, such as those of the Beyond-2pt mock challenge \cite{Krause2025Beyond2pt}, there is a second tracer model: Eulerian bias operators
+applied to the evolved 2LPT matter field (\file{EulerianBias.h}, \file{DistributedEulerianLPT.h}), on slabs or pencils. The prediction is linear in the
+bias coefficients, $\delta^{\rm pred}_{\bm k}=\sum_ab_aC_{a,\bm k}$. The columns are built from $d=F\delta_m$, with $F$ a sharp band: at second order
+(\code{QuadraticBias}) $d$, $d^2$, $K_{ij}K_{ij}$ with $K_{ij}=(\hat k_i\hat k_j-\delta_{ij}/3)\,d$, and $\nabla^2d$ (volume means subtracted); at third order
+(\code{CubicBias}) also $d^3$, $dK^2$, ${\rm tr}\,K^3$ and the time-derivative operator $\mathcal O_{\rm td}$. Every input and output is Fourier transformed once,
+so a gradient needs 14 operator-mesh FFTs for the quadratic basis and 26 for the cubic one.
+
+Since the prediction is linear in $b$, Gaussian bias priors $b_a\sim\mathcal N(\mu_a,\sigma_a^2)$ can be integrated out exactly (\file{MarginalizedBias.h}):
+\begin{equation}
+-\ln p(d\,|\,s,\theta)=U(\hat b)+P(\hat b)+\tfrac12\ln\det A+{\rm const},\qquad A_{ab}=G_{ab}+\frac{\delta_{ab}}{\sigma_a^2},\qquad
+G_{ab}=\sum_{\bm k}w_{\bm k}\frac{{\rm Re}\,(C^*_{a,\bm k}C_{b,\bm k})}{P_\epsilon/V},
+\end{equation}
+with $\hat b$ the conditional mean of the biases and $w_{\bm k}$ the Hermitian weights. The gradient costs one forward and one adjoint pass: the first two terms
+are differentiated at fixed $b=\hat b$ (envelope theorem) and the determinant adds a second cotangent on the columns. Exact bias draws for each sample follow
+from \code{conditional_bias}. With \code{set_bias_scaling} the prior is placed on $\alpha^{p_a}b_a$, where $\alpha=\sigma_8/\sigma_{8,\rm fid}$ and $p_a=1,2,2,1$
+for the quadratic basis; flat priors on $b_a$ instead put a prior volume $\propto\alpha^{-6}$ ($\alpha^{-18}$ for the cubic basis) on the amplitude. The marginal
+posterior of $(s,\theta)$ is sampled with HMC (\code{sample_bias_marginalized}) or with MAMS or MCLMC (\code{sample_bias_marginalized_mclmc},
+\cref{sec:fit-mclmc}), with the white field unpreconditioned and each spectrum parameter in units of a given scale. \file{FixedIC.h} samples the amplitude and
+the biases at a fixed initial field.
+
+\paragraph*{Fixed-IC example.} \file{FieldLevel/example/fixed_ic} fits HOD galaxy mocks at $z=1$ ($n=4.5\times10^{-4}\,(h/{\rm Mpc})^3$, $b_1\approx2.2$) made
+from SimulationCode runs whose initial field is known. With the true initial field it recovers $\alpha=1.008\pm0.033$ (500\,Mpc/$h$, $k_{\max}=0.1\,h$/Mpc) and
+$0.980\pm0.016$ (1000\,Mpc/$h$). The likelihood region must lie inside the initial cutoff (a spherical cut, or $\Lambda\geq1.73\,k_{\max}$ for a cubic one);
+otherwise the corner modes bias $\alpha$ low when the phases are free. With free phases the HOD data need the cubic basis: with quadratic bias
+$\ln p(\alpha)$ is convex and the chains run to the prior edge. The amplitude is nearly degenerate with the field (at fixed field its width is $\sim0.016$,
+against a posterior width of $0.25$ at 1000\,Mpc/$h$), so it mixes slowly. MAMS on the bias-marginalised posterior ($d=262145$, mesh $64^3$), with $\alpha$ in
+units of 0.02 and $L=4\sqrt d$, converged (split $\hat R=1.05$ over four chains of $\sim790$ trajectories, $\alpha=1.02\pm0.24$) at about four times the ESS per
+CPU-hour of collapsed Gibbs sampling (HMC on the field, Metropolis on $\alpha$ with the biases integrated out). With the default $L=\sqrt d$ the chains had not
+mixed ($\hat R=1.85$), and unadjusted MCLMC with the step tuned to an energy-error variance of $10^{-5}$--$10^{-6}$ per dimension biased $\alpha$ by $\sim30\%$.
+On the joint-pilot target (validation box at the end of this chapter) the marginal sampler mixes much faster within a mode, but the posterior there is multimodal and no
+sampler tested so far moves between the modes.
+
 \section{BAO application}\label{sec:fl-bao}
 
 \file{FieldLevelBAO.h} is a prototype of field-level BAO inference \cite{Babic2024}: the BAO scale $\beta=r_{\rm BAO}/r_{\rm fid}$ is sampled with the initial field, the
@@ -106,7 +142,8 @@ are recovered (descriptive, not calibration), and the prior sensitivity is bound
 The subsequent eight-dataset prior-predictive pilot completed its fixed budgets: only 2/8 datasets pass all twelve-coordinate,
 transport and divergence gates. Subsequent integrator, ladder, nonlinear-metric, exact-support interweaving and donor-jump
 comparisons retain their failed mixing gates; zero measured divergences alone does not certify mixing or coverage.
-Further incremental sampler campaigns are frozen. The Beyond2pt Box-1 catalogue is downloaded and transformed at meshes 96 and 128;
+Further incremental sampler campaigns on this target are frozen; integrating the biases out analytically (\cref{sec:fl-eulerian}) speeds up mixing within
+a mode but does not connect the modes, while on the fixed-IC HOD mock MAMS on the bias-marginalised posterior converges. The Beyond2pt Box-1 catalogue is downloaded and transformed at meshes 96 and 128;
 direct-sum and same-band observation checks pass. Matching phases and a verified reference spectrum remain external dependencies.
 No real-catalogue posterior, full nonlinear calibration or production MPI replica API is established.
 \end{validation}

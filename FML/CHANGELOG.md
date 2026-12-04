@@ -13,6 +13,14 @@ The entries below are relative to upstream commit `f9f666a` (April 2026).
   earlier chain). On the 1000 Mpc/h fixed-IC mock (d = 262145) MAMS with L = 4 sqrt(d) converged at about 4 times
   the ESS per CPU-hour of collapsed Gibbs; with L = sqrt(d) it did not mix (README, `docs/MARGINALIZED_BIAS.md`).
 
+### ReACT and HMcode-2020: redshifts of the tables in parallel; nDGP crash fixed
+- `nonlinear = react` with `model = dgp` crashed: the nDGP fifth force kept functions of a spherical-collapse model that
+  was destroyed after the setup. The model is now owned by the fifth force (`PowerSpectrumReACT.cpp`).
+- The reaction table and the HMcode-2020 P_NL/P_L table compute their redshifts in parallel (OpenMP, one redshift per
+  thread); an exception in a thread is rethrown after the loop. The P(k) callbacks given to `HMcode2020` must be thread
+  safe (`HMcode2020.h`).
+- Test (`test_react_physics`): nDGP through the solver, and P_NL with all threads equal to P_NL with one thread.
+
 ### MCMC: microcanonical samplers MCLMC and MAMS (MCMC/MCLMC.h)
 - Header-only `run_mclmc` with the potential, recorder and `HMCExecution` hooks of `run_hmc`: isokinetic dynamics with
   the minimal-norm (McLachlan) integrator. `MCLMCAdjustment::Unadjusted` is MCLMC (Robnik et al. 2023; Robnik & Seljak
