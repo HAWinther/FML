@@ -10,6 +10,9 @@ on:
 
 jobs:
   accuracy:
+    # Only master: the schedule always runs on the default branch (master); this also refuses a manual run on another
+    # branch
+    if: github.ref == 'refs/heads/master'
     runs-on: ubuntu-24.04
     timeout-minutes: 180
     env:
@@ -118,6 +121,7 @@ jobs:
   # Not FieldLevel (its gradient and Hermitian-symmetry checks need double precision grids) and not the
   # Einstein-Boltzmann solver's tests (they do not use the grids)
   single-precision:
+    if: github.ref == 'refs/heads/master'
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     env:
