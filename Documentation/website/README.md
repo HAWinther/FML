@@ -23,3 +23,4 @@ Table of contents: every page starts with a "Table of contents" heading and a `<
 (`<h1 class="entry-title" id="...">`), `1. ...`, `2. ...`, in the order of the sections on the page. When a section is
 added, add its entry at that position and renumber the ones after it.
 
+NB: Documentation/main.pdf is to be uploaded to the same directory as index.php. The PDFs in Report/ should be uploaded to a folder reports/ in the same directory as index.php
