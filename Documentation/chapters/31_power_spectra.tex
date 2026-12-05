@@ -101,7 +101,7 @@ overlap weights) equal on slabs and every pencil layout. Primordial non-Gaussian
 \section{Hybrid bias spectra}\label{sec:pk-hybrid}
 
 In the hybrid Lagrangian bias model \cite{Modi2020,Kokron2021,Zennaro2023} the tracer field is a sum of Lagrangian operators advected with the
-simulation particles,
+simulation particles (the theory, and the Zel'dovich and one-loop predictions of these spectra, are in \cref{sec:pt-hybrid}),
 \begin{equation}
 \delta_t(\bm k)=\sum_ab_a\mathcal O_a(\bm k),\qquad\mathcal O_a(\bm x)=\int\dd^3q\,\mathcal O_a(\bm q)\,\delta_D(\bm x-\bm q-\bm\Psi(\bm q)),
 \end{equation}
@@ -121,21 +121,15 @@ $\beta(k)=[1-\tanh((k-k_0)/\Delta k)]/2$ \cite{Kokron2022} (\param{hybridbias_ze
 Zel'dovich field of the initial conditions, without time stepping, which is cheap for averaging the control variate over many
 realizations.
 
-\paragraph*{Predictions.} \file{HybridBiasZeldovich.h} gives the resummed Zel'dovich prediction, $P_{ab}=\int\dd^3q\,e^{i\bm k\cdot\bm q}
-e^{-k_ik_jA_{ij}(q)/2}F_{ab}(\bm k,\bm q)$ with $F_{ab}$ polynomials in the correlators of the fields and the displacement; the angular structure is found by
-projecting kernel products on spherical harmonics, the part linear in the correlators is transformed analytically and the rest integrated numerically.
-\file{HybridBiasOneLoop.h} is one-loop CLEFT \cite{Carlson2013,Vlah2016,Chen2020} with the linear $A_{ij}$ resummed, following velocileptors term by term
-with Matsubara's $Q_n$, $R_n$ \cite{Matsubara2008} computed in $k$-space (so a sharp cut of $P(k)$ is handled exactly), extended to $\nabla^2\delta$.
-\file{HybridBiasOneLoopMG.h} solves the second- and third-order LPT kernels in time for $\mu(k,a)$ models, $f(R)$ and DGP with or without screening
-\cite{KoyamaTaruyaHiramatsu2009,Aviles2017}, including the transverse second-order displacement of scale-dependent growth.
-In \file{SimulationCode} \param{hybridbias_oneloop_kernels} chooses EdS kernels with the model's linear $P(k)$ or the
+\paragraph*{Predictions.} The Zel'dovich (\file{HybridBiasZeldovich.h}) and one-loop CLEFT predictions, also with modified-gravity
+kernels (\file{HybridBiasOneLoop.h}, \file{HybridBiasOneLoopMG.h}), are derived in \cref{sec:pt-za,sec:pt-cleft}. In
+\file{SimulationCode} \param{hybridbias_oneloop_kernels} chooses EdS kernels with the model's linear $P(k)$ or the
 model's own kernels, and \param{hybridbias_lpt_kmin} the lower limit of the $k$ integrals.
 
 \begin{validation}[Validation: hybrid bias]
-\file{tests/test_hybridbias.cpp}: the MG loop functions with GR in Einstein--de Sitter reproduce the EdS ones; the scale-dependent kernels $c_2$, $c_3$ agree
-with an independent Eulerian computation for $f(R)$ with and without screening, DGP and a $\mu(k,a)$ model; separate operator and displacement filters scale
-correctly. The one-loop spectra reduce to velocileptors to $10^{-6}$ for $F=1$, and the $\nabla^2\delta$ corrections agree with the difference between 2LPT
-and Zel'dovich particles to a few per cent. \file{tests/test_hybridbias_pencil.cpp}: slabs equal pencils.
+\file{tests/test_hybridbias.cpp}: separate operator and displacement filters scale correctly, and the measured spectra of 2LPT
+and Zel'dovich particles differ as the one-loop $\nabla^2\delta$ corrections predict, to a few per cent (the checks of the
+predictions themselves are in \cref{sec:pt-validation}). \file{tests/test_hybridbias_pencil.cpp}: slabs equal pencils.
 \end{validation}
 
 \subsection{Hybrid bias spectra in redshift space}\label{sec:pk-hybrid-rsd}
@@ -154,28 +148,9 @@ are not in them and enter a fit as counterterms $k^2\mu^{2n}P$ and stochastic te
 \code{compute_zeldovich_hybrid_bias_multipoles} gives the same for the Zel'dovich field of the same initial conditions (the
 lattice moved by $(1+f\hat{\bm n}\hat{\bm n})\bm\Psi^{(1)}$), the control variate.
 
-\paragraph*{Zel'dovich prediction.} In the Zel'dovich approximation $\bm\Psi_s=(\mathbb 1+f\hat{\bm n}\hat{\bm n})\bm\Psi$,
-so the redshift-space integral is the real-space one with the displacement wavevector $\bm K=(\mathbb 1+f\hat{\bm n}\hat{\bm n})\bm k$,
-$|\bm K|^2=k^2[1+f(f+2)\mu^2]$, in the exponent and the phase $e^{i\bm k\cdot\bm q}$; the angle of $\bm q$ about $\bm K$ is
-integrated analytically ($J_0$) and the rest numerically for every $(k,\mu)$, so the prediction is exact for the Zel'dovich field
-(\code{zeldovich_hybrid_bias_pkmu}, \code{zeldovich_hybrid_bias_multipoles} in \file{HybridBiasZeldovich.h}, with separate filters for the
-operators and the displacement). On large scales $P_{11}=(1+f\mu^2)^2P$, $P_{1\delta}=(1+f\mu^2)P$,
-$P_{1\nabla^2\delta}=-k^2(1+f\mu^2)P$, damped by $e^{-K^2\sigma^2}$.
-
-\paragraph*{One-loop prediction.} \cls{HybridBiasOneLoopRSD} (\file{HybridBiasOneLoopRSD.h}; \code{pkmu(f, nu, k)},
-\code{multipoles(f, k, ellmax)}) maps the components of \cls{LPTRedshiftSpace} (\cref{ch:perturbation-theory}) onto the 10 spectra
-without $\nabla^2\delta$, as in real space. For the 5 with $\nabla^2\delta=F(k)\delta_L$, $F=-k^2$, the $\delta_L$ terms are
-recomputed with $F$ on the operator leg (\code{LPTRedshiftSpace::operator_components}: $F$-weighted $Q$ and $R$ functions);
-$(\delta^2,\nabla^2\delta)$ and $(s^2,\nabla^2\delta)$ keep only the one-loop terms. The constant small-$q$ part of the
-$(\nabla^2\delta,\nabla^2\delta)$ term missing from the FFTLog grid is fixed by matching the linear value at $k=5\times10^{-3}\hMpc$.
-
-\begin{caveat}[The $\nabla^2\delta$ templates]
-The spectra with $\nabla^2\delta$ are dominated by the modes near the cut of the operator field: the loop terms change the
-$k^2P$ part of the template by tens of per cent ($P_{\delta\nabla^2\delta}/(-k^2P)=1.5$ at $f=0$ with a cutoff at $1\hMpc$, as in
-real space), and the zero-lag term $\langle\nabla^2\delta\,\Psi^{(1)}\Psi^{(2)}\rangle$, which picks up
-$(1+f\mu^2)(1+2f\mu^2)$, changes the sign of $P_{1\nabla^2\delta}$ along the line of sight for $f=0.8$. Compare with a
-measurement with the same cut and treat the amplitude of the $k^2P$ part as free (it is degenerate with $b_{\nabla^2}$ and the counterterms).
-\end{caveat}
+\paragraph*{Predictions.} The Zel'dovich prediction in redshift space, exact for the Zel'dovich field and so the exact mean of the
+control variate, and the one-loop prediction (\cls{HybridBiasOneLoopRSD}, built on \cls{LPTRedshiftSpace}) are in
+\cref{sec:pt-za,sec:pt-lpt-rsd}, with a caveat on the cutoff dependence of the $\nabla^2\delta$ templates.
 
 In \file{SimulationCode} \param{hybridbias_rsd} (with \param{hybridbias_rsd_ellmax}) writes the multipoles at each output, and with
 \param{hybridbias_zeldovich_field}, \param{hybridbias_zeldovich} and \param{hybridbias_oneloop} also those of the Zel'dovich field,
@@ -202,9 +177,7 @@ multipoles exactly, and for $\delta_2=(1+\beta\mu^2)\delta_1$ give $P_0/P=1+\bet
 $\mu$ of the modes); at $f=0$ the Zel'dovich monopoles equal the real-space spectra ($5\times10^{-15}$), and particles at
 $\bm q+\bm\Psi$ with velocities $\bm\Psi$ reproduce the Zel'dovich field in redshift space ($10^{-13}$); the Zel'dovich field
 ($64^3$, $500\Mpch$, $f=0.8$) against the mode-averaged prediction: mean $(\Delta/\sigma)^2=0.13$ for all 15 spectra and
-$\ell=0,2,4$ at $k<0.15\hMpc$; the Zel'dovich prediction against the no-loop components of \cls{LPTRedshiftSpace} (an independent
-calculation) to $1.4\times10^{-3}$; the one-loop prediction at $f=0$ against the real-space one ($1.2\times10^{-3}$, $2.4\times10^{-3}$
-with $\nabla^2\delta$) and with $F=1$ against the $\delta_L$ components. In a \file{SimulationCode} run ($64^3$ in $128\Mpch$)
+$\ell=0,2,4$ at $k<0.15\hMpc$ (the checks of the predictions themselves are in \cref{sec:pt-validation}). In a \file{SimulationCode} run ($64^3$ in $128\Mpch$)
 $P^\ell_{11}$ equals \param{pofk_multipole} exactly and \file{SnapshotAnalyzer} reproduces the multipoles to $10^{-5}$--$4\times10^{-4}$.
 Not yet: wide-angle terms for light cones and scale-dependent $f(k)$.
 \end{validation}

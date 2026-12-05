@@ -1,170 +1,543 @@
-\chapter{Perturbation theory}\label{ch:perturbation-theory}
-\chapterstatus{written}{2026-11-19}
+\chapter{Perturbation theory for power spectra}\label{ch:perturbation-theory}
+\chapterstatus{written}{2026-12-05}
 
-On mildly nonlinear scales the clustering of matter and tracers is described by perturbation theory. \fml{} has
-one-loop standard perturbation theory (SPT) of the matter, with a fast FFTLog algorithm and a direct quadrature
-reference, kernels solved in time for modified gravity, wiggle/no-wiggle decompositions for IR resummation, and four
-models of biased tracers in redshift space: the TNS model, CLASS-PT-style EFTofLSS, and the resummed Lagrangian and
-Eulerian expansions of velocileptors. All return spectra that can also be turned into correlation-function
-multipoles. The hybrid Lagrangian bias predictions (CLEFT, Zel'dovich) are with the measured spectra in
-\cref{ch:power-spectra}.
+On mildly nonlinear scales the clustering of matter and of biased tracers is described by perturbation theory. This
+chapter derives the one-loop predictions of \fml{} from one starting point, the equations of a pressureless fluid, in the two
+standard ways: \emph{Eulerian} perturbation theory expands the density and velocity fields at fixed position, and
+\emph{Lagrangian} perturbation theory expands the displacement of fluid elements. Both are carried to one loop, i.e.\ to
+second order in the linear power spectrum. \Cref{sec:pt-foundations} sets up the equations and lists the models,
+\cref{sec:pt-eulerian} is Eulerian perturbation theory of the matter, \cref{sec:pt-bias-rsd} adds biased tracers, redshift
+space and the resummation of the large-scale displacements, \cref{sec:pt-lagrangian} is Lagrangian perturbation theory
+of the power spectrum, including the hybrid bias predictions, and \cref{sec:pt-xi} the correlation-function multipoles.
+Displacement \emph{fields} on a grid, for initial conditions and reconstruction, are the subject of \cref{ch:lpt}.
 
 \begin{modulebox}{PerturbationTheory}
 Namespace \nsp{FML::PERTURBATION}: \file{OneLoop.h} (direct quadrature), \file{FastOneLoop.h} (FFTLog),
 \file{SPTKernels.h} ($F_n$, $G_n$, $Z_n$), \file{LoopIntegrals.h}, \file{MGOneLoop.h}, \file{NoWiggle.h}, \file{TNS.h},
-\file{EFTofLSS.h}, \file{LPTRedshiftSpace.h}, \file{LagrangianQFunctions.h}, \file{EPTRedshiftSpace.h},
-\file{CorrelationMultipoles.h}; FFTLog in \file{FFTLog/} (\cref{ch:numerics}).\par
-Documentation: \file{PerturbationTheory/README.md}, \file{CORRELATION_MULTIPOLES.md}, \file{CORRELATION_RESULTS.md}.
-Tests: \file{PerturbationTheory/tests}; reference fixtures from FAST-PT, CLASS-PT and velocileptors in \file{python/}.
+\file{EFTofLSS.h}, \file{EPTRedshiftSpace.h}, \file{LPTRedshiftSpace.h}, \file{LagrangianQFunctions.h},
+\file{CorrelationMultipoles.h}; FFTLog in \file{FFTLog/} (\cref{ch:numerics}). The hybrid bias predictions are in
+\file{ComputePowerSpectra/}: \file{HybridBiasZeldovich.h}, \file{HybridBiasOneLoop.h}, \file{HybridBiasOneLoopMG.h},
+\file{HybridBiasOneLoopRSD.h} (namespace \nsp{FML::CORRELATIONFUNCTIONS::HYBRIDBIAS}).\par
+Documentation: \file{PerturbationTheory/README.md}, \file{CORRELATION_MULTIPOLES.md}, \file{CORRELATION_RESULTS.md},
+\file{ComputePowerSpectra/HYBRID_BIAS_RSD.md}. Tests: \file{PerturbationTheory/tests}, \file{ComputePowerSpectra/tests};
+reference fixtures from FAST-PT, CLASS-PT, velocileptors and ReACT in \file{PerturbationTheory/python/}.
 \end{modulebox}
 
-\section{One-loop standard perturbation theory}\label{sec:pt-spt}
+%=======================================================================================================================
+\section{Foundations}\label{sec:pt-foundations}
+%=======================================================================================================================
 
-For a pressureless fluid in an Einstein--de Sitter universe the density and velocity divergence are expanded as
-$\delta(\vk)=\sum_n D^n\int F_n(\vq_1,\ldots,\vq_n)\delta_L(\vq_1)\cdots\delta_L(\vq_n)\,\delta_D(\vk-\textstyle\sum\vq_i)$,
-and similarly for $\theta$ with kernels $G_n$ \cite{Bernardeau2002}. With $\mu=\hat\vq\cdot\hat{\bm p}$,
+\subsection{The fluid equations}
+
+Before shell crossing cold dark matter is a single-stream pressureless fluid. With the density contrast $\delta$, the
+peculiar velocity $\bm v$ and the velocity divergence in units of the expansion rate,
+$\theta=-\nabla\cdot\bm v/(aHf)$ ($f=\dd\ln D/\dd\ln a$, so that $\theta=\delta$ in linear theory), the continuity, Euler
+and Poisson equations in Fourier space read, with $'=\dd/\dd\ln D$,
+\begin{align}
+\delta'(\vk)-\theta(\vk)&=\int_{\vk_{12}=\vk}\alpha(\vk_1,\vk_2)\,\theta(\vk_1)\delta(\vk_2),\label{eq:pt-continuity}\\
+\theta'(\vk)+\left(\frac{3\Om(a)}{2f^2}-1\right)\theta(\vk)-\frac{3\Om(a)}{2f^2}\delta(\vk)
+&=\int_{\vk_{12}=\vk}\beta(\vk_1,\vk_2)\,\theta(\vk_1)\theta(\vk_2),\label{eq:pt-euler}
+\end{align}
+where $\int_{\vk_{12}=\vk}=\int\frac{\dd^3k_1\dd^3k_2}{(2\pi)^3}\delta_D(\vk-\vk_1-\vk_2)$ and the mode couplings are
 \begin{equation}
-F_2(\vq,\bm p)=\frac57+\frac\mu2\left(\frac qp+\frac pq\right)+\frac27\mu^2,
+\alpha(\vk_1,\vk_2)=1+\frac{\vk_1\cdot\vk_2}{k_1^2},\qquad
+\beta(\vk_1,\vk_2)=\frac{|\vk_1+\vk_2|^2(\vk_1\cdot\vk_2)}{2k_1^2k_2^2}.\label{eq:pt-alphabeta}
 \end{equation}
-and the one-loop power spectrum is $P=P_L+P_{22}+P_{13}$ with
+In an Einstein--de Sitter universe $\Om/f^2=1$ and the time dependence separates exactly; for $\Lambda$CDM the same
+separation, with $D(a)$ in place of $a$, is accurate to better than a per cent and is what the EdS-kernel models below assume.
+Modified gravity and dark energy change the Poisson term and add nonlinear sources (\cref{sec:pt-mg}).
+
+\subsection{Eulerian and Lagrangian variables}
+
+In the Lagrangian picture a fluid element starting at $\vq$ is at $\vx(\vq,t)=\vq+\bm\Psi(\vq,t)$ and mass conservation
+$(1+\delta(\vx))\dd^3x=\dd^3q$ gives
+\begin{equation}
+\delta(\vk)=\int\dd^3q\,e^{-i\vk\cdot\vq}\left(e^{-i\vk\cdot\bm\Psi(\vq)}-1\right).\label{eq:pt-lagrangian-map}
+\end{equation}
+The power spectrum is then a two-point function of the displacement \emph{difference} $\bm\Delta=\bm\Psi(\vq_1)-\bm\Psi(\vq_2)$,
+\begin{equation}
+P(k)=\int\dd^3q\,e^{i\vk\cdot\vq}\left\langle e^{i\vk\cdot\bm\Delta}\right\rangle,\qquad \vq=\vq_1-\vq_2,\label{eq:pt-lagrangian-pk}
+\end{equation}
+(dropping a $\delta_D(\vk)$). Expanding the exponential to a fixed order in $\bm\Psi$ recovers Eulerian perturbation
+theory; keeping the Gaussian linear part of $\langle e^{i\vk\cdot\bm\Delta}\rangle$ in the exponent resums the large-scale
+displacements, which damps the BAO and makes the Lagrangian results better behaved at high $k$ (\cref{sec:pt-lagrangian}).
+
+\subsection{The models}
+
+\begin{table}[ht]
+\centering\small
+\begin{tabularx}{\linewidth}{>{\raggedright\arraybackslash}X l l >{\raggedright\arraybackslash}p{0.3\linewidth}}
+\toprule
+Model & Space & Tracers & Header \\
+\midrule
+One-loop SPT, fast or direct (\cref{sec:pt-spt}) & real & matter & \file{FastOneLoop.h}, \file{OneLoop.h} \\
+Kernels solved in time, modified gravity (\cref{sec:pt-mg}) & real & matter & \file{MGOneLoop.h} \\
+TNS (\cref{sec:pt-tns}) & redshift & Eulerian bias & \file{TNS.h} \\
+EFTofLSS, as CLASS-PT (\cref{sec:pt-eft}) & redshift & Eulerian bias & \file{EFTofLSS.h} \\
+IR-resummed EPT (REPT), as velocileptors (\cref{sec:pt-rept}) & redshift & Eulerian bias & \file{EPTRedshiftSpace.h} \\
+Zel'dovich hybrid bias (\cref{sec:pt-za}) & both & Lagrangian & \file{HybridBiasZeldovich.h} \\
+One-loop CLEFT hybrid bias, also modified gravity (\cref{sec:pt-cleft}) & both & Lagrangian & \file{HybridBiasOneLoop.h}, \file{HybridBiasOneLoopMG.h}, \file{HybridBiasOneLoopRSD.h} \\
+One-loop LPT, as velocileptors (\cref{sec:pt-lpt-rsd}) & redshift & Lagrangian bias & \file{LPTRedshiftSpace.h} \\
+\bottomrule
+\end{tabularx}
+\caption{The perturbation-theory models. All take the linear $P_L(k)$ at the redshift of interest ($k$ in $\hMpc$, $P$
+in $(\Mpch)^3$); the redshift-space models also take the growth rate $f$ and, where relevant, the Alcock--Paczynski
+parameters.}
+\label{tab:pt-models}
+\end{table}
+
+%=======================================================================================================================
+\section{Eulerian perturbation theory}\label{sec:pt-eulerian}
+%=======================================================================================================================
+
+\subsection{Kernels and the one-loop power spectrum}\label{sec:pt-spt}
+
+With EdS time dependence the growing-mode solution of \cref{eq:pt-continuity,eq:pt-euler} is \cite{Goroff1986,Bernardeau2002}
+\begin{equation}
+\delta(\vk)=\sum_{n\ge1}D^n\int_{\vk_{1\cdots n}=\vk}F_n(\vk_1,\ldots,\vk_n)\,\delta_L(\vk_1)\cdots\delta_L(\vk_n),\qquad
+\theta(\vk)=\sum_{n\ge1}D^n\int_{\vk_{1\cdots n}=\vk}G_n\,\delta_L\cdots\delta_L,
+\end{equation}
+with $F_1=G_1=1$ and the recursion (before symmetrization)
+\begin{align}
+F_n&=\sum_{m=1}^{n-1}\frac{G_m}{(2n+3)(n-1)}
+\Big[(2n+1)\,\alpha(\bm p_1,\bm p_2)F_{n-m}+2\beta(\bm p_1,\bm p_2)G_{n-m}\Big],\\
+G_n&=\sum_{m=1}^{n-1}\frac{G_m}{(2n+3)(n-1)}
+\Big[3\alpha(\bm p_1,\bm p_2)F_{n-m}+2n\,\beta(\bm p_1,\bm p_2)G_{n-m}\Big],
+\end{align}
+where $G_m$ takes the first $m$ wave vectors and $F_{n-m}$, $G_{n-m}$ the remaining ones, with sums
+$\bm p_1=\vk_1+\cdots+\vk_m$ and $\bm p_2=\vk_{m+1}+\cdots+\vk_n$. At second order, with $\mu=\hat\vk_1\cdot\hat\vk_2$,
+\begin{equation}
+F_2(\vk_1,\vk_2)=\frac57+\frac\mu2\left(\frac{k_1}{k_2}+\frac{k_2}{k_1}\right)+\frac27\mu^2,\qquad
+G_2(\vk_1,\vk_2)=\frac37+\frac\mu2\left(\frac{k_1}{k_2}+\frac{k_2}{k_1}\right)+\frac47\mu^2.\label{eq:pt-F2G2}
+\end{equation}
+\file{SPTKernels.h} evaluates the symmetrized $F_n$, $G_n$ ($n\le3$) from the recursion for arbitrary wave vectors.
+For Gaussian initial conditions the one-loop power spectrum is $P=P_L+P_{22}+P_{13}$ with
 \begin{equation}
 P_{22}(k)=2\int\frac{\dd^3q}{(2\pi)^3}F_2^2(\vq,\vk-\vq)P_L(q)P_L(|\vk-\vq|),\qquad
-P_{13}(k)=6P_L(k)\int\frac{\dd^3q}{(2\pi)^3}F_3(\vk,\vq,-\vq)P_L(q),
+P_{13}(k)=6P_L(k)\int\frac{\dd^3q}{(2\pi)^3}F_3(\vk,\vq,-\vq)P_L(q).\label{eq:pt-p22p13}
 \end{equation}
-($P_{13}$ includes the full factor 6; no further factor 2). Time dependence enters through the supplied $P_L(k,z)$.
+$P_{13}$ includes the full factor 6 (no further factor 2). The angular integral of $F_3$ is analytic and leaves
+\begin{equation}
+P_{13}(k)=\frac{k^3P_L(k)}{252(2\pi)^2}\int_0^\infty\dd r\,P_L(kr)\left[\frac{12}{r^2}-158+100r^2-42r^4
++\frac{3}{r^3}(r^2-1)^3(7r^2+2)\ln\left|\frac{1+r}{1-r}\right|\right],\label{eq:pt-p13-kernel}
+\end{equation}
+with $r=q/k$. The loops are ordinary SPT: no counterterms, bias, redshift-space terms or IR resummation (those are added in
+\cref{sec:pt-bias-rsd}); the redshift dependence enters only through the supplied $P_L(k,z)$, and the loops scale as its
+amplitude squared.
 
-\paragraph*{Fast algorithm} \cite{Schmittfull2016,McEwen2016}. With
-$X_\ell^n(r)=\int\dd q\,q^{n+2}P(q)j_\ell(qr)/(2\pi^2)$, the configuration-space $P_{22}$ integrand is a sum of
-products,
+\paragraph*{Fast algorithm} \cite{Schmittfull2016,McEwen2016}. Expanding $F_2^2$ in Legendre polynomials of $\mu$ turns
+$P_{22}$ into a sum of products in configuration space of the transforms
+$X_\ell^n(r)=\int\dd q\,q^{n+2}P_L(q)j_\ell(qr)/(2\pi^2)$:
 \begin{multline}
-\xi_{22}=\tfrac{1219}{735}(X_0^0)^2+\tfrac13X_0^{-2}X_0^2-\tfrac{124}{35}X_1^{-1}X_1^1+\tfrac{1342}{1029}(X_2^0)^2
+\xi_{22}(r)=\tfrac{1219}{735}(X_0^0)^2+\tfrac13X_0^{-2}X_0^2-\tfrac{124}{35}X_1^{-1}X_1^1+\tfrac{1342}{1029}(X_2^0)^2
 +\tfrac23X_2^{-2}X_2^2\\-\tfrac{16}{35}X_3^{-1}X_3^1+\tfrac{64}{1715}(X_4^0)^2,
 \end{multline}
-and $P_{22}=4\pi\int\dd r\,r^2j_0(kr)\xi_{22}(r)$, all by FFTLog on a common grid. $P_{13}$ is a logarithmic
-convolution with a bounded kernel $K(r)=r^2Z(r)$,
-$P_{13}(k)=\frac{k^2P(k)}{1008\pi^2}\int\dd\ln q\,qP(q)K(q/k)$, a Toeplitz product evaluated with FFTW
-($K(0)=-168$, $K(1)=-88$, $K(\infty)=-488/5$). The cost is $\mathcal O(N\log N)$. \code{FastEdS::evaluate} requires a
-uniformly log-spaced $k$ (at least 64 points), applies FAST-PT's taper $x-\sin(2\pi x)/2\pi$ to the ends for $P_{22}$,
-does no power-law extrapolation, and always spot-checks at least three output modes against the direct quadrature
-(the worst relative error is returned).
+and $P_{22}(k)=4\pi\int\dd r\,r^2j_0(kr)\xi_{22}(r)$, all by FFTLog on a common grid. On a logarithmic grid
+\cref{eq:pt-p13-kernel} is a convolution, $P_{13}(k)=\frac{k^2P_L(k)}{1008\pi^2}\int\dd\ln q\,qP_L(q)K(q/k)$ with a bounded
+kernel ($K(0)=-168$, $K(1)=-88$, $K(\infty)=-488/5$), evaluated as a zero-padded (linear, not circular) FFT. The cost is
+$\mathcal O(N\log N)$. \code{FastEdS::evaluate} requires a uniformly log-spaced $k$ (at least 64 points) and does no
+power-law extrapolation. The $X_\ell^n$ of an abruptly truncated spectrum ring and $P_{22}$ is a cancellation among their
+products, so the input is tapered over the outer 10\% of its logarithmic range with FAST-PT's window $x-\sin(2\pi x)/2\pi$
+(without it $P_{22}$ is off by a factor $\sim5$ at $k=0.1\hMpc$ for an Eisenstein--Hu spectrum). Every call spot-checks at
+least three output modes against the direct quadrature and throws if they disagree.
 
-\paragraph*{Direct quadrature and custom kernels.} \code{direct_one_loop} integrates $P_{22}$ over the triangle domain
-in $(q,|\vk-\vq|)$ and $P_{13}$ over $q$ with composite logarithmic Gauss--Legendre quadrature, without FFTW. Any
-scale-dependent kernels can be supplied as callbacks for $F_2(q,p,\mu)$ and the collapsed $F_3(k,q,\mu)$.
-\file{SPTKernels.h} generates $F_n$, $G_n$ ($n\le3$) from the recursion and the redshift-space kernels $Z_n$ of biased
-tracers mechanically from $\delta_s=\sum_m\frac{1}{m!}\mathcal F[(-ik_zu_z)^m(1+\delta_g)]$; \file{LoopIntegrals.h} is the
-quadrature engine (log Gauss--Legendre segments broken at the kinematic points, Gauss--Chebyshev in the azimuth,
-$\mu$-dependence recovered as polynomials in $\mu^2$).
+\paragraph*{Direct quadrature and custom kernels.} \code{direct_one_loop} (\file{OneLoop.h}, no FFTW) integrates $P_{22}$
+over the triangle $(q,|\vk-\vq|)$ and $P_{13}$ over $q$ with composite logarithmic Gauss--Legendre quadrature. Any
+isotropic kernels can be supplied as callbacks for $F_2(q,p,\mu)$ and the collapsed $F_3(k,q,\mu)$, e.g.\ for scale-dependent
+growth. \file{LoopIntegrals.h} is the general engine used by TNS and EFTofLSS: $P_{22}$-type integrals with log Gauss--Legendre
+segments broken at the kinematic points and Gauss--Chebyshev in the azimuth, $P_{13}$-type integrals as scale-free angular
+kernels on fixed $r=q/k$ nodes, and the $\mu$ dependence recovered as polynomials in $\mu^2$.
 
-\begin{validation}[Validation: one loop]
-Direct quadrature against stored FAST-PT 4.1.1 \code{one_loop_dd} to $10^{-3}$ for an Eisenstein--Hu spectrum at
-$k=0.02$--$1\hMpc$; fast against direct; the analytic $P_{13}$ kernel limits.
-\end{validation}
+\begin{cppcode}[One-loop SPT]
+#include <FML/PerturbationTheory/FastOneLoop.h>
+using namespace FML::PERTURBATION;
+FastEdS workspace;  FastOptions options;            // taper, padding, reference checks
+auto r = workspace.evaluate(k, P_lin, kmin_out, kmax_out, options);
+// r.k, r.linear, r.p22, r.p13, r.total, r.max_reference_relative_error
+\end{cppcode}
 
-\section{Modified-gravity kernels}\label{sec:pt-mg}
+\subsection{Kernels solved in time: modified gravity}\label{sec:pt-mg}
 
-\file{MGOneLoop.h} solves the kernels $F_1$, $F_2$, $F_3$ numerically in time for every loop node
-\cite{KoyamaTaruyaHiramatsu2009,BoseKoyama2016}, for a background $E(a)$, a linear modification $\mu(k,a)$ and the
-screening sources $\gamma_2$, $\gamma_3$ of the scalar field equation: GR on any background (\code{mg_lcdm}), Hu--Sawicky
-$f(R)$ with $n=1$ (\code{mg_hu_sawicki}), normal-branch DGP (\code{mg_ndgp}) or any \cls{MGKernelModel}. The kernels are
-evolved with RK4 in $\ln a$ from $a=10^{-5}$, so $P_0=P_L/F_1^2$ uses the model's own linear growth. It provides $k_*$ of
-the halo-model reaction (\cref{sec:hm-react}). For $f(R)$ the third-order screening term $\gamma_3$ is the correct one;
-ReACT's is $1/3$ of it. A model can give the clustering density as a function of time (\code{Omega_source_of_a}, in place of
-$\Omega_{m,0}a^{-3}/E^2$) and an extra friction $\Gamma(a)$ (\code{friction}: $2+\dd\ln E/\dd\ln a\to2+\dd\ln E/\dd\ln a+\Gamma$),
-as for the coupled dark matter of coupled quintessence and the Fading Dark Sector.
-
-\begin{validation}[Validation: modified-gravity loops]
-EdS reproduces \file{OneLoop.h} ($6\times10^{-4}$ of the loop); $|f_{R0}|=10^{-10}$ and $\Om_{rc}=10^{-8}$ give GR; the
-$f(R)$ $\gamma_2$, $\gamma_3$ match the exact expansion of the field perturbation; against ReACT's one-loop $P(k_0=0.06)$ to
-$4\times10^{-3}$ and the real--pseudo difference to 0.7\% (nDGP) and 3\% (f(R), with ReACT's $\gamma_3$).
-\end{validation}
-
-\section{Wiggle/no-wiggle decomposition}\label{sec:pt-nowiggle}
-
-IR resummation damps the BAO wiggles by the large-scale displacements, which requires splitting $P_L=P_{\rm nw}+P_{\rm w}$
-(\file{NoWiggle.h}):
+When gravity is modified the time and scale dependence no longer separate and the kernels must be solved numerically
+\cite{Taruya2014,BoseKoyama2016}. \file{MGOneLoop.h} integrates, in $'=\dd/\dd\ln a$ and with $\theta=-\nabla\cdot\bm v/(aH)$,
+\begin{align}
+\delta'(\vk)-\theta(\vk)&=\int_{\vk_{12}=\vk}\alpha(\vk_1,\vk_2)\,\theta_1\delta_2,\\
+\theta'(\vk)+\left(2+\frac{\dd\ln E}{\dd\ln a}+\Gamma(a)\right)\theta(\vk)&-\frac32\Om(a)\,\mu(k,a)\,\delta(\vk)\nonumber\\
+=\int_{\vk_{12}=\vk}\Big[\beta(\vk_1,\vk_2)\,\theta_1\theta_2&+\gamma_2(\vk_1,\vk_2)\,\delta_1\delta_2\Big]
++\int_{\vk_{123}=\vk}\gamma_3(\vk_1,\vk_2,\vk_3)\,\delta_1\delta_2\delta_3,
+\end{align}
+for a background $E(a)=H/H_0$, the linear modification $\mu=G_{\rm eff}/G$ of the Poisson equation and the second- and
+third-order sources $\gamma_2$, $\gamma_3$ of the scalar field (its screening), with an optional extra friction $\Gamma(a)$ and
+clustering density $\Om(a)$ (for CDM coupled to a scalar, as in coupled quintessence and the Fading Dark Sector). The models are:
 \begin{itemize}
-\item The discrete sine transform method, \code{nowiggle_dst}: the BAO bump in the DST of $\ln(kP)$ on a linear grid is
-      cut out and interpolated over. It follows Hamann et al.\ and Wallisch (\arxiv{1810.02800}) and ports velocileptors'
-      \code{pnw_dst}, with a more robust detection of the bump.
-\item \code{nowiggle_gaussian}: a reference shape (e.g.\ the Eisenstein--Hu no-wiggle spectrum \cite{EisensteinHu1998})
-      times the Gaussian-smoothed ratio $P/P_{\rm ref}$ in $\ln k$ (as HMcode-2020);
-\item \code{nowiggle_savgol}: a Savitzky--Golay filter (velocileptors' REPT default);
-\item \code{nowiggle_classpt}: CLASS-PT's DST split, for \file{EFTofLSS.h}.
+\item \code{mg_lcdm}: GR on a flat $\Lambda$CDM background, $\mu=1$, $\gamma_2=\gamma_3=0$.
+\item \code{mg_hu_sawicki}: Hu--Sawicki $f(R)$ with $n=1$ in the large-curvature limit \cite{KoyamaTaruyaHiramatsu2009}.
+      Expanding the scalar-field equation $\delta R=M_1\delta f_R+\tfrac12M_2\delta f_R^2+\tfrac16M_3\delta f_R^3$ gives
+      $\Pi(k)=(k/a)^2+M_1/3$, $\mu=1+(k/a)^2/(3\Pi(k))$ and
+      \begin{equation}
+      \gamma_2=-\frac{(k/a)^2M_2\,s^2}{12H^2\,\Pi(k)\Pi(k_1)\Pi(k_2)},\qquad
+      \gamma_3=\frac{(k/a)^2\,s^3\left[M_2^2/\Pi(k_{23})-M_3\right]}{36H^2\,\Pi(k)\Pi(k_1)\Pi(k_2)\Pi(k_3)},
+      \end{equation}
+      $s=H_0^2\Om a^{-3}$, with $\gamma_3$ averaged over the three ways of pairing its arguments ($k_{23}=|\vk_2+\vk_3|$).
+\item \code{mg_ndgp}: normal-branch DGP with the Vainshtein nonlinearity, $\mu=1+1/(3\beta(a))$,
+      $\beta=1+\frac{E}{\sqrt{\Omega_{rc}}}\big(1+\frac13\frac{\dd\ln E}{\dd\ln a}\big)$, and
+      $\gamma_2\propto-\big[1-(\hat\vk_1\cdot\hat\vk_2)^2\big]/\beta^3$.
+\item any \cls{MGKernelModel} with user-supplied $E$, $\mu$, $\gamma_2$, $\gamma_3$.
 \end{itemize}
-The Gaussian-EH method is the cleanest when the cosmology is known (residual wiggles 0.05\% against 0.7\% for DST);
-DST needs only $P$; the Savitzky--Golay filter leaves $\sim2\%$ wiggles.
+The kernels $F_1$, $F_2$, $F_3$ are evolved with RK4 in $\ln a$ from $a=10^{-5}$ for every node of the loop integrals,
+and $P=P_L+P_{22}+P_{13}$ as in \cref{eq:pt-p22p13} with $P_0=P_L/F_1^2$, so the model's own linear growth is used. It
+provides $k_*$ of the halo-model reaction (\cref{sec:hm-react}); there the pseudo spectrum uses the GR kernels on the same
+background. For $f(R)$ the third-order term above is the correct one; ReACT's is $1/3$ of it (\code{react_gamma3}
+reproduces ReACT for comparisons).
 
-\section{Redshift-space models of biased tracers}\label{sec:pt-rsd}
+\begin{cppcode}[One loop with modified-gravity kernels]
+#include <FML/PerturbationTheory/MGOneLoop.h>
+using namespace FML::PERTURBATION;
+auto model = mg_hu_sawicki(1e-5, OmegaM, Omega_cb);      // or mg_ndgp(...), mg_lcdm(...)
+std::vector<double> a = {1.0 / 3.0, 0.5, 1.0};            // increasing
+auto P = [&](double k, size_t i) { return P_lin_at(k, a[i]); };
+auto Ploop = mg_one_loop(model, 0.06, a, P);              // P_L + P22 + P13 at each a
+\end{cppcode}
 
-\subsection{The TNS model}
+%=======================================================================================================================
+\section{Biased tracers, redshift space and IR resummation}\label{sec:pt-bias-rsd}
+%=======================================================================================================================
 
-\file{TNS.h} implements the model of Taruya, Nishimichi and Saito \cite{Taruya2010} with one-loop SPT and the nonlinear
-bias of McDonald and Roy \cite{McDonaldRoy2009}:
+\subsection{Eulerian bias}\label{sec:pt-bias}
+
+To one loop the tracer density is the most general expansion in the operators allowed by the equivalence principle
+\cite{McDonaldRoy2009,Desjacques2018}. \fml{} uses the basis of CLASS-PT \cite{Ivanov2020},
 \begin{equation}
-P_s(k,\mu)=D_{\rm FoG}(k\mu f\sigma_v)\left[P_{g,\delta\delta}+2f\mu^2P_{g,\delta\theta}+f^2\mu^4P_{\theta\theta}+A(k,\mu)+B(k,\mu)\right]+N,
+\delta_g=b_1\delta+\frac{b_2}{2}\delta^2+b_{\mathcal G_2}\mathcal G_2(\Phi_g)+b_{\Gamma_3}\Gamma_3,\qquad
+\mathcal G_2(\Phi)=(\partial_i\partial_j\Phi)^2-(\nabla^2\Phi)^2,\qquad\Gamma_3=\mathcal G_2(\Phi_g)-\mathcal G_2(\Phi_v),
+\label{eq:pt-eulerian-bias}
 \end{equation}
-with Lorentzian, Gaussian or no Fingers-of-God damping, and the correction terms $A$ and $B$ tabulated as coefficients of
-$f^nb_1^{m-n}\mu^{2j}$ so that $f$ and $b_1$ vary without recomputing loops. Validation against FAST-PT 4.1.1: $P_{\delta\delta}$
-to $7\times10^{-5}$, the bias terms to $3\times10^{-4}$, $A+B$ to $2\times10^{-3}$ of the largest coefficient.
+with $\nabla^2\Phi_g=\delta$, $\nabla^2\Phi_v=\theta$. At second order $\mathcal G_2$ has the kernel
+$\sigma^2(\vk_1,\vk_2)=(\hat\vk_1\cdot\hat\vk_2)^2-1$. TNS uses the equivalent McDonald--Roy parameters
+$b_2$, $b_{s^2}$, $b_{3\rm nl}$ (local Lagrangian values $b_{s^2}=-\frac47(b_1-1)$, $b_{3\rm nl}=\frac{32}{315}(b_1-1)$).
 
-\subsection{EFTofLSS (CLASS-PT)}
+\subsection{Redshift space}\label{sec:pt-rsd}
 
-\file{EFTofLSS.h} computes the one-loop EFTofLSS multipoles $P_0$, $P_2$, $P_4$ of biased tracers with IR resummation in
-the model and conventions of CLASS-PT \cite{Ivanov2020,Chudaykin2020}: bias $b_1$, $b_2$, $b_{\mathcal G_2}$,
-$b_{\Gamma_3}$, counterterms $c_0$, $c_2$, $c_4$, $b_4$ and stochastic $P_{\rm shot}$, $a_0$, $a_2$. The 12 bias-monomial
-tables and counterterm templates are computed once, so the multipoles are a cheap linear combination. The IR
-resummation reproduces CLASS-PT's (its no-wiggle split, $\Sigma^2$ and $\delta\Sigma^2$ below $k_S=0.2\hMpc$, damping of the
-tree, loops and counterterms). Validation: every monomial in $\ell=0,2,4$ against CLASS-PT for $k=0.005$--$0.3\hMpc$ to
-$1.3\times10^{-3}$ of the column's maximum (mostly $10^{-4}$).
+Peculiar velocities move a tracer along the line of sight $\hat{\bm n}$ to $\bm s=\vx+\hat{\bm n}\,u_z$, $u_z=\hat{\bm n}\cdot\bm v/(aH)$.
+Number conservation gives, in the plane-parallel limit,
+\begin{equation}
+\delta_s(\vk)=\sum_{m\ge0}\frac{1}{m!}\int\dd^3x\,e^{-i\vk\cdot\vx}\,(-ik_zu_z(\vx))^m\big(1+\delta_g(\vx)\big)-\delta_D(\vk),
+\end{equation}
+so that with $\mu=\hat\vk\cdot\hat{\bm n}$ the redshift-space kernels of a biased tracer are
+\begin{align}
+Z_1(\vk)&=b_1+f\mu^2,\\
+Z_2(\vk_1,\vk_2)&=b_1F_2+f\mu^2G_2+\frac{f\mu k}{2}\left[\frac{\mu_1}{k_1}(b_1+f\mu_2^2)+\frac{\mu_2}{k_2}(b_1+f\mu_1^2)\right]
++\frac{b_2}{2}+b_{\mathcal G_2}\sigma^2(\vk_1,\vk_2),
+\end{align}
+$\mu_i=\hat\vk_i\cdot\hat{\bm n}$, and the linear result is Kaiser's \cite{Kaiser1987}, $P_s(k,\mu)=(b_1+f\mu^2)^2P_L(k)$.
+\file{SPTKernels.h} derives $Z_1$, $Z_2$ and $Z_3$ mechanically from the expansion above rather than typing them in ($Z_2$ also
+in closed form \cite{Scoccimarro1999}; the two agree to $10^{-15}$). The one-loop $P_s$ has the form of \cref{eq:pt-p22p13}
+with $F_n\to Z_n$:
+\begin{equation}
+P_s(k,\mu)=Z_1^2P_L+2\int\frac{\dd^3q}{(2\pi)^3}Z_2^2(\vq,\vk-\vq)P_L(q)P_L(|\vk-\vq|)+6Z_1(\vk)P_L(k)\int\frac{\dd^3q}{(2\pi)^3}Z_3(\vk,\vq,-\vq)P_L(q).
+\label{eq:pt-rsd-oneloop}
+\end{equation}
+The multipoles are $P_\ell(k)=\frac{2\ell+1}{2}\int_{-1}^1\dd\mu\,P_s(k,\mu)\mathcal L_\ell(\mu)$, $\ell=0,2,4$.
 
-\subsection{Resummed Lagrangian perturbation theory}
+\subsection{The TNS model}\label{sec:pt-tns}
 
-\file{LPTRedshiftSpace.h} gives $P(k,\mu)$ and $P_{0,2,4}$ of biased tracers in one-loop LPT with the long-wavelength
-displacements resummed (Chen, Vlah, Castorina and White \cite{Chen2021}), a port of velocileptors'
-\code{lpt_rsd_fftw.py}. The Lagrangian bias expansion $\delta_t=1+b_1\delta+\frac{b_2}{2}\delta^2+b_ss^2+b_3\mathcal O_3$ comes
-with counterterms $(\alpha_0+\alpha_2\mu^2+\alpha_4\mu^4+\alpha_6\mu^6)k^2P_{\rm ct}$ and stochastic terms
-$s_n+s_{n2}k^2\mu^2+s_{n4}k^4\mu^4$; the 19 multipole columns (with Alcock--Paczynski parameters) are bias independent.
-velocileptors' defaults are not converged in the angular series (0.8\% in $P_0$, 4\% in $P_2$ at $k=0.2\hMpc$), so the
-defaults here are higher ($j_n=n_{\max}=10$, $N=1024$). Validation: velocileptors with its settings to $7\times10^{-9}$;
-the redshift-space Zel'dovich $P(k,\mu)$ against direct integration (0.02--0.12\%); $f=0$ against the real-space CLEFT of
-\cref{ch:power-spectra} ($2\times10^{-4}$); the Kaiser limit. \code{operator_components} gives the $\delta_L$ terms with a
-weight $F(k)$ on the operator leg ($F=-k^2$ for $\nabla^2\delta_L$), used by the redshift-space hybrid bias prediction
-(\cref{sec:pk-hybrid-rsd}).
+The model of Taruya, Nishimichi and Saito \cite{Taruya2010} keeps the nonperturbative damping of the velocity dispersion
+(Fingers of God) as a phenomenological factor and the leading corrections from the density--velocity coupling,
+\begin{equation}
+P_s(k,\mu)=D_{\rm FoG}(k\mu f\sigma_v)\Big[P_{g,\delta\delta}+2f\mu^2P_{g,\delta\theta}+f^2\mu^4P_{\theta\theta}+A(k,\mu)+B(k,\mu)\Big]+N,
+\end{equation}
+with one-loop SPT spectra, the McDonald--Roy bias \cite{McDonaldRoy2009}, a Lorentzian, Gaussian or no $D_{\rm FoG}$, and
+\begin{equation}
+B(k,\mu)=(k\mu f)^2\int\frac{\dd^3p}{(2\pi)^3}F(\bm p)F(\vk-\bm p),\qquad
+F(\bm p)=\frac{p_z}{p^2}\left[P_{\delta\theta}(p)+f\frac{p_z^2}{p^2}P_{\theta\theta}(p)\right],
+\end{equation}
+and $A(k,\mu)$ the corresponding integral over the tree-level density--velocity bispectrum. \file{TNS.h} tabulates $A$ and
+$B$ as coefficients of $f^nb_1^{m-n}\mu^{2j}$, so $f$, the bias and $\sigma_v$ vary without recomputing loops.
 
-\subsection{IR-resummed Eulerian perturbation theory}
+\subsection{EFTofLSS}\label{sec:pt-eft}
 
-\file{EPTRedshiftSpace.h} is velocileptors' REPT \cite{Chen2020}: the one-loop $P(k,\mu)$ from the velocity moments, with
-the wiggle part of every term damped by $\exp[-k^2\Sigma^2(1+f(2+f)\mu^2)/2]$, $\Sigma^2=X(r_{\rm bao})+Y(r_{\rm bao})/3$ of
-the no-wiggle spectrum, and Eulerian bias. The default no-wiggle method is DST and the default grid wider than
-velocileptors', whose grid is not converged (0.5\% at $k=0.5\hMpc$). Validation: velocileptors to $10^{-8}$ on its grid;
-$f=0$, $b_1=1$ without wiggles against direct one-loop SPT ($6\times10^{-5}$). \code{table_at_mu_scaled} and
-\code{multipole_components_scaled} are velocileptors' \code{ept_fullresum_varyDz_nu_fftw} (used by DESI's DR1 full-shape
-likelihood, \cref{sec:fit-cosmology}): the loops of the object scaled by $D^4$, the linear terms and counterterms from the
-linear $P_{cb}$ and its no-wiggle part at another redshift, $\Sigma^2$ scaled by $D^2$ and a scale-dependent growth rate
-$f(k)$; equal to velocileptors to $10^{-8}$.
+In the effective field theory of large-scale structure \cite{Baumann2012,Carrasco2012} the effect of small, nonperturbative
+scales on the one-loop result is absorbed by counterterms $\propto k^2P_L$, and that of the tracers' stochasticity by
+noise terms. \file{EFTofLSS.h} computes \cref{eq:pt-rsd-oneloop} with the bias \cref{eq:pt-eulerian-bias}, IR resummed
+(\cref{sec:pt-ir}), and per multipole, as CLASS-PT \cite{Ivanov2020,Chudaykin2020},
+\begin{align}
+P_0&\mathrel{+}=-2c_0\left[k^2P_{\rm IR}\right]_0+P_{\rm shot}+\left(a_0+\tfrac{a_2}{3}\right)\left(\frac{k}{0.45\hMpc}\right)^2,\nonumber\\
+P_2&\mathrel{+}=-2c_2\left[f\mu^2k^2P_{\rm IR}\right]_2+\tfrac23a_2\left(\frac{k}{0.45\hMpc}\right)^2,\qquad
+P_4\mathrel{+}=-2c_4\left[f^2\mu^4k^2P_{\rm IR}\right]_4,
+\end{align}
+($[x]_\ell$ the Legendre multipole of $x$), and the next-to-leading Fingers-of-God counterterm
+$P_\ell\mathrel{+}=-\frac{35}{8}b_4f^2k^2C_\ell(f,b_1)\left[f^2\mu^4k^2P_{\rm IR}\right]_4$ with
+$C_0=\frac{f^2}{9}+\frac{2fb_1}{7}+\frac{b_1^2}{5}$, $C_2=\frac{4}{693}(70f^2+165fb_1+99b_1^2)$,
+$C_4=\frac{8}{5005}(210f^2+390fb_1+143b_1^2)$. The 12 bias-monomial tables and the counterterm templates are computed once,
+so the multipoles for any bias are a cheap linear combination. The $P_{13}$ terms $\propto b_2$ and $b_1b_2$ are
+proportional to $P_L$ and renormalize $b_1$, so they are dropped, and the $k\to0$ constant of the $b_2^2$ term (a shot
+noise) is subtracted.
+
+\subsection{IR resummation and the no-wiggle spectrum}\label{sec:pt-ir}
+
+Long-wavelength displacements shift the BAO feature by $\sim10\Mpch$, which Eulerian perturbation theory treats as a
+small parameter although it is not. Resumming them \cite{Senatore2015,IvanovSibiryakov2018} damps only the oscillating
+part of the spectrum, so it needs the split $P_L=P_{\rm nw}+P_{\rm w}$ into a smooth part and the wiggles. At leading order
+\begin{equation}
+P_{\rm IR}(k)=P_{\rm nw}(k)+e^{-k^2\Sigma^2}\left(1+k^2\Sigma^2\right)P_{\rm w}(k),\qquad
+\Sigma^2=\frac{1}{6\pi^2}\int_0^{k_S}\dd q\,P_{\rm nw}(q)\left[1-j_0(qr_{\rm bao})+2j_2(qr_{\rm bao})\right],
+\label{eq:pt-ir}
+\end{equation}
+with $k_S=0.2\hMpc$ and $r_{\rm bao}$ the BAO scale. In redshift space the damping is anisotropic,
+$\Sigma^2_{\rm tot}(\mu)=\left[1+f\mu^2(2+f)\right]\Sigma^2+f^2\mu^2(\mu^2-1)\delta\Sigma^2$ with
+$\delta\Sigma^2=\frac{1}{2\pi^2}\int_0^{k_S}\dd q\,P_{\rm nw}j_2(qr_{\rm bao})$. In \file{EFTofLSS.h} the tree term is
+$Z_1^2[P_{\rm nw}+(1+k^2\Sigma^2_{\rm tot})e^{-k^2\Sigma^2_{\rm tot}}P_{\rm w}]$, the loops are evaluated with $P_{\rm nw}$ plus
+the damped wiggle part, and the counterterms multiply $P_{\rm nw}+e^{-k^2\Sigma_{\rm tot}^2}P_{\rm w}$, all as in CLASS-PT.
+
+\paragraph*{The no-wiggle spectrum.} \file{NoWiggle.h} offers four splits:
+\begin{itemize}
+\item \code{nowiggle_dst}: the discrete sine transform method \cite{Hamann2010,Wallisch2018}. The BAO bump in the DST of $\ln(kP)$ on a
+      linear grid ($10^{-3}$--$10\hMpc$, $2^{16}$ points; $P_{\rm nw}=P$ outside) is cut out and interpolated over, and the
+      inverse transform gives $P_{\rm nw}$. It needs only $P$. A port of velocileptors'
+      \code{pnw_dst} (reproduced to $10^{-13}$), with a detection of the bump that ignores shallow extrema, so that the cut
+      does not depend on the sampling of $P$.
+\item \code{nowiggle_gaussian}: a smooth reference shape (e.g.\ the Eisenstein--Hu no-wiggle spectrum \cite{EisensteinHu1998})
+      times the Gaussian-smoothed ratio, $P_{\rm nw}=P_{\rm ref}\,\big[\mathcal G_\sigma*(P/P_{\rm ref})\big]$ in $\ln k$, $\sigma=0.25$,
+      as HMcode-2020. The cleanest when the cosmology is known.
+\item \code{nowiggle_savgol}: a Savitzky--Golay filter in $\ln k$ (velocileptors' REPT default).
+\item \code{nowiggle_classpt}: CLASS-PT's DST split, used by \file{EFTofLSS.h} to reproduce CLASS-PT.
+\end{itemize}
+For a CAMB spectrum the residual wiggles ($k=0.05$--$0.4\hMpc$) go from 4.9\% to 0.7\% (DST, Savitzky--Golay) and 0.05\%
+(Gaussian with Eisenstein--Hu). DST and the Gaussian method agree to 0.7\% for $k=0.15$--$2\hMpc$ but differ by up to 5\%
+around the first wiggle, where the split is ill defined.
+
+\subsection{IR-resummed Eulerian perturbation theory (REPT)}\label{sec:pt-rept}
+
+\file{EPTRedshiftSpace.h} is velocileptors' REPT \cite{Chen2020}. The one-loop $P_s(k,\mu)$ is built from the velocity moments
+$\langle(1+\delta_1)(1+\delta_2)(u_{z,1}-u_{z,2})^n\rangle$ up to $n=4$, whose one-loop spectra are computed with FFTLog
+from the Lagrangian expansion with all displacements expanded and mapped to the Eulerian bias basis (\cls{EPTVelocityMoments},
+also usable on its own). The bias is Eulerian, $b_1$, $b_2$, $b_s$, $b_3$, so that $P_s\to(b_1+f\mu^2)^2P_L$ on large scales,
+with counterterms $(\alpha_0+\alpha_2\mu^2+\alpha_4\mu^4+\alpha_6\mu^6)k^2P_{\rm res}$ and stochastic terms
+$s_n+s_{n2}k^2\mu^2+s_{n4}k^4\mu^4$. The wiggle part of every term is damped by
+\begin{equation}
+\exp\left[-\tfrac12k^2\Sigma^2\big(1+f(2+f)\mu^2\big)\right],\qquad\Sigma^2=X(r_{\rm bao})+\tfrac13Y(r_{\rm bao}),
+\end{equation}
+with the Lagrangian correlators $X$, $Y$ of \cref{eq:pt-XY} computed from $P_{\rm nw}$ at $r_{\rm bao}=110\Mpch$. Here
+$\Sigma^2=A_{ii}/3$ is the one-dimensional variance of the relative displacement of two points at the BAO scale, hence the
+$\frac12$ in the exponent; it is not the same quantity as CLASS-PT's $\Sigma^2$ of \cref{eq:pt-ir}, which filters at $k_S$ and
+has no $\frac12$. As in velocileptors the damped linear term is compensated. The 19 bias-independent columns of $P_s$ (12 bias monomials, 4 counterterms,
+3 stochastic terms), with the Alcock--Paczynski parameters applied, are computed once. \code{table_at_mu_scaled} and
+\code{multipole_components_scaled} are velocileptors' \code{ept_fullresum_varyDz_nu_fftw}, used by DESI's DR1
+full-shape likelihood (\cref{sec:fit-cosmology}): the loops scaled by $D^4$, the linear terms and counterterms from the linear
+$P_{cb}$ and its no-wiggle part at another redshift, $\Sigma^2$ scaled by $D^2$, and a scale-dependent $f(k)$.
 
 \begin{cppcode}[Redshift-space multipoles of biased tracers]
 #include <FML/PerturbationTheory/EFTofLSS.h>
-#include <FML/PerturbationTheory/LPTRedshiftSpace.h>
+#include <FML/PerturbationTheory/EPTRedshiftSpace.h>
 using namespace FML::PERTURBATION;
 EFTofLSS::Options o;  o.h = 0.6736;  o.r_bao = o.h * r_drag;
 EFTofLSS eft(k_lin, P_lin, k_out, f, o);             // tables: bias independent
 EFTofLSS::Bias b;  b.b1 = 2.0;  b.b2 = -0.5;  b.bG2 = 0.3;  b.c0 = 5;  b.Pshot = 400;
 auto pell = eft.multipoles(b);                       // P_0, P_2, P_4
 
-LPTRedshiftSpace lpt(k_lin, P_lin);
-auto table = lpt.multipole_components(f, k_out, apar, aperp);
-LPTRedshiftSpace::Bias bl;  bl.b1 = 0.7;  bl.alpha0 = 10;  bl.sn = 1000;
-auto pell_lpt = LPTRedshiftSpace::combine(table, bl);
+EPTRedshiftSpace rept(k_lin, P_lin, {}, EPTRedshiftSpace::Options());  // {}: P_nw by DST
+EPTRedshiftSpace::Bias be;  be.b1 = 1.7;  be.alpha0 = 10;  be.sn = 1000;
+auto table = rept.multipole_components(f, apar, aperp);
+auto pell_rept = EPTRedshiftSpace::combine(table, be);
 \end{cppcode}
 
+%=======================================================================================================================
+\section{Lagrangian perturbation theory}\label{sec:pt-lagrangian}
+%=======================================================================================================================
+
+\subsection{The displacement expansion}
+
+Expanding $\bm\Psi=\sum_n\bm\Psi^{(n)}$ in the linear field (\cref{ch:lpt} derives the equations),
+\begin{gather}
+\bm\Psi^{(n)}(\vk)=\frac{i}{n!}\int_{\vk_{1\cdots n}=\vk}\bm L^{(n)}(\vk_1,\ldots,\vk_n)\,\delta_L(\vk_1)\cdots\delta_L(\vk_n),\\
+\bm L^{(1)}(\vk)=\frac{\vk}{k^2},\qquad
+\bm L^{(2)}(\vk_1,\vk_2)=\frac37\frac{\vk}{k^2}\left[1-(\hat\vk_1\cdot\hat\vk_2)^2\right],
+\end{gather}
+with $\bm L^{(3)}$ in \cite{Matsubara2008}. The first order is the Zel'dovich approximation \cite{Zeldovich1970},
+$\bm\Psi^{(1)}=-\nabla\nabla^{-2}\delta_L$. In \cref{eq:pt-lagrangian-pk} the cumulants of $\bm\Delta$ appear; the
+second is the displacement correlator
+\begin{equation}
+A_{ij}(\vq)=\langle\Delta_i\Delta_j\rangle=X(q)\delta_{ij}+Y(q)\hat q_i\hat q_j,\qquad
+X(q)=\frac23\left[\xi_0^{-2}(0)-\xi_0^{-2}(q)-\xi_2^{-2}(q)\right],\quad Y(q)=2\xi_2^{-2}(q),\label{eq:pt-XY}
+\end{equation}
+where $\xi_\ell^n(q)=\int\frac{\dd k}{2\pi^2}k^{n+2}P_L(k)j_\ell(kq)$, and the cross correlation of the density and the
+displacement is $U_i(\vq)=\langle\delta_L(\vq_1)\Delta_i\rangle=U(q)\hat q_i$ with $U(q)=-\xi_1^{-1}(q)$.
+
+\subsection{Lagrangian bias and the hybrid bias basis}\label{sec:pt-hybrid}
+
+In Lagrangian bias the tracers are a function of the linear field at their initial position, advected with the matter
+\cite{Matsubara2008,Modi2020,Kokron2021,Zennaro2023}:
+\begin{gather}
+1+\delta_t(\vx)=\int\dd^3q\,F(\vq)\,\delta_D(\vx-\vq-\bm\Psi(\vq)),\\
+F=1+b_1\delta_L+\frac{b_2}{2}\left(\delta_L^2-\langle\delta_L^2\rangle\right)+b_s\left(s^2-\langle s^2\rangle\right)+b_{\nabla^2}\nabla^2\delta_L+\ldots,
+\end{gather}
+with $s_{ij}=(\partial_i\partial_j\nabla^{-2}-\frac13\delta_{ij})\delta_L$. On large scales the Eulerian linear bias is
+$b_1^E=1+b_1$. Writing $F=\sum_ab_a\mathcal O_a$ over the operators $\mathcal O\in\{1,\delta_L,\delta_L^2-\langle\delta_L^2\rangle,
+s^2-\langle s^2\rangle,\nabla^2\delta_L\}$, the tracer spectra are quadratic forms in 15 basis spectra,
+\begin{equation}
+P_{ab}(k)=\int\dd^3q\,e^{i\vk\cdot\vq}\left\langle\mathcal O_a(\vq_1)\mathcal O_b(\vq_2)e^{i\vk\cdot\bm\Delta}\right\rangle,\qquad
+P_{tt}=\sum_{ab}b_ab_bP_{ab},\qquad P_{tm}=\sum_ab_aP_{1a}.\label{eq:pt-hybrid-pab}
+\end{equation}
+Measured with the true displacements of a simulation these are the \emph{hybrid} bias templates (\cref{sec:pk-hybrid});
+the rest of this section predicts them, and the redshift-space tracer spectrum of \cref{sec:pt-lpt-rsd}, with perturbation theory.
+
+\subsection{The Zel'dovich approximation}\label{sec:pt-za}
+
+With $\bm\Psi=\bm\Psi^{(1)}$ all fields are Gaussian, $\langle e^{i\vk\cdot\bm\Delta}\rangle=e^{-\frac12k_ik_jA_{ij}}$ exactly, and
+shifting each operator by its covariance with $\bm\Delta$, $\mathcal O\to\mathcal O+i\vk\cdot\langle\mathcal O\bm\Delta\rangle$, gives
+\cite{Carlson2013,Vlah2016}
+\begin{equation}
+P_{ab}(k)=\int\dd^3q\,e^{i\vk\cdot\vq}\,e^{-\frac12k_ik_jA_{ij}(\vq)}\,\mathcal F_{ab}(\vk,\vq).\label{eq:pt-za}
+\end{equation}
+With $D=i\vk\cdot\bm U$, $\xi=\langle\delta_L\delta_L\rangle$, $S_{ij}=ik_l\langle s_{ij}\Delta_l\rangle$, $C_{ij}=\langle\delta_Ls_{ij}\rangle$,
+$T_{ijkl}=\langle s_{ij}s_{kl}\rangle$, and the analogous $D_L$, $\xi_{\delta L}$, $C^L_{ij}$, $\xi_{LL}$ of $\nabla^2\delta_L$ (all
+correlators between the two points, built from $\hat q$ and the $\xi_\ell^n$),
+\begin{align}
+&\mathcal F_{11}=1,\qquad\mathcal F_{1\delta}=D,\qquad\mathcal F_{1\delta^2}=D^2,\qquad\mathcal F_{1s^2}=S{:}S,\qquad
+\mathcal F_{\delta\delta}=\xi+D^2,\nonumber\\
+&\mathcal F_{\delta\delta^2}=2D\xi+D^3,\qquad\mathcal F_{\delta s^2}=2C{:}S+D\,S{:}S,\qquad
+\mathcal F_{\delta^2\delta^2}=2\xi^2+4D^2\xi+D^4,\nonumber\\
+&\mathcal F_{\delta^2s^2}=2C{:}C+4D\,C{:}S+D^2S{:}S,\qquad
+\mathcal F_{s^2s^2}=2T{:}T+4S{\cdot}T{\cdot}S+(S{:}S)^2,\nonumber\\
+&\mathcal F_{1\nabla^2}=D_L,\qquad\mathcal F_{\delta\nabla^2}=\xi_{\delta L}+DD_L,\qquad
+\mathcal F_{\delta^2\nabla^2}=2D\xi_{\delta L}+D^2D_L,\nonumber\\
+&\mathcal F_{s^2\nabla^2}=2C^L{:}S+S{:}S\,D_L,\qquad\mathcal F_{\nabla^2\nabla^2}=\xi_{LL}+D_L^2.\label{eq:pt-za-table}
+\end{align}
+\file{HybridBiasZeldovich.h} (\code{zeldovich_hybrid_bias_spectra}) finds the angular structure once by projecting the kernel
+products on spherical harmonics, transforms the part linear in the correlators analytically (it gives $e^{-k^2\sigma^2}P_L$,
+$-k^2P_L$, \ldots) and integrates the rest, which falls off quickly with $q$, over $q$ and $\hat\vk\cdot\hat\vq$. The operators
+and the displacement can be filtered separately ($W_{\rm op}$, e.g.\ the sharp cut of the simulation's operator field, and
+$W_{\rm disp}$).
+
+\paragraph*{Redshift space.} In the Zel'dovich approximation the redshift-space displacement is
+$\bm\Psi_s=(\mathbb 1+f\hat{\bm n}\hat{\bm n})\bm\Psi$, so \cref{eq:pt-za} holds with the displacement wave vector
+$\bm K=(\mathbb 1+f\hat{\bm n}\hat{\bm n})\vk$, $K^2=k^2[1+f(f+2)\mu^2]$, in the exponent and the shifts, and the phase
+$e^{i\vk\cdot\vq}$. The angle of $\vq$ about $\bm K$ is integrated analytically ($J_0$) and the rest numerically for every $(k,\mu)$
+(\code{zeldovich_hybrid_bias_pkmu}, \code{zeldovich_hybrid_bias_multipoles}). The operators stay Lagrangian, so on large scales
+$P_{11}=(1+f\mu^2)^2P_L$, $P_{1\delta}=(1+f\mu^2)P_L$ and $P_{1\nabla^2}=-k^2(1+f\mu^2)P_L$, damped by $e^{-K^2\sigma^2}$,
+$\sigma^2=\int\dd k\,P_LW_{\rm disp}^2/(6\pi^2)$. The prediction is exact for the Zel'dovich field, which is what makes the
+Zel'dovich control variate of \cref{sec:pk-hybrid} unbiased.
+
+\subsection{One-loop CLEFT}\label{sec:pt-cleft}
+
+At one loop $\bm\Psi=\bm\Psi^{(1)}+\bm\Psi^{(2)}+\bm\Psi^{(3)}$ and the cumulant expansion of \cref{eq:pt-lagrangian-pk}
+gives, for the matter, with the linear $A_{ij}$ kept in the exponent (resummed) and everything else expanded
+\cite{Carlson2013,Vlah2016},
+\begin{equation}
+P(k)=\int\dd^3q\,e^{i\vk\cdot\vq}\,e^{-\frac12k_ik_jA^{\rm lin}_{ij}}\left[1-\frac12k_ik_jA^{\rm loop}_{ij}-\frac i6k_ik_jk_lW_{ijl}+\ldots\right],
+\end{equation}
+with $W_{ijl}=\langle\Delta_i\Delta_j\Delta_l\rangle_c$. The bias operators add the one-loop correlators of the operators with
+$\bm\Delta$ ($U^{(3)}$, $A_{10}=\langle\delta_1\Delta_i\Delta_j\rangle$, $U_{11}$, $U_{20}$, the shear terms, \ldots). All of
+them reduce to Matsubara's one-dimensional loop functions \cite{Matsubara2008}
+\begin{gather}
+Q_n(k)=\frac{k^3}{4\pi^2}\int_0^\infty\dd r\,P_L(kr)\int_{-1}^1\dd x\,P_L\big(k\sqrt{1+r^2-2rx}\big)\tilde Q_n(r,x),\\
+R_n(k)=\frac{k^3}{4\pi^2}P_L(k)\int_0^\infty\dd r\,P_L(kr)\tilde R_n(r),
+\end{gather}
+with rational $\tilde Q_n$ and $\tilde R_n$, transformed to configuration space with FFTLog.
+
+\file{HybridBiasOneLoop.h} (\code{oneloop_hybrid_bias_spectra}) follows velocileptors' \code{cleft_fftw} term by term and adds
+the five spectra with $\nabla^2\delta_L$, which velocileptors does not have: $\nabla^2\delta_L=F(k)\delta_L$ with $F=-k^2$ is a
+linear operator like $\delta_L$, so its one-loop terms are those of $\delta_L$ with $F$ on the leg of the operator
+($U_3$ from $F(k)R_1$, and $A_{10}$, $U_{11}$ with $F$ on the external or an internal leg). The $Q_n$, $R_n$ are computed directly
+in $k$ space, so a sharp cut of $P_L$, as the simulation's operator field has, is handled exactly. No counterterms are
+included: $\alpha k^2P$ is degenerate with the $\nabla^2\delta_L$ operator. In the basis of \cref{eq:pt-hybrid-pab} the spectra are
+the velocileptors components $P_{11}=[1]$, $P_{1\delta}=\frac12[b_1]$, $P_{\delta\delta}=[b_1^2]$, $P_{1\delta^2}=[b_2]$,
+$P_{\delta\delta^2}=[b_1b_2]$, $P_{\delta^2\delta^2}=4[b_2^2]$, $P_{1s^2}=\frac12[b_s]$, $P_{\delta s^2}=\frac12[b_1b_s]$,
+$P_{\delta^2s^2}=[b_2b_s]$, $P_{s^2s^2}=[b_s^2]$.
+
+\paragraph*{Modified gravity.} \file{HybridBiasOneLoopMG.h} (\code{oneloop_hybrid_bias_spectra_mg}) uses the full scale- and
+time-dependent second- and third-order LPT kernels for a $\mu(k,a)$ model, $f(R)$ and DGP, with or without screening
+\cite{KoyamaTaruyaHiramatsu2009,Aviles2017}, obtained by solving the quasi-static equations for the displacement order by
+order in time. Scale-dependent growth makes the second-order displacement partly transverse, which is included. With the EdS
+kernels (GR, $\Om=1$) all 15 spectra equal the GR ones to $10^{-4}$; in $\Lambda$CDM the kernels give the known
+$+0.9\%$ (second order) and $\sim+1.9\%$ (third order) corrections. In \file{SimulationCode}
+\param{hybridbias_oneloop_kernels} chooses EdS kernels with the model's linear $P(k)$ or the model's own kernels.
+
+\subsection{One-loop LPT in redshift space}\label{sec:pt-lpt-rsd}
+
+In redshift space each order of the displacement is mapped as $\bm\Psi^{(n)}\to(\mathbb 1+nf\hat{\bm n}\hat{\bm n})\bm\Psi^{(n)}$
+(EdS growth, $\dot{\bm\Psi}^{(n)}=nfH\bm\Psi^{(n)}$). \file{LPTRedshiftSpace.h} is the resulting one-loop prediction of Chen,
+Vlah, Castorina and White \cite{Chen2021}, a port of velocileptors' \code{lpt_rsd_fftw.py} with its $q$-functions in
+\file{LagrangianQFunctions.h}: the direct Lagrangian expansion with the long-wavelength displacements resummed, the angular
+integrals done as series in spherical Bessel functions and hypergeometric terms. The bias is Lagrangian,
+$\delta_t=1+b_1\delta+\frac{b_2}2\delta^2+b_ss^2+b_3\mathcal O_3$, with the same counterterm and stochastic structure as REPT,
+$(\alpha_0+\alpha_2\mu^2+\alpha_4\mu^4+\alpha_6\mu^6)k^2P_{\rm ct}$ ($P_{\rm ct}$ the resummed linear spectrum, or the
+Zel'dovich one with \code{use_Pzel}) and $s_n+s_{n2}k^2\mu^2+s_{n4}k^4\mu^4$; the same 19 columns with the
+Alcock--Paczynski parameters are bias independent. velocileptors' defaults are not converged in the angular series
+($0.8\%$ in $P_0$ and $4\%$ in $P_2$ at $k=0.2\hMpc$), so the defaults here are higher ($j_n=n_{\max}=10$, $N=1024$).
+
+\paragraph*{Hybrid bias in redshift space.} \cls{HybridBiasOneLoopRSD} (\file{HybridBiasOneLoopRSD.h}; \code{pkmu(f, nu, k)},
+\code{multipoles(f, k, ellmax)}) maps the components of \cls{LPTRedshiftSpace} onto the 10 spectra of \cref{eq:pt-hybrid-pab}
+without $\nabla^2\delta_L$, as in real space. For the 5 with $\nabla^2\delta_L=F\delta_L$ the $\delta_L$ terms are recomputed with $F$
+on the operator leg (\code{LPTRedshiftSpace::operator_components}, $F$-weighted $Q$ and $R$ functions);
+$(\delta^2,\nabla^2\delta)$ and $(s^2,\nabla^2\delta)$ keep only the one-loop terms. The constant small-$q$ part of the
+$(\nabla^2\delta,\nabla^2\delta)$ term that the FFTLog grid misses is fixed by matching the linear value at $k=5\times10^{-3}\hMpc$.
+
+\begin{caveat}[The $\nabla^2\delta$ templates]
+The spectra with $\nabla^2\delta_L$ are dominated by the modes near the cut of the operator field: the loop terms change the
+$k^2P$ part of the template by tens of per cent ($P_{\delta\nabla^2}/(-k^2P)=1.5$ at $f=0$ with a cutoff at $1\hMpc$, as in
+real space), and the zero-lag term $\langle\nabla^2\delta\,\Psi^{(1)}\Psi^{(2)}\rangle$, which picks up
+$(1+f\mu^2)(1+2f\mu^2)$, changes the sign of $P_{1\nabla^2}$ along the line of sight for $f=0.8$. Compare with a
+measurement with the same cut and treat the amplitude of the $k^2P$ part as free (it is degenerate with $b_{\nabla^2}$ and the
+counterterms).
+\end{caveat}
+
+\begin{cppcode}[Lagrangian predictions]
+#include <FML/PerturbationTheory/LPTRedshiftSpace.h>
+#include <FML/ComputePowerSpectra/HybridBiasZeldovich.h>
+using namespace FML::PERTURBATION;
+LPTRedshiftSpace lpt(k_lin, P_lin);                       // k [h/Mpc], P [(Mpc/h)^3]
+auto table = lpt.multipole_components(f, k_out, apar, aperp);   // bias independent
+LPTRedshiftSpace::Bias bl;  bl.b1 = 0.7;  bl.alpha0 = 10;  bl.sn = 1000;  // Lagrangian b1
+auto pell = LPTRedshiftSpace::combine(table, bl);              // P_0, P_2, P_4
+// Zel'dovich hybrid-bias multipoles, P_ab^ell(k), see HybridBiasZeldovich.h for the arguments
+\end{cppcode}
+
+%=======================================================================================================================
 \section{Correlation-function multipoles}\label{sec:pt-xi}
+%=======================================================================================================================
 
 \file{CorrelationMultipoles.h} converts power multipoles from any of the models to
 \begin{equation}
-\xi_\ell(r)=i^\ell\int\frac{k^2\dd k}{2\pi^2}P_\ell(k)j_\ell(kr),\qquad \ell=0,2,4,
+\xi_\ell(s)=\frac{i^\ell}{2\pi^2}\int_{k_{\min}}^{k_{\max}}\dd k\,k^2P_\ell(k)W(k)j_\ell(ks),\qquad \ell=0,2,4,
 \end{equation}
-(signs $+,-,+$) on a common separation grid with reusable FFTLog plans, with signed interpolation, explicit finite $k$
-support, an endpoint taper and an optional Gaussian regulator; there is no high-$k$ extrapolation and no automatic removal
-of stochastic contact terms. The workspace is shared by the LPT, EPT, TNS and EFTofLSS results.
+(signs $+,-,+$) on a common separation grid with reusable FFTLog workspaces \cite{Hamilton2000}, with signed interpolation,
+explicit finite $k$ support, an endpoint taper $W$ and an optional Gaussian regulator; there is no high-$k$ extrapolation and
+no automatic removal of stochastic contact terms. The workspace is shared by the LPT, EPT, TNS and EFTofLSS results. For a
+survey, evaluate the model on the input bands of the window matrix and apply that matrix (\cref{ch:surveys}).
+
+%=======================================================================================================================
+\section{Validation}\label{sec:pt-validation}
+%=======================================================================================================================
+
+\begin{validation}[Validation: perturbation theory]
+\begin{tabular}{@{}p{0.3\linewidth}p{0.64\linewidth}@{}}
+One-loop SPT & Direct quadrature against FAST-PT 4.1.1 \code{one_loop_dd} to $10^{-3}$ (Eisenstein--Hu, $k=0.02$--$1\hMpc$;
+$4\times10^{-4}$ for a CLASS spectrum); fast against direct to $2\times10^{-4}$; the analytic $P_{13}$ kernel and its limits,
+$P_{22}\propto k^4$ at low $k$, amplitude scaling, plan reuse and thread safety.\\[2pt]
+Kernels solved in time & EdS equals \file{OneLoop.h} to $6\times10^{-4}$ of the loop; $|f_{R0}|=10^{-10}$ and
+$\Om_{rc}=10^{-8}$ give GR; the $f(R)$ $\gamma_2$, $\gamma_3$ match the exact expansion of the field perturbation; ReACT's
+one-loop $P(k_0=0.06)$ to $4\times10^{-3}$, the real--pseudo difference to 0.7\% (nDGP) and 3\% ($f(R)$ with ReACT's $\gamma_3$).\\[2pt]
+Redshift-space kernels & $Z_2$ from the mapping equals the closed form to $10^{-15}$; \file{LoopIntegrals.h} matter loops
+equal \file{OneLoop.h} to $10^{-5}$--$5\times10^{-5}$.\\[2pt]
+TNS & FAST-PT 4.1.1: $P_{\delta\delta}$ to $7\times10^{-5}$, the bias terms to $3\times10^{-4}$, $A+B$ to $2\times10^{-3}$ of the
+largest coefficient.\\[2pt]
+EFTofLSS & Every bias monomial and counterterm in $\ell=0,2,4$ against CLASS-PT for $k=0.005$--$0.3\hMpc$ to
+$1.3\times10^{-3}$ of the column's maximum (mostly $10^{-4}$).\\[2pt]
+No-wiggle splits & The DST port reproduces velocileptors to $10^{-13}$; a smooth $P$ is returned to $9\times10^{-5}$ (DST),
+0.5\% (Savitzky--Golay), 0.8\% (Gaussian with a mismatched reference).\\[2pt]
+REPT & velocileptors to $\sim10^{-8}$ on its grid (31 velocity-moment and 19 $P(k,\mu)$ columns, with and without AP);
+$f=0$, $b_1=1$ without wiggles against direct one-loop SPT to $6\times10^{-5}$; the Kaiser limit; grid convergence.\\[2pt]
+Zel'dovich hybrid bias & Against the no-loop components of \cls{LPTRedshiftSpace} (an independent calculation) to
+$1.4\times10^{-3}$; at $f=0$ the redshift-space prediction equals the real-space one; against the measured Zel'dovich field
+(\cref{sec:pk-hybrid}): mean $(\Delta/\sigma)^2=0.13$ for all 15 spectra and $\ell=0,2,4$.\\[2pt]
+One-loop CLEFT & velocileptors to $10^{-6}$ (for $F=1$); the $\nabla^2\delta$ corrections agree with the difference between
+2LPT and Zel'dovich particles to a few per cent; the MG loop functions with GR in EdS reproduce the EdS ones, and the
+scale-dependent kernels agree with an independent Eulerian computation for $f(R)$, DGP and a $\mu(k,a)$ model; mgpt's
+$Q_1$, $Q_8$, $R_{1+2}$ to 0.1\%.\\[2pt]
+LPT in redshift space & velocileptors with its settings to $7\times10^{-9}$; the redshift-space Zel'dovich $P(k,\mu)$ against
+direct integration (0.02--0.12\%); $f=0$ against the real-space CLEFT ($2\times10^{-4}$); the Kaiser limit; convergence in
+$j_n$, $n_{\max}$ and the $\mu$ quadrature. The redshift-space hybrid prediction at $f=0$ against the real-space one
+($1.2\times10^{-3}$, $2.4\times10^{-3}$ with $\nabla^2\delta$).
+\end{tabular}
+\end{validation}
