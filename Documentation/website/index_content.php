@@ -73,7 +73,7 @@ Code on GitHub
 <hr/>
 
 <p>
-The current version is <b>FML 2.0</b>: the <tt>master</tt> branch on <a href="https://github.com/HAWinther/FML/" style="display: inline">GitHub</a> (tag <tt>v2.0.0</tt>). Compared with 1.0 it adds, among much else, pencil and Peano&ndash;Hilbert domain decompositions, adaptive mesh refinement, SimulationCode (the successor of COLASolver) with many more gravity and dark-sector models, a much extended Einstein&ndash;Boltzmann solver, perturbation theory, MCMC and cosmological fits, field-level inference, halo, void and subhalo finders, HOD mocks, baryonification, summary statistics, wave dark matter and gas dynamics; the full list of changes is in the <a href="https://github.com/HAWinther/FML/blob/master/FML/CHANGELOG.md" style="display: inline">changelog</a>. New development happens in the <tt>FMLDevelop</tt> branch.
+The current version is <b>FML 2.0</b>: the <tt>master</tt> branch on <a href="https://github.com/HAWinther/FML/" style="display: inline">GitHub</a> (tag <tt>v2.0.0</tt>). Compared with 1.0 it adds, among much else, pencil and Peano&ndash;Hilbert domain decompositions, adaptive mesh refinement, SimulationCode (the successor of COLASolver) with many more gravity and dark-sector models, a much extended Einstein&ndash;Boltzmann solver, perturbation theory, MCMC and cosmological fits, field-level inference, halo, void and subhalo finders, HOD mocks, baryonification, summary statistics, wave dark matter and gas dynamics; the full list of changes is in the <a href="https://github.com/HAWinther/FML/blob/master/FML/CHANGELOG.md" style="display: inline">changelog</a>. New development happens in the <tt>master</tt> branch.
 </p>
 <pre class="prettyprint">
 git clone https://github.com/HAWinther/FML.git

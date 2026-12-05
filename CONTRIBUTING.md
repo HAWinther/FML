@@ -6,7 +6,7 @@ parallel grids, particles and solvers, and anything in large-scale-structure cos
 new features. If you are unsure whether something fits, open an [issue](https://github.com/HAWinther/FML/issues)
 and ask.
 
-Development happens in the `FMLDevelop` branch, so make pull requests against that branch.
+Development happens in the `master` branch, so make pull requests against `master`.
 
 ## Fast, memory efficient and readable
 
