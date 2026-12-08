@@ -63,8 +63,8 @@ Units: positions in [0,1), velocities `v = a^2 dx/dt / (H0 B)` (FML's convention
    update blew up). Check (64^3 in 128 Mpc/h, a_ssb = 0.5, beta = 1, L = 1 Mpc/h): P_Symmetron / P_LCDM at z = 0 is
    1.023 / 1.031 at k = 0.3 / 0.5 h/Mpc, against 1.019 / 1.027 from SimulationCode (PM with the exact symmetron
    solver, the same initial amplitude); at k > 1 h/Mpc it stays near 1.03 while PM goes up to 1.09 at k = 2: the
-   AMR resolves the halos, where the field is screened. The symmetron costs about 20% more time and 70% more memory
-   (a second solver).
+   AMR resolves the halos, where the field is screened. The symmetron costs about 10% more time and 15% more memory
+   (a second solver, which shares the multigrid hierarchy with the Poisson solver and only adds its fields).
 6. **Dilaton gravity** (`gravity_model = Dilaton`, parameters `dilaton_A2`, `dilaton_beta0`, `dilaton_r`,
    `dilaton_xi`, `dilaton_start_redshift`, `dilaton_epsilon`): the generalised dilaton of Brax, Davis, Li, Winther &
    Zhao 2012 (as SimulationCode's `Dilaton`) with `MultigridSolver/AMRDilatonSolver.h`, solved for `w = phi / phi_bar`
@@ -245,8 +245,13 @@ first version). At z = 0 a coarse step costs: refinement 0.8 s, solver setup 1.1
   step and now dominate.
 - With the base level equal to the particle grid, intermediate scales lose a few % of growth (see Tests).
 - No OpenMP. Flat LCDM, the symmetron and the dilaton (no massive neutrinos; the solver also has DGP).
-- **Memory**: about 2.7 kB per particle for LCDM (64^3: 0.7 GB) and 4.8 kB with the symmetron, mostly the
-  multigrid solver, whose levels between the base level and the finest each hold a copy of the base leaves (so it
-  grows with levelmax - levelmin). Freeing the old solver before building the new one at a regrid (it was 1.5 GB
-  for 64^3) and 32 bit face indices brought it down from 5.8 kB. Storing only the refined region on the coarse
+- **Memory**: about 1.7 kB per particle for LCDM and 1.9 kB with the symmetron or the dilaton (64^3 in 128 Mpc/h,
+  levels 6-12: 0.45 and 0.51 GB; a 256^3 run with levels 8-14 needs some 30-35 GB). About 60% is the multigrid
+  solver, whose levels between the base level and the finest each hold a copy of the base leaves (so it grows with
+  levelmax - levelmin). The log gives the solver's memory per particle by part at every output ("solver memory").
+  It was 2.7 kB (LCDM) and 4.8 kB (symmetron) until the solvers of a run shared one hierarchy (the scalar field's
+  solver then only adds its fields), the faces were stored in 5 instead of 20 bytes, the transfers between levels
+  in 9 instead of 24 bytes per cell, and the gradient was kept in one buffer instead of one array per level (the
+  results are the same to the last bit). Before that, freeing the old solver before building the new one at a
+  regrid and 32 bit face indices had brought it down from 5.8 kB. Storing only the refined region on the coarse
   multigrid levels would remove most of the rest.

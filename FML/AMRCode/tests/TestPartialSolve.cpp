@@ -11,6 +11,9 @@
 //  2. Scramble phi on the leaves at level >= L and do a partial solve: the fixed (coarser)
 //     leaves must be untouched and the result must equal the full solution.
 //  3. The partial solve must take about as many V-cycles as the full solve.
+//  4. Two solvers sharing one hierarchy (AMRMultiGridHierarchy) give the same solutions, to the last
+//     bit, as solvers with their own hierarchies, also after the other one has solved (full and partial
+//     solves; the sets of unknowns of partial solves are cached in the hierarchy).
 // Run: mpirun -np N ./testpartial   (the checksums must not depend on N)
 //==========================================================================================
 
@@ -107,6 +110,47 @@ int main() {
                       << maxerr_active / maxphi << ", fixed cells changed by " << maxchange_fixed
                       << (ok ? "  OK" : "  FAIL") << "\n";
     }
+
+    // 4. A shared hierarchy: another equation (D^2 psi = 2 delta) solved first on the same hierarchy
+    {
+        auto solve_both = [&](AMRMultiGridSolver<NDIM> & s, double scale) {
+            std::vector<double> src = delta;
+            for (auto & d : src)
+                d *= scale;
+            const int sid = s.add_external_field(src);
+            AMREquation<NDIM> e = [sid](const AMRMultiGridSolver<NDIM> & sol, int level, IndexInt i) {
+                auto [lap, dlap] = sol.get_laplacian(level, i);
+                return std::pair<double, double>{lap - sol.get_external_field(sid, level, i), dlap};
+            };
+            s.set_convergence_criterion_residual(true);
+            s.set_epsilon(1e-11);
+            s.set_maxsteps(50);
+            s.set_subtract_mean_residual(true);
+            s.solve(e);
+            std::vector<double> full = s.get_solution(), guess = full;
+            for (IndexInt i = 0; i < n; i++)
+                if (grid.get_cell(i).level >= levelmin + 2)
+                    guess[i] += 0.3 * std::sin(5.0 * i);
+            s.set_initial_guess(guess);
+            s.solve(e, levelmin + 2);
+            return std::pair<std::vector<double>, std::vector<double>>{full, s.get_solution()};
+        };
+        auto h = std::make_shared<const AMRMultiGridHierarchy<NDIM>>(grid);
+        AMRMultiGridSolver<NDIM> other(h, false), shared(h, false), own(grid, -1, false);
+        solve_both(other, 2.0);
+        const auto rshared = solve_both(shared, 1.0);
+        const auto rown = solve_both(own, 1.0);
+        int same = rshared.first == rown.first and rshared.second == rown.second;
+        FML::MinOverTasks(&same);
+        const double mem_shared = shared.memory_usage(false)["total"], mem_own = own.memory_usage()["total"];
+        const bool ok = same and mem_shared < 0.5 * mem_own;
+        nfail += not ok;
+        if (FML::ThisTask == 0)
+            std::cout << "Shared hierarchy: solutions " << (same ? "identical" : "DIFFER")
+                      << " to those with an own hierarchy, " << "memory of the second solver " << mem_shared / mem_own
+                      << " of a solver with its own hierarchy" << (ok ? "  OK" : "  FAIL") << "\n";
+    }
+
     double checksum = 0.0;
     for (IndexInt i = 0; i < n; i++)
         checksum += phi_full[i] * std::ldexp(1.0, -NDIM * grid.get_cell(i).level);

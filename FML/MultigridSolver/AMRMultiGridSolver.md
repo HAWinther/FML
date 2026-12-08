@@ -53,6 +53,19 @@ non-negative neighbour weights and a positive field stays positive).
   periodic grid (a Poisson source must have zero volume-weighted mean). Without the gradient term the interface is
   first order (`set_coarse_fine_gradient(false)`).
 
+- **Memory.** The hierarchy (`AMRMultiGridHierarchy`: the truncated grids, the faces, the relaxed cells, the transfers
+  and the cached sets of unknowns of partial solves) depends only on the leaves and is most of the memory and of the
+  setup time. Solvers for several equations on the same leaves can share it and keep only their fields (`f`, the FAS
+  source, the external fields):
+  ```cpp
+  auto h = std::make_shared<const AMRMultiGridHierarchy<3>>(grid);
+  AMRMultiGridSolver<3> poisson(h), scalar(h);   // AMRMultiGridSolver<3>(grid) makes its own hierarchy
+  ```
+  Local indices are 32 bit (checked). A face is one byte (the relation and, across a coarser face, which half of the
+  coarse cell the cell is in) and one index (the neighbour, or for a finer face the position of its `2^(NDIM-1)`
+  neighbours in a separate list): 5 bytes instead of 20. The gradient of `f`, needed only in the cells next to a finer
+  face and only on the level being worked on, is kept in one buffer for all the levels (one array per level with
+  `set_gradient_field(true)`, for `get_hessian`). `memory_usage()` gives the bytes by part.
 - **Second derivatives** (`get_hessian`). The diagonal is the flux Laplacian split by axis. The mixed derivatives
   are the symmetrized derivatives of the gradient field across the faces; on a uniform grid that is exactly the
   `(f[+,+] - f[+,-] - f[-,+] + f[-,-]) / 4h^2` stencil. The gradient field is computed (and its ghosts exchanged)

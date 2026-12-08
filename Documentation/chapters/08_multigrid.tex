@@ -227,7 +227,10 @@ off by default. \code{get_equation} and \code{get_update} give the equation and 
 (\file{AMRCode}, partial solves). A \emph{partial solve} (\code{solve(eq, min_level)}) treats only the leaves at levels
 $\geq$ \code{min_level} (and the coarser cells made of them) as unknowns and the rest as Dirichlet values, with V-cycles
 that touch only the unknowns; it is what the adaptive $N$-body code \file{AMRCode} uses at its fine sub-steps
-(\cref{sec:sr-amr}). The face table, most of the solver's memory, stores 32-bit indices. Limitations: no OpenMP yet,
+(\cref{sec:sr-amr}). The levels, faces and transfers (\cls{AMRMultiGridHierarchy}, most of the memory and of the setup time) depend only on the
+leaves, so solvers for several equations on the same leaves can share them and keep only their fields (\file{AMRCode} does
+this for the potential and the scalar field); a face takes 5 bytes (a code and a 32-bit index, the sub-faces of the few
+finer faces in a separate list). Limitations: no OpenMP yet,
 no helper for $\nabla\cdot(b(f)\nabla f)$ (needed for $f(R)$), every multigrid level between the base level and the
 finest holds a copy of the base leaves, and the AMR solver is not used by \file{SimulationCode}.
 

@@ -3,11 +3,14 @@
 
 #include <array>
 #include <cmath>
+#include <cstdint>
 #include <functional>
 #include <iomanip>
 #include <iostream>
 #include <limits>
 #include <map>
+#include <memory>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -53,11 +56,151 @@ namespace FML {
             template <int NDIM>
             using AMRUpdateFunction = std::function<double(const AMRMultiGridSolver<NDIM> &, int, IndexInt, double)>;
 
+            /// Bytes allocated by a vector
+            template <class V>
+            size_t vector_bytes(const std::vector<V> & v) {
+                return v.capacity() * sizeof(V);
+            }
+
+            //==========================================================================================
+            ///
+            /// The levels of the multigrid on the leaves of an AdaptiveMPIGrid: the truncated grids, the face
+            /// neighbours of every cell, the cells relaxed on each level, the transfers between the levels and the
+            /// sets of unknowns of partial solves. This depends only on the leaves, not on the equation, so solvers
+            /// for several equations on the same leaves (the potential and a scalar field) can share one hierarchy
+            /// (AMRMultiGridSolver(std::shared_ptr<const AMRMultiGridHierarchy>)) and keep only their fields. It is
+            /// most of the memory of a solver.
+            ///
+            /// The hierarchy: level 0 is a copy of the leaf set (finest leaves at lmax), level 1 the grid with every
+            /// leaf finer than lmax-1 replaced by its parent, ..., down to the base grid at levelmin and further to
+            /// uniform grids coarser than the base grid, ending at the coarsest level.
+            ///
+            /// Memory layout: the local cell indices of a level fit in 32 bits (checked), so the faces and the lists
+            /// of cells use int32_t. A face is stored as one byte (the relation to the neighbour and, across a
+            /// coarser face, which half of the coarse cell we are in) and one int32_t: the neighbour (same level or
+            /// coarser) or, for a finer face, the position of its 2^(NDIM-1) neighbours in a separate list (finer
+            /// faces are only found at the edges of refined regions). This is 5 bytes per face instead of 20.
+            ///
+            //==========================================================================================
+            template <int NDIM>
+            class AMRMultiGridHierarchy {
+              public:
+                using Grid = FML::GRID::AdaptiveMPIGrid<NDIM, char>;
+                using Cell = typename Grid::Cell;
+                using CellRef = FML::GRID::AMRCellRef;
+                using Transfer = FML::GRID::AdaptiveMPIGridTransfer<NDIM>;
+                using FaceNeighbors = typename Grid::FaceNeighbors;
+                using LocalIndex = int32_t;
+
+                static constexpr int NFACE = 2 * NDIM;
+                static constexpr int NSUB = 1 << (NDIM - 1);
+
+                /// A face of a local cell: the relation to the neighbours across it (FaceNeighbors::Relation), their
+                /// number and indices (index >= 0 is local, < 0 is ghost -1-index) and, if the neighbour is coarser,
+                /// bit t of tbits set if the cell is in the upper half of the coarse cell along t
+                struct Face {
+                    int8_t rel;
+                    int8_t n;
+                    uint8_t tbits;
+                    const int32_t * nb;
+                };
+
+                struct Level {
+                    Grid grid;
+                    int lfine{0}; // Refinement level of the finest leaves
+
+                    // NFACE faces per local cell (see face()): the relation + 2 and tbits << 2, and the neighbour or
+                    // the position in finer_nb (NSUB entries per finer face)
+                    std::vector<uint8_t> face_code;
+                    std::vector<int32_t> face_nb;
+                    std::vector<int32_t> finer_nb;
+
+                    std::vector<LocalIndex> relax[2][2]; // Cells relaxed: [color][0: boundary cells, 1: interior]
+                    std::vector<LocalIndex> coarse_side; // Cells with a finer face neighbour (need the gradient)
+                    Transfer to_coarse;                  // This level -> the next coarser level
+                    // A cell that is also a cell of the next coarser level, with the same face neighbours (and the
+                    // same neighbours of a coarser face neighbour, whose gradient it uses) has the same equation
+                    // there, so its FAS source there is its source here: S_c = L(f) + (S - L(f)) = S. Its residual is
+                    // not needed for the coarse level. res_cells: the cells whose residual is needed; same_as_fine
+                    // (on the coarse level): the cells whose source is copied
+                    std::vector<LocalIndex> res_cells;
+                    std::vector<char> same_as_fine;
+
+                    /// Face f = 2 * dim + (sign < 0 ? 0 : 1) of local cell i
+                    Face face(IndexInt i, int f) const {
+                        const size_t k = size_t(i) * NFACE + f;
+                        const uint8_t code = face_code[k];
+                        Face F;
+                        F.rel = int8_t(code & 3) - 2;
+                        F.tbits = uint8_t(code >> 2);
+                        if (F.rel == FaceNeighbors::FINER) {
+                            F.n = NSUB;
+                            F.nb = &finer_nb[size_t(face_nb[k]) * NSUB];
+                        } else {
+                            F.n = F.rel == FaceNeighbors::BOUNDARY ? 0 : 1;
+                            F.nb = &face_nb[k];
+                        }
+                        return F;
+                    }
+                };
+
+                // Partial solve (AMRMultiGridSolver::solve(eq, min_active_level)): the unknowns are the leaves at
+                // refinement level >= min_active_level and the cells of the coarser levels made only of them. All
+                // other cells are fixed (Dirichlet values for the unknowns). Everything a V-cycle needs is listed
+                // per level so that the work is proportional to the number of unknowns
+                struct ActiveSet {
+                    std::vector<std::vector<char>> act;            // Unknown (per level, local cells)
+                    std::vector<std::vector<char>> sel;            // Contains an unknown leaf (restricted into)
+                    std::vector<std::vector<LocalIndex>> act_list; // The unknowns
+                    std::vector<std::vector<LocalIndex>> sel_list; // The cells containing an unknown leaf
+                    std::vector<std::array<std::array<std::vector<LocalIndex>, 2>, 2>>
+                        relax;                                      // relax lists, unknowns only
+                    std::vector<std::vector<LocalIndex>> grad_list; // coarse_side cells with an unknown finer neighbour
+                    std::vector<std::vector<LocalIndex>> rpairs;    // Level l -> l+1 local pairs into sel cells
+                    std::vector<std::vector<LocalIndex>> gpairs;    // Level l -> l+1 local pairs from unknowns (at l)
+                    int top{0};                                     // Coarsest level with unknowns (global)
+                };
+
+                AMRMultiGridHierarchy() = default;
+
+                /// The hierarchy on the leaves of grid (collective). coarsest_level is the refinement level of the
+                /// coarsest grid (default: 2 if any axis is periodic, otherwise 1)
+                template <class T>
+                explicit AMRMultiGridHierarchy(const FML::GRID::AdaptiveMPIGrid<NDIM, T> & grid,
+                                               int coarsest_level = -1);
+
+                int get_n_levels() const { return int(_levels.size()); }
+                const Level & level(int l) const { return _levels[l]; }
+                bool any_nonperiodic() const { return _any_nonperiodic; }
+
+                /// The unknowns of a partial solve (built on first use and cached; collective on first use)
+                const ActiveSet & active_set(int min_active_level) const;
+
+                /// Print the levels (collective, prints on task 0)
+                void info() const;
+                /// Bytes allocated on this task, by part (not summed over the tasks)
+                std::map<std::string, double> memory_usage() const;
+
+              private:
+                std::vector<Level> _levels;
+                bool _any_nonperiodic{false};
+                mutable std::map<int, ActiveSet> _active_sets;
+
+                static int color_of(const Cell & c) {
+                    int sum = 0;
+                    for (int d = 0; d < NDIM; d++)
+                        sum += int(c.anchor[d] >> (Grid::LMAX - c.level));
+                    return sum & 1;
+                }
+                void build_level(Level & L, bool coarsest);
+                void find_unchanged_cells(int level);
+            };
+
             //==========================================================================================
             ///
             /// Full Approximation Storage (FAS) multigrid on an adaptively refined grid.
             ///
-            /// The grid hierarchy is the user's grid truncated at every level (AdaptiveMPIGrid::truncated):
+            /// The grid hierarchy is the user's grid truncated at every level (AMRMultiGridHierarchy):
             /// level 0 is the user's grid (finest leaves at lmax), level 1 the grid with every leaf finer than
             /// lmax-1 replaced by its parent, ..., down to the base grid at levelmin and further to uniform grids
             /// coarser than the base grid, ending at the coarsest level (4 cells per dimension if periodic).
@@ -80,6 +223,11 @@ namespace FML {
             ///   solver.solve(eq);
             ///   auto & phi = solver.get_solution();           // per local leaf of grid (same indices)
             ///
+            /// Several equations on the same leaves: build the hierarchy once and give it to each solver (it is most
+            /// of the memory and of the setup time; each solver then only holds its fields)
+            ///   auto h = std::make_shared<const AMRMultiGridHierarchy<NDIM>>(grid);
+            ///   AMRMultiGridSolver<NDIM> poisson(h), scalar(h);
+            ///
             /// Non-periodic axes have Dirichlet boundary conditions (set_boundary_value, default 0) on the face of
             /// the box. For periodic equations that only fix f up to a constant (Poisson) the source must have zero
             /// volume-weighted mean.
@@ -88,52 +236,40 @@ namespace FML {
             template <int NDIM>
             class AMRMultiGridSolver {
               public:
-                using Grid = FML::GRID::AdaptiveMPIGrid<NDIM, char>;
+                using Hierarchy = AMRMultiGridHierarchy<NDIM>;
+                using Grid = typename Hierarchy::Grid;
                 using Cell = typename Grid::Cell;
                 using CellRef = FML::GRID::AMRCellRef;
-                using Transfer = FML::GRID::AdaptiveMPIGridTransfer<NDIM>;
+                using Transfer = typename Hierarchy::Transfer;
                 using Vec = std::array<double, NDIM>;
                 using FaceNeighbors = typename Grid::FaceNeighbors;
 
-                static constexpr int NFACE = 2 * NDIM;
-                static constexpr int NSUB = 1 << (NDIM - 1);
+                static constexpr int NFACE = Hierarchy::NFACE;
+                static constexpr int NSUB = Hierarchy::NSUB;
 
               private:
-                // A face of a local cell: the neighbours across it (index >= 0 is local, < 0 is ghost -1-index)
-                // (32 bit indices: the faces are most of the solver's memory, 20 instead of 40 bytes per face)
-                struct Face {
-                    int8_t rel{FaceNeighbors::BOUNDARY};
-                    int8_t n{0};
-                    uint8_t tbits{0}; // COARSER: bit t set if the cell is in the upper half of the coarse cell along t
-                    std::array<int32_t, NSUB> nb{};
-                };
+                using Face = typename Hierarchy::Face;
+                using Level = typename Hierarchy::Level;
+                using ActiveSet = typename Hierarchy::ActiveSet;
 
-                struct Level {
-                    Grid grid;
-                    int lfine{0};                         // Refinement level of the finest leaves
-                    std::vector<Face> faces;              // NFACE per local leaf
-                    std::vector<double> bcval;            // Dirichlet value on each face (if any axis is non-periodic)
-                    std::vector<IndexInt> relax[2][2];    // Cells relaxed: [color][0: boundary cells, 1: interior]
-                    std::vector<IndexInt> coarse_side;    // Cells with a finer face neighbour (need the gradient)
+                // The fields of the solver on a level of the hierarchy
+                struct Fields {
                     std::vector<double> f, fghost;        // The solution
-                    std::vector<double> S;                // The FAS source (0 on level 0)
-                    std::vector<double> f0;               // The restricted solution (to form the correction)
-                    std::vector<Vec> grad, gradghost;     // Gradient of f (coarse_side cells or all, see _gradient_all)
+                    std::vector<double> S;                // The FAS source (not stored on level 0, where it is 0)
+                    std::vector<double> f0; // The restricted solution (to form the correction; not on level 0)
+                    std::vector<Vec> grad, gradghost;     // Gradient of f in every cell (only with _gradient_all)
                     double meanL{0.0};                    // Mean of L - S (when _subtract_mean)
                     std::vector<std::vector<double>> ext; // External fields
-                    Transfer to_coarse;                   // This level -> the next coarser level
-                    // A cell that is also a cell of the next coarser level, with the same face neighbours (and the
-                    // same neighbours of a coarser face neighbour, whose gradient it uses) has the same equation
-                    // there, so its FAS source there is its source here: S_c = L(f) + (S - L(f)) = S. Its residual is
-                    // not needed for the coarse level. res_cells: the cells whose residual is needed; same_as_fine
-                    // (on the coarse level): the cells whose source is copied
-                    std::vector<IndexInt> res_cells;
-                    std::vector<char> same_as_fine;
+                    std::vector<double> bcval;            // Dirichlet value on each face (if any axis is non-periodic)
                 };
 
-                std::vector<Level> _levels;
+                std::shared_ptr<const Hierarchy> _h;
+                std::vector<Fields> _fields;
+                // The gradient of f in the coarse_side cells of the level being worked on (without _gradient_all).
+                // It is only read on the level it was computed for, right after update_gradients, so one buffer (the
+                // size of the largest level) serves all the levels instead of one array per level
+                std::vector<Vec> _grad, _gradghost;
                 bool _verbose{true};
-                bool _any_nonperiodic{false};
 
                 // Parameters
                 int _ngs_pre = 2;           // Pre-smoothing sweeps
@@ -153,28 +289,12 @@ namespace FML {
                 AMRBoundaryFunction<NDIM> _boundary;
                 AMRUpdateFunction<NDIM> _update; // Custom Gauss-Seidel update (empty: Newton)
 
-                // Partial solve (solve(eq, min_active_level)): the unknowns are the leaves at refinement level >=
-                // min_active_level and the cells of the coarser levels made only of them. All other cells are fixed
-                // (Dirichlet values for the unknowns). Everything a V-cycle needs is listed per level so that the
-                // work is proportional to the number of unknowns (cached per min_active_level until the solver is
-                // rebuilt). _as is the set in use (nullptr: a full solve)
-                struct ActiveSet {
-                    std::vector<std::vector<char>> act;          // Unknown (per level, local cells)
-                    std::vector<std::vector<char>> sel;          // Contains an unknown leaf (restricted into)
-                    std::vector<std::vector<IndexInt>> act_list; // The unknowns
-                    std::vector<std::vector<IndexInt>> sel_list; // The cells containing an unknown leaf
-                    std::vector<std::array<std::array<std::vector<IndexInt>, 2>, 2>> relax; // relax lists, unknowns only
-                    std::vector<std::vector<IndexInt>> grad_list; // coarse_side cells with an unknown finer neighbour
-                    std::vector<std::vector<IndexInt>> rpairs;    // Level l -> l+1 local pairs into sel cells
-                    std::vector<std::vector<IndexInt>> gpairs;    // Level l -> l+1 local pairs from unknowns (at l)
-                    int top{0};                                   // Coarsest level with unknowns (global)
-                };
-                std::map<int, ActiveSet> _active_sets;
+                // Partial solve (solve(eq, min_active_level)): see AMRMultiGridHierarchy::ActiveSet. _as is the set
+                // in use (nullptr: a full solve)
                 const ActiveSet * _as{nullptr};
                 bool _coarse_consistent{false}; // f on the coarse levels is the restriction of f on level 0
                 bool is_active(int level, IndexInt i) const { return _as == nullptr or _as->act[level][i]; }
                 bool partial() const { return _as != nullptr; }
-                const ActiveSet & active_set(int min_active_level);
                 void refresh_coarse_levels(bool all);
                 static double cell_volume(int level) { return std::ldexp(1.0, -NDIM * level); }
                 SolveResult _last_result{};
@@ -182,22 +302,23 @@ namespace FML {
                 //======================================================================
                 // Internals
                 //======================================================================
+                const Level & geo(int level) const { return _h->level(level); }
                 template <class V>
                 static double value(const std::vector<V> & v, const std::vector<V> & vg, IndexInt r) {
                     return r >= 0 ? v[r] : vg[-1 - r];
                 }
-                static int color_of(const Cell & c) {
-                    int sum = 0;
-                    for (int d = 0; d < NDIM; d++)
-                        sum += int(c.anchor[d] >> (Grid::LMAX - c.level));
-                    return sum & 1;
+                // The FAS source in a cell (0 on level 0)
+                double source(int level, IndexInt i) const { return level == 0 ? 0.0 : _fields[level].S[i]; }
+                // Where the gradient of f on a level is kept
+                const std::vector<Vec> & grad(int level) const { return _gradient_all ? _fields[level].grad : _grad; }
+                const std::vector<Vec> & gradghost(int level) const {
+                    return _gradient_all ? _fields[level].gradghost : _gradghost;
                 }
 
-                void build_level(Level & L, bool coarsest);
-                void find_unchanged_cells(int level);
+                void init_fields();
                 double residual_for_coarse(int level, std::vector<double> & res);
                 void compute_boundary_values();
-                Vec cell_gradient(const Level & L,
+                Vec cell_gradient(int level,
                                   IndexInt i,
                                   const std::vector<double> & v,
                                   const std::vector<double> & vg,
@@ -216,12 +337,15 @@ namespace FML {
               public:
                 AMRMultiGridSolver() = default;
 
-                /// The solver on the leaves of grid. coarsest_level is the refinement level of the coarsest grid
-                /// (default: 2 if any axis is periodic, otherwise 1)
+                /// The solver on the leaves of grid, with its own hierarchy. coarsest_level is the refinement level of
+                /// the coarsest grid (default: 2 if any axis is periodic, otherwise 1)
                 template <class T>
                 AMRMultiGridSolver(const FML::GRID::AdaptiveMPIGrid<NDIM, T> & grid,
                                    int coarsest_level = -1,
                                    bool verbose = true);
+
+                /// The solver on a hierarchy shared with other solvers (on the same leaves)
+                explicit AMRMultiGridSolver(std::shared_ptr<const Hierarchy> hierarchy, bool verbose = true);
 
                 //======================================================================
                 // Setup
@@ -295,7 +419,7 @@ namespace FML {
                 SolveResult get_solve_result() const { return _last_result; }
 
                 /// The solution on the grid (per local leaf, same indices as the grid given to the constructor)
-                const std::vector<double> & get_solution() const { return _levels[0].f; }
+                const std::vector<double> & get_solution() const { return _fields[0].f; }
                 /// The gradient of the solution in every local leaf
                 std::vector<Vec> get_solution_gradient() const;
                 /// The (volume weighted rms) residual on the grid for the current solution
@@ -304,13 +428,13 @@ namespace FML {
                 //======================================================================
                 // Helpers for the equation (level 0 is the grid, higher levels are coarser)
                 //======================================================================
-                int get_n_levels() const { return int(_levels.size()); }
-                const Grid & get_grid(int level) const { return _levels[level].grid; }
-                const Cell & get_cell(int level, IndexInt i) const { return _levels[level].grid.get_cell(i); }
+                int get_n_levels() const { return _h->get_n_levels(); }
+                const Grid & get_grid(int level) const { return geo(level).grid; }
+                const Cell & get_cell(int level, IndexInt i) const { return geo(level).grid.get_cell(i); }
                 double get_cell_size(int level, IndexInt i) const { return Grid::get_cell_size(get_cell(level, i).level); }
                 Vec get_position(int level, IndexInt i) const { return Grid::get_cell_center(get_cell(level, i)); }
-                double get_field(int level, IndexInt i) const { return _levels[level].f[i]; }
-                double get_external_field(int id, int level, IndexInt i) const { return _levels[level].ext[id][i]; }
+                double get_field(int level, IndexInt i) const { return _fields[level].f[i]; }
+                double get_external_field(int id, int level, IndexInt i) const { return _fields[level].ext[id][i]; }
                 /// The Laplacian of f in a cell and its derivative with respect to f in the cell
                 std::pair<double, double> get_laplacian(int level, IndexInt i) const {
                     auto [comp, dlap] = get_laplacian_components(level, i);
@@ -331,32 +455,36 @@ namespace FML {
                 std::array<Vec, NDIM> get_hessian(int level, IndexInt i, double * dlap = nullptr) const;
                 /// The gradient of f in a cell (centred, from the face neighbours)
                 Vec get_gradient(int level, IndexInt i) const {
-                    const auto & L = _levels[level];
-                    return cell_gradient(L, i, L.f, L.fghost, false);
+                    const auto & F = _fields[level];
+                    return cell_gradient(level, i, F.f, F.fghost, false);
                 }
 
                 /// The face neighbour of cell i of a level across the face (dim, sign = -1 or +1) if it is a leaf at the
                 /// same level: its index (>= 0 a local cell, < 0 the ghost -1 - index), otherwise
                 /// std::numeric_limits<IndexInt>::min() (coarser, finer or the boundary of the box)
                 IndexInt get_same_level_neighbor(int level, IndexInt i, int dim, int sign) const {
-                    const Face & F = _levels[level].faces[i * NFACE + 2 * dim + (sign < 0 ? 0 : 1)];
-                    return F.rel == FaceNeighbors::SAME ? F.nb[0] : std::numeric_limits<IndexInt>::min();
+                    const Face F = geo(level).face(i, 2 * dim + (sign < 0 ? 0 : 1));
+                    return F.rel == FaceNeighbors::SAME ? IndexInt(F.nb[0]) : std::numeric_limits<IndexInt>::min();
                 }
 
+                /// The hierarchy (to share it with another solver on the same leaves)
+                std::shared_ptr<const Hierarchy> get_hierarchy() const { return _h; }
+
                 /// Print the levels (collective, prints on task 0)
-                void info() const;
+                void info() const { _h->info(); }
+                /// Bytes allocated by the solver, by part, summed over the tasks (collective). With include_hierarchy
+                /// false only the fields of this solver (for a hierarchy shared with other solvers, count it once)
+                std::map<std::string, double> memory_usage(bool include_hierarchy = true) const;
             };
 
             //==========================================================================================
-            // Construction
+            // The hierarchy
             //==========================================================================================
 
             template <int NDIM>
             template <class T>
-            AMRMultiGridSolver<NDIM>::AMRMultiGridSolver(const FML::GRID::AdaptiveMPIGrid<NDIM, T> & grid,
-                                                         int coarsest_level,
-                                                         bool verbose)
-                : _verbose(verbose and FML::ThisTask == 0) {
+            AMRMultiGridHierarchy<NDIM>::AMRMultiGridHierarchy(const FML::GRID::AdaptiveMPIGrid<NDIM, T> & grid,
+                                                               int coarsest_level) {
                 // The finest level in use
                 int lmax = grid.get_levelmin();
                 for (IndexInt i = 0; i < grid.get_n_local(); i++)
@@ -372,7 +500,7 @@ namespace FML {
                 if (coarsest_level < 0)
                     coarsest_level = periodic ? 2 : 1;
                 coarsest_level = std::min(coarsest_level, lmax);
-                assert_mpi(coarsest_level >= (periodic ? 2 : 1), "AMRMultiGridSolver: coarsest level too small");
+                assert_mpi(coarsest_level >= (periodic ? 2 : 1), "AMRMultiGridHierarchy: coarsest level too small");
 
                 // The hierarchy: level 0 is a copy of the leaf set (same partition and local indices)
                 const int nlevels = lmax - coarsest_level + 1;
@@ -390,18 +518,17 @@ namespace FML {
                 }
                 for (int l = 0; l + 1 < nlevels; l++)
                     find_unchanged_cells(l);
-                compute_boundary_values();
-                if (verbose)
-                    info(); // collective
             }
 
             template <int NDIM>
-            void AMRMultiGridSolver<NDIM>::build_level(Level & L, bool coarsest) {
+            void AMRMultiGridHierarchy<NDIM>::build_level(Level & L, bool coarsest) {
                 const auto & g = L.grid;
                 const IndexInt n = g.get_n_local();
                 assert_mpi(n + g.get_n_ghost() < IndexInt(std::numeric_limits<int32_t>::max()),
-                           "AMRMultiGridSolver: too many cells on one task for 32 bit face indices");
-                L.faces.assign(n * NFACE, Face{});
+                           "AMRMultiGridHierarchy: too many cells on one task for 32 bit indices");
+                L.face_code.assign(size_t(n) * NFACE, uint8_t(FaceNeighbors::BOUNDARY + 2));
+                L.face_nb.assign(size_t(n) * NFACE, 0);
+                L.finer_nb.clear();
                 L.coarse_side.clear();
                 for (int c = 0; c < 2; c++)
                     for (int b = 0; b < 2; b++)
@@ -411,46 +538,60 @@ namespace FML {
                 for (auto i : g.get_boundary_cells())
                     is_boundary[i] = 1;
 
+                auto ref = [](const CellRef & r) { return int32_t(r.is_local() ? r.index : -1 - r.index); };
                 for (IndexInt i = 0; i < n; i++) {
                     const Cell & c = g.get_cell(i);
                     bool has_finer = false;
                     for (int d = 0; d < NDIM; d++) {
                         for (int s = 0; s < 2; s++) {
                             auto nb = g.get_face_neighbors(i, d, s == 0 ? -1 : +1);
-                            Face & F = L.faces[i * NFACE + 2 * d + s];
-                            F.rel = nb.relation;
-                            F.n = int8_t(nb.n);
-                            for (int j = 0; j < nb.n; j++) {
-                                assert_mpi(bool(nb.cells[j]), "AMRMultiGridSolver: missing face neighbour");
-                                F.nb[j] = int32_t(nb.cells[j].is_local() ? nb.cells[j].index : -1 - nb.cells[j].index);
+                            const size_t k = size_t(i) * NFACE + 2 * d + s;
+                            for (int j = 0; j < nb.n; j++)
+                                assert_mpi(bool(nb.cells[j]), "AMRMultiGridHierarchy: missing face neighbour");
+                            uint8_t tbits = 0;
+                            switch (nb.relation) {
+                                case FaceNeighbors::SAME:
+                                    L.face_nb[k] = ref(nb.cells[0]);
+                                    break;
+                                case FaceNeighbors::COARSER: {
+                                    L.face_nb[k] = ref(nb.cells[0]);
+                                    const Cell & C = g.get_cell(nb.cells[0]);
+                                    for (int t = 0; t < NDIM; t++)
+                                        if (t != d and c.anchor[t] != C.anchor[t])
+                                            tbits |= uint8_t(1u << t);
+                                    break;
+                                }
+                                case FaceNeighbors::FINER:
+                                    assert_mpi(nb.n == NSUB,
+                                               "AMRMultiGridHierarchy: a finer face without all its sub-faces");
+                                    has_finer = true;
+                                    L.face_nb[k] = int32_t(L.finer_nb.size() / NSUB);
+                                    for (int j = 0; j < NSUB; j++)
+                                        L.finer_nb.push_back(ref(nb.cells[j]));
+                                    break;
+                                default:
+                                    break;
                             }
-                            if (nb.relation == FaceNeighbors::FINER)
-                                has_finer = true;
-                            if (nb.relation == FaceNeighbors::COARSER) {
-                                const Cell & C = g.get_cell(nb.cells[0]);
-                                for (int t = 0; t < NDIM; t++)
-                                    if (t != d and c.anchor[t] != C.anchor[t])
-                                        F.tbits |= uint8_t(1u << t);
-                            }
+                            L.face_code[k] = uint8_t((nb.relation + 2) | (tbits << 2));
                         }
                     }
                     if (has_finer)
-                        L.coarse_side.push_back(i);
+                        L.coarse_side.push_back(LocalIndex(i));
                     // Relax the finest cells (on the coarsest level all of them)
                     if (coarsest or c.level == L.lfine)
-                        L.relax[color_of(c)][is_boundary[i] ? 0 : 1].push_back(i);
+                        L.relax[color_of(c)][is_boundary[i] ? 0 : 1].push_back(LocalIndex(i));
                 }
-
-                L.f.assign(n, 0.0);
-                L.f0.assign(n, 0.0);
-                L.S.assign(n, 0.0);
-                L.grad.assign(n, Vec{});
-                g.communicate_ghosts(L.f, L.fghost);
-                g.communicate_ghosts(L.grad, L.gradghost);
+                assert_mpi(L.finer_nb.size() / NSUB < size_t(std::numeric_limits<int32_t>::max()),
+                           "AMRMultiGridHierarchy: too many finer faces on one task for 32 bit indices");
+                L.finer_nb.shrink_to_fit();
+                L.coarse_side.shrink_to_fit();
+                for (int c = 0; c < 2; c++)
+                    for (int b = 0; b < 2; b++)
+                        L.relax[c][b].shrink_to_fit();
             }
 
             template <int NDIM>
-            void AMRMultiGridSolver<NDIM>::find_unchanged_cells(int level) {
+            void AMRMultiGridHierarchy<NDIM>::find_unchanged_cells(int level) {
                 auto & L = _levels[level];
                 auto & C = _levels[level + 1];
                 const auto & g = L.grid;
@@ -462,7 +603,7 @@ namespace FML {
                 for (IndexInt i = 0; i < n; i++) {
                     bool same = g.get_cell(i).level < lf;
                     for (int f = 0; f < NFACE and same; f++) {
-                        const Face & F = L.faces[i * NFACE + f];
+                        const Face F = L.face(i, f);
                         for (int j = 0; j < F.n and same; j++)
                             same = level_of(F.nb[j]) < lf;
                         if (same and F.rel == FaceNeighbors::COARSER) {
@@ -472,7 +613,7 @@ namespace FML {
                                 same = false; // A ghost: not checked, so treated as changed
                             } else {
                                 for (int f2 = 0; f2 < NFACE and same; f2++) {
-                                    const Face & F2 = L.faces[c * NFACE + f2];
+                                    const Face F2 = L.face(c, f2);
                                     for (int j = 0; j < F2.n and same; j++)
                                         same = level_of(F2.nb[j]) < lf;
                                 }
@@ -482,8 +623,9 @@ namespace FML {
                     if (same)
                         ind[i] = 1.0;
                     else
-                        L.res_cells.push_back(i);
+                        L.res_cells.push_back(LocalIndex(i));
                 }
+                L.res_cells.shrink_to_fit();
                 std::vector<double> indc;
                 L.to_coarse.restrict_average(ind, indc);
                 C.same_as_fine.resize(indc.size());
@@ -491,65 +633,9 @@ namespace FML {
                     C.same_as_fine[j] = indc[j] > 1.0 - 1e-12 ? 1 : 0;
             }
 
-            // The residual where the coarse level needs it (0 elsewhere)
             template <int NDIM>
-            double AMRMultiGridSolver<NDIM>::residual_for_coarse(int level, std::vector<double> & res) {
-                auto & L = _levels[level];
-                update_gradients(level);
-                res.assign(L.grid.get_n_local(), 0.0);
-                for (auto i : L.res_cells)
-                    res[i] = L.S[i] - _equation(*this, level, i).first;
-                return 0.0;
-            }
-
-            template <int NDIM>
-            void AMRMultiGridSolver<NDIM>::compute_boundary_values() {
-                if (not _any_nonperiodic)
-                    return;
-                for (auto & L : _levels) {
-                    const IndexInt n = L.grid.get_n_local();
-                    L.bcval.assign(n * NFACE, 0.0);
-                    if (not _boundary)
-                        continue;
-                    for (IndexInt i = 0; i < n; i++) {
-                        const Cell & c = L.grid.get_cell(i);
-                        const double h = Grid::get_cell_size(c.level);
-                        for (int d = 0; d < NDIM; d++)
-                            for (int s = 0; s < 2; s++) {
-                                if (L.faces[i * NFACE + 2 * d + s].rel != FaceNeighbors::BOUNDARY)
-                                    continue;
-                                auto x = Grid::get_cell_center(c);
-                                x[d] += (s == 0 ? -0.5 : 0.5) * h;
-                                L.bcval[i * NFACE + 2 * d + s] = _boundary(x);
-                            }
-                    }
-                }
-            }
-
-            template <int NDIM>
-            int AMRMultiGridSolver<NDIM>::add_external_field(const std::vector<double> & values) {
-                assert_mpi(IndexInt(values.size()) == _levels[0].grid.get_n_local(),
-                           "AMRMultiGridSolver::add_external_field: wrong size");
-                _levels[0].ext.push_back(values);
-                for (size_t l = 1; l < _levels.size(); l++) {
-                    _levels[l].ext.emplace_back();
-                    _levels[l - 1].to_coarse.restrict_average(_levels[l - 1].ext.back(), _levels[l].ext.back());
-                }
-                return int(_levels[0].ext.size()) - 1;
-            }
-
-            template <int NDIM>
-            void AMRMultiGridSolver<NDIM>::set_external_field(int id, const std::vector<double> & values) {
-                assert_mpi(id >= 0 and id < int(_levels[0].ext.size()), "AMRMultiGridSolver::set_external_field: bad id");
-                assert_mpi(IndexInt(values.size()) == _levels[0].grid.get_n_local(),
-                           "AMRMultiGridSolver::set_external_field: wrong size");
-                _levels[0].ext[id] = values;
-                for (size_t l = 1; l < _levels.size(); l++)
-                    _levels[l - 1].to_coarse.restrict_average(_levels[l - 1].ext[id], _levels[l].ext[id]);
-            }
-
-            template <int NDIM>
-            const typename AMRMultiGridSolver<NDIM>::ActiveSet & AMRMultiGridSolver<NDIM>::active_set(int min_active_level) {
+            const typename AMRMultiGridHierarchy<NDIM>::ActiveSet &
+            AMRMultiGridHierarchy<NDIM>::active_set(int min_active_level) const {
                 auto it = _active_sets.find(min_active_level);
                 if (it != _active_sets.end())
                     return it->second;
@@ -583,9 +669,9 @@ namespace FML {
                         A.act[l][i] = ind[i] > 1.0 - 1e-12 ? 1 : 0;
                         A.sel[l][i] = ind[i] > 0.0 ? 1 : 0;
                         if (A.act[l][i])
-                            A.act_list[l].push_back(i);
+                            A.act_list[l].push_back(LocalIndex(i));
                         if (A.sel[l][i])
-                            A.sel_list[l].push_back(i);
+                            A.sel_list[l].push_back(LocalIndex(i));
                     }
                     nact[l] = (long long)A.act_list[l].size();
                     const auto & L = _levels[l];
@@ -600,7 +686,7 @@ namespace FML {
                     for (auto i : L.coarse_side) {
                         bool need = false;
                         for (int f = 0; f < NFACE and not need; f++) {
-                            const Face & F = L.faces[i * NFACE + f];
+                            const Face F = L.face(i, f);
                             if (F.rel != FaceNeighbors::FINER)
                                 continue;
                             for (int j = 0; j < F.n; j++)
@@ -609,6 +695,12 @@ namespace FML {
                         if (need)
                             A.grad_list[l].push_back(i);
                     }
+                    A.act_list[l].shrink_to_fit();
+                    A.sel_list[l].shrink_to_fit();
+                    A.grad_list[l].shrink_to_fit();
+                    for (int c = 0; c < 2; c++)
+                        for (int b = 0; b < 2; b++)
+                            A.relax[l][c][b].shrink_to_fit();
                 }
 #ifdef USE_MPI
                 MPI_Allreduce(MPI_IN_PLACE, nact.data(), int(nl), MPI_LONG_LONG, MPI_SUM, FML::communicator);
@@ -624,36 +716,181 @@ namespace FML {
                 return _active_sets.emplace(min_active_level, std::move(A)).first->second;
             }
 
+            template <int NDIM>
+            void AMRMultiGridHierarchy<NDIM>::info() const {
+                std::vector<long long> n(_levels.size()), nrelax(_levels.size());
+                for (size_t l = 0; l < _levels.size(); l++) {
+                    n[l] = _levels[l].grid.get_n_local();
+                    for (int c = 0; c < 2; c++)
+                        nrelax[l] += _levels[l].relax[c][0].size() + _levels[l].relax[c][1].size();
+                }
+#ifdef USE_MPI
+                MPI_Allreduce(MPI_IN_PLACE, n.data(), int(n.size()), MPI_LONG_LONG, MPI_SUM, FML::communicator);
+                MPI_Allreduce(MPI_IN_PLACE, nrelax.data(), int(n.size()), MPI_LONG_LONG, MPI_SUM, FML::communicator);
+#endif
+                if (FML::ThisTask == 0) {
+                    std::cout << "AMRMultiGridSolver<" << NDIM << ">: " << _levels.size() << " levels\n";
+                    for (size_t l = 0; l < _levels.size(); l++)
+                        std::cout << "  level " << l << ": finest cells at refinement level " << _levels[l].lfine
+                                  << ", " << n[l] << " cells, " << nrelax[l] << " relaxed\n";
+                }
+            }
+
+            template <int NDIM>
+            std::map<std::string, double> AMRMultiGridHierarchy<NDIM>::memory_usage() const {
+                std::map<std::string, double> m;
+                for (auto & L : _levels) {
+                    m["grids"] += L.grid.memory_bytes();
+                    m["faces"] += vector_bytes(L.face_code) + vector_bytes(L.face_nb) + vector_bytes(L.finer_nb);
+                    for (int c = 0; c < 2; c++)
+                        for (int b = 0; b < 2; b++)
+                            m["lists"] += vector_bytes(L.relax[c][b]);
+                    m["lists"] +=
+                        vector_bytes(L.coarse_side) + vector_bytes(L.res_cells) + vector_bytes(L.same_as_fine);
+                    m["transfers"] += L.to_coarse.memory_bytes();
+                }
+                for (auto & [k, A] : _active_sets) {
+                    (void)k;
+                    for (size_t l = 0; l < A.act.size(); l++) {
+                        double b = vector_bytes(A.act[l]) + vector_bytes(A.sel[l]) + vector_bytes(A.act_list[l]) +
+                                   vector_bytes(A.sel_list[l]) + vector_bytes(A.grad_list[l]) +
+                                   vector_bytes(A.rpairs[l]) + vector_bytes(A.gpairs[l]);
+                        for (int c = 0; c < 2; c++)
+                            for (int bb = 0; bb < 2; bb++)
+                                b += vector_bytes(A.relax[l][c][bb]);
+                        m["active sets"] += b;
+                    }
+                }
+                return m;
+            }
+
+            //==========================================================================================
+            // Construction
+            //==========================================================================================
+
+            template <int NDIM>
+            template <class T>
+            AMRMultiGridSolver<NDIM>::AMRMultiGridSolver(const FML::GRID::AdaptiveMPIGrid<NDIM, T> & grid,
+                                                         int coarsest_level,
+                                                         bool verbose)
+                : AMRMultiGridSolver(std::make_shared<const Hierarchy>(grid, coarsest_level), verbose) {}
+
+            template <int NDIM>
+            AMRMultiGridSolver<NDIM>::AMRMultiGridSolver(std::shared_ptr<const Hierarchy> hierarchy, bool verbose)
+                : _h(std::move(hierarchy)), _verbose(verbose and FML::ThisTask == 0) {
+                assert_mpi(_h != nullptr and _h->get_n_levels() > 0, "AMRMultiGridSolver: no hierarchy");
+                init_fields();
+                compute_boundary_values();
+                if (verbose)
+                    info(); // collective
+            }
+
+            template <int NDIM>
+            void AMRMultiGridSolver<NDIM>::init_fields() {
+                _fields.resize(_h->get_n_levels());
+                for (int l = 0; l < get_n_levels(); l++) {
+                    auto & F = _fields[l];
+                    const auto & g = geo(l).grid;
+                    const IndexInt n = g.get_n_local();
+                    F.f.assign(n, 0.0);
+                    if (l > 0) {
+                        F.f0.assign(n, 0.0);
+                        F.S.assign(n, 0.0);
+                    }
+                    g.communicate_ghosts(F.f, F.fghost);
+                }
+            }
+
+            // The residual where the coarse level needs it (0 elsewhere)
+            template <int NDIM>
+            double AMRMultiGridSolver<NDIM>::residual_for_coarse(int level, std::vector<double> & res) {
+                update_gradients(level);
+                res.assign(geo(level).grid.get_n_local(), 0.0);
+                for (auto i : geo(level).res_cells)
+                    res[i] = source(level, i) - _equation(*this, level, i).first;
+                return 0.0;
+            }
+
+            template <int NDIM>
+            void AMRMultiGridSolver<NDIM>::compute_boundary_values() {
+                if (not _h->any_nonperiodic())
+                    return;
+                for (int l = 0; l < get_n_levels(); l++) {
+                    const auto & L = geo(l);
+                    auto & bcval = _fields[l].bcval;
+                    const IndexInt n = L.grid.get_n_local();
+                    bcval.assign(size_t(n) * NFACE, 0.0);
+                    if (not _boundary)
+                        continue;
+                    for (IndexInt i = 0; i < n; i++) {
+                        const Cell & c = L.grid.get_cell(i);
+                        const double h = Grid::get_cell_size(c.level);
+                        for (int d = 0; d < NDIM; d++)
+                            for (int s = 0; s < 2; s++) {
+                                if (L.face(i, 2 * d + s).rel != FaceNeighbors::BOUNDARY)
+                                    continue;
+                                auto x = Grid::get_cell_center(c);
+                                x[d] += (s == 0 ? -0.5 : 0.5) * h;
+                                bcval[i * NFACE + 2 * d + s] = _boundary(x);
+                            }
+                    }
+                }
+            }
+
+            template <int NDIM>
+            int AMRMultiGridSolver<NDIM>::add_external_field(const std::vector<double> & values) {
+                assert_mpi(IndexInt(values.size()) == geo(0).grid.get_n_local(),
+                           "AMRMultiGridSolver::add_external_field: wrong size");
+                _fields[0].ext.push_back(values);
+                for (int l = 1; l < get_n_levels(); l++) {
+                    _fields[l].ext.emplace_back();
+                    geo(l - 1).to_coarse.restrict_average(_fields[l - 1].ext.back(), _fields[l].ext.back());
+                }
+                return int(_fields[0].ext.size()) - 1;
+            }
+
+            template <int NDIM>
+            void AMRMultiGridSolver<NDIM>::set_external_field(int id, const std::vector<double> & values) {
+                assert_mpi(id >= 0 and id < int(_fields[0].ext.size()),
+                           "AMRMultiGridSolver::set_external_field: bad id");
+                assert_mpi(IndexInt(values.size()) == geo(0).grid.get_n_local(),
+                           "AMRMultiGridSolver::set_external_field: wrong size");
+                _fields[0].ext[id] = values;
+                for (int l = 1; l < get_n_levels(); l++)
+                    geo(l - 1).to_coarse.restrict_average(_fields[l - 1].ext[id], _fields[l].ext[id]);
+            }
+
             // Make f on the coarse levels the restriction of f on level 0 (all cells, or only those containing an
             // unknown of the current partial solve, the only ones that can have changed)
             template <int NDIM>
             void AMRMultiGridSolver<NDIM>::refresh_coarse_levels(bool all) {
-                for (size_t l = 0; l + 1 < _levels.size(); l++) {
-                    auto & F = _levels[l];
-                    auto & C = _levels[l + 1];
+                for (int l = 0; l + 1 < get_n_levels(); l++) {
+                    auto & F = _fields[l];
+                    auto & C = _fields[l + 1];
                     if (all or not _as)
-                        F.to_coarse.restrict_average(F.f, C.f);
+                        geo(l).to_coarse.restrict_average(F.f, C.f);
                     else
-                        F.to_coarse.restrict_average_selected(F.f, C.f, _as->sel[l + 1], _as->rpairs[l]);
-                    C.grid.communicate_ghosts(C.f, C.fghost);
+                        geo(l).to_coarse.restrict_average_selected(F.f, C.f, _as->sel[l + 1], _as->rpairs[l]);
+                    geo(l + 1).grid.communicate_ghosts(C.f, C.fghost);
                 }
                 _coarse_consistent = true;
             }
 
             template <int NDIM>
             void AMRMultiGridSolver<NDIM>::set_initial_guess(double guess) {
-                auto & L = _levels[0];
-                L.f.assign(L.grid.get_n_local(), guess);
-                L.grid.communicate_ghosts(L.f, L.fghost);
+                auto & F = _fields[0];
+                F.f.assign(geo(0).grid.get_n_local(), guess);
+                geo(0).grid.communicate_ghosts(F.f, F.fghost);
                 _coarse_consistent = false;
             }
 
             template <int NDIM>
             void AMRMultiGridSolver<NDIM>::set_initial_guess(const std::vector<double> & guess) {
-                auto & L = _levels[0];
-                assert_mpi(IndexInt(guess.size()) == L.grid.get_n_local(), "AMRMultiGridSolver::set_initial_guess: wrong size");
-                L.f = guess;
-                L.grid.communicate_ghosts(L.f, L.fghost);
+                auto & F = _fields[0];
+                assert_mpi(IndexInt(guess.size()) == geo(0).grid.get_n_local(),
+                           "AMRMultiGridSolver::set_initial_guess: wrong size");
+                F.f = guess;
+                geo(0).grid.communicate_ghosts(F.f, F.fghost);
                 _coarse_consistent = false;
             }
 
@@ -662,15 +899,17 @@ namespace FML {
             //==========================================================================================
 
             template <int NDIM>
-            typename AMRMultiGridSolver<NDIM>::Vec AMRMultiGridSolver<NDIM>::cell_gradient(const Level & L,
-                                                                                          IndexInt i,
-                                                                                          const std::vector<double> & v,
-                                                                                          const std::vector<double> & vg,
-                                                                                          bool homogeneous,
-                                                                                          bool limited) const {
+            typename AMRMultiGridSolver<NDIM>::Vec
+            AMRMultiGridSolver<NDIM>::cell_gradient(int level,
+                                                    IndexInt i,
+                                                    const std::vector<double> & v,
+                                                    const std::vector<double> & vg,
+                                                    bool homogeneous,
+                                                    bool limited) const {
                 // Second order (non-uniform) centred difference from the value on each side and its distance.
                 // A finer side uses the mean of the sub-face cells (centred on the line), a coarser side the coarse
                 // cell (its tangential offset is ignored), a boundary the Dirichlet value on the face.
+                const Level & L = geo(level);
                 const Cell & c = L.grid.get_cell(i);
                 const double h = Grid::get_cell_size(c.level);
                 const double fi = v[i];
@@ -678,7 +917,7 @@ namespace FML {
                 for (int d = 0; d < NDIM; d++) {
                     double val[2], dist[2];
                     for (int s = 0; s < 2; s++) {
-                        const Face & F = L.faces[i * NFACE + 2 * d + s];
+                        const Face F = L.face(i, 2 * d + s);
                         switch (F.rel) {
                         case FaceNeighbors::SAME:
                             val[s] = value(v, vg, F.nb[0]);
@@ -697,7 +936,7 @@ namespace FML {
                             dist[s] = 1.5 * h;
                             break;
                         default:
-                            val[s] = homogeneous ? 0.0 : L.bcval[i * NFACE + 2 * d + s];
+                            val[s] = homogeneous ? 0.0 : _fields[level].bcval[i * NFACE + 2 * d + s];
                             dist[s] = 0.5 * h;
                         }
                     }
@@ -716,19 +955,20 @@ namespace FML {
             template <int NDIM>
             std::pair<typename AMRMultiGridSolver<NDIM>::Vec, double>
             AMRMultiGridSolver<NDIM>::get_laplacian_components(int level, IndexInt i) const {
-                const Level & L = _levels[level];
+                const Level & L = geo(level);
+                const Fields & Fl = _fields[level];
                 const Cell & c = L.grid.get_cell(i);
                 const double h = Grid::get_cell_size(c.level);
                 const double h2 = h * h;
-                const double fi = L.f[i];
+                const double fi = Fl.f[i];
                 Vec lap{};
                 double dlap = 0.0;
                 for (int d = 0; d < NDIM; d++) {
                     for (int s = 0; s < 2; s++) {
-                        const Face & F = L.faces[i * NFACE + 2 * d + s];
+                        const Face F = L.face(i, 2 * d + s);
                         switch (F.rel) {
                         case FaceNeighbors::SAME:
-                            lap[d] += (value(L.f, L.fghost, F.nb[0]) - fi) / h2;
+                            lap[d] += (value(Fl.f, Fl.fghost, F.nb[0]) - fi) / h2;
                             dlap -= 1.0 / h2;
                             break;
                         case FaceNeighbors::FINER: {
@@ -736,7 +976,7 @@ namespace FML {
                             // the fine cell sees; the gradient terms cancel in the sum)
                             double sum = 0.0;
                             for (int j = 0; j < F.n; j++)
-                                sum += value(L.f, L.fghost, F.nb[j]) - fi;
+                                sum += value(Fl.f, Fl.fghost, F.nb[j]) - fi;
                             lap[d] += sum / F.n / (0.75 * h2);
                             dlap -= 1.0 / (0.75 * h2);
                             break;
@@ -744,8 +984,8 @@ namespace FML {
                         case FaceNeighbors::COARSER: {
                             // Ghost value at our tangential position: coarse value + coarse gradient * offset
                             const IndexInt C = F.nb[0];
-                            const Vec & gC = C >= 0 ? L.grad[C] : L.gradghost[-1 - C];
-                            double ghost = value(L.f, L.fghost, C);
+                            const Vec & gC = C >= 0 ? grad(level)[C] : gradghost(level)[-1 - C];
+                            double ghost = value(Fl.f, Fl.fghost, C);
                             for (int t = 0; t < NDIM and _coarse_fine_gradient; t++)
                                 if (t != d)
                                     ghost += gC[t] * ((F.tbits >> t) & 1 ? 0.5 : -0.5) * h;
@@ -755,7 +995,7 @@ namespace FML {
                         }
                         default:
                             // Dirichlet value on the face of the box
-                            lap[d] += (L.bcval[i * NFACE + 2 * d + s] - fi) / (0.5 * h2);
+                            lap[d] += (Fl.bcval[i * NFACE + 2 * d + s] - fi) / (0.5 * h2);
                             dlap -= 1.0 / (0.5 * h2);
                         }
                     }
@@ -765,16 +1005,21 @@ namespace FML {
 
             template <int NDIM>
             void AMRMultiGridSolver<NDIM>::update_gradients(int level) {
-                // Needs up to date ghosts of f
-                auto & L = _levels[level];
+                // Needs up to date ghosts of f. Only the cells in the lists are computed: the others are not read
+                // (a coarser face neighbour of a cell is in coarse_side, or in grad_list if the cell is an unknown)
+                const auto & L = geo(level);
+                const auto & Fl = _fields[level];
+                auto & G = _gradient_all ? _fields[level].grad : _grad;
+                auto & GG = _gradient_all ? _fields[level].gradghost : _gradghost;
+                G.resize(L.grid.get_n_local());
                 if (_gradient_all) {
                     for (IndexInt i = 0; i < L.grid.get_n_local(); i++)
-                        L.grad[i] = cell_gradient(L, i, L.f, L.fghost, false, _limit_coarse_fine_gradient);
+                        G[i] = cell_gradient(level, i, Fl.f, Fl.fghost, false, _limit_coarse_fine_gradient);
                 } else {
                     for (auto i : (_as ? _as->grad_list[level] : L.coarse_side))
-                        L.grad[i] = cell_gradient(L, i, L.f, L.fghost, false, _limit_coarse_fine_gradient);
+                        G[i] = cell_gradient(level, i, Fl.f, Fl.fghost, false, _limit_coarse_fine_gradient);
                 }
-                L.grid.communicate_ghosts(L.grad, L.gradghost);
+                L.grid.communicate_ghosts(G, GG);
             }
 
             template <int NDIM>
@@ -782,11 +1027,13 @@ namespace FML {
                                                                                                           IndexInt i,
                                                                                                           double * dlap) const {
                 assert_mpi(_gradient_all, "AMRMultiGridSolver::get_hessian: needs set_gradient_field(true)");
-                const Level & L = _levels[level];
+                const Level & L = geo(level);
                 const Cell & c = L.grid.get_cell(i);
                 const double h = Grid::get_cell_size(c.level);
-                auto G = [&](IndexInt r) -> const Vec & { return r >= 0 ? L.grad[r] : L.gradghost[-1 - r]; };
-                const Vec & gi = L.grad[i];
+                const auto & Gl = grad(level);
+                const auto & GGl = gradghost(level);
+                auto G = [&](IndexInt r) -> const Vec & { return r >= 0 ? Gl[r] : GGl[-1 - r]; };
+                const Vec & gi = Gl[i];
 
                 // dg[d][j] = d g_j / dx_d from the face neighbours along d (as in cell_gradient; one-sided at a
                 // non-periodic boundary)
@@ -796,7 +1043,7 @@ namespace FML {
                     double dist[2]{1.0, 1.0};
                     bool have[2]{false, false};
                     for (int s = 0; s < 2; s++) {
-                        const Face & F = L.faces[i * NFACE + 2 * d + s];
+                        const Face F = L.face(i, 2 * d + s);
                         have[s] = true;
                         switch (F.rel) {
                         case FaceNeighbors::SAME:
@@ -847,15 +1094,15 @@ namespace FML {
 
             template <int NDIM>
             double AMRMultiGridSolver<NDIM>::newton_update(int level, IndexInt i) {
-                auto & L = _levels[level];
+                auto & Fl = _fields[level];
                 if (_update) {
-                    L.f[i] = _update(*this, level, i, L.S[i] + L.meanL);
+                    Fl.f[i] = _update(*this, level, i, source(level, i) + Fl.meanL);
                     return 0.0;
                 }
                 const auto [l, dl] = _equation(*this, level, i);
-                const double r = l - L.S[i] - L.meanL;
+                const double r = l - source(level, i) - Fl.meanL;
                 if (dl != 0.0)
-                    L.f[i] -= r / dl;
+                    Fl.f[i] -= r / dl;
                 return r;
             }
 
@@ -863,15 +1110,16 @@ namespace FML {
             void AMRMultiGridSolver<NDIM>::gauss_seidel(int level, int nsweeps) {
                 // Red-black Newton-Gauss-Seidel over the relaxed cells. The ghost exchange after each color is
                 // overlapped with the interior cells. Assumes (and leaves) the ghosts of f up to date.
-                auto & L = _levels[level];
+                const auto & L = geo(level);
+                auto & Fl = _fields[level];
                 for (int sweep = 0; sweep < nsweeps; sweep++) {
                     update_gradients(level);
                     for (int color = 0; color < 2; color++) {
-                        const std::vector<IndexInt> & boundary = _as ? _as->relax[level][color][0] : L.relax[color][0];
-                        const std::vector<IndexInt> & interior = _as ? _as->relax[level][color][1] : L.relax[color][1];
+                        const auto & boundary = _as ? _as->relax[level][color][0] : L.relax[color][0];
+                        const auto & interior = _as ? _as->relax[level][color][1] : L.relax[color][1];
                         for (auto i : boundary)
                             newton_update(level, i);
-                        auto h = L.grid.begin_communicate_ghosts(L.f, L.fghost);
+                        auto h = L.grid.begin_communicate_ghosts(Fl.f, Fl.fghost);
                         for (auto i : interior)
                             newton_update(level, i);
                         h.wait();
@@ -881,7 +1129,7 @@ namespace FML {
 
             template <int NDIM>
             double AMRMultiGridSolver<NDIM>::norm(int level, const std::vector<double> & res) const {
-                const auto & g = _levels[level].grid;
+                const auto & g = geo(level).grid;
                 double sum = 0.0;
                 if (_as) {
                     for (auto i : _as->act_list[level])
@@ -898,18 +1146,18 @@ namespace FML {
 
             template <int NDIM>
             double AMRMultiGridSolver<NDIM>::compute_residual(int level, std::vector<double> & res) {
-                auto & L = _levels[level];
+                const auto & L = geo(level);
                 update_gradients(level);
                 const IndexInt n = L.grid.get_n_local();
                 if (_as) {
                     res.assign(n, 0.0);
                     for (auto i : _as->act_list[level])
-                        res[i] = L.S[i] - _equation(*this, level, i).first;
+                        res[i] = source(level, i) - _equation(*this, level, i).first;
                     return norm(level, res);
                 }
                 res.resize(n);
                 for (IndexInt i = 0; i < n; i++)
-                    res[i] = L.S[i] - _equation(*this, level, i).first;
+                    res[i] = source(level, i) - _equation(*this, level, i).first;
                 if (_subtract_mean and not partial()) {
                     // Every level covers the unit box, so the volume weighted mean is the volume integral
                     double mean = 0.0;
@@ -920,7 +1168,7 @@ namespace FML {
 #endif
                     for (auto & r : res)
                         r -= mean;
-                    L.meanL = -mean;
+                    _fields[level].meanL = -mean;
                 }
                 return norm(level, res);
             }
@@ -952,9 +1200,11 @@ namespace FML {
                 // children of the coarse cells. The cells that exist on both levels (relaxed on the coarse one) get
                 // the coarse value itself: f + (f_c - Rf) with Rf = f is the same in exact arithmetic but loses all the
                 // digits when the cell changed by many orders of magnitude (the dilaton: 1 + (1e-20 - 1) = 0)
-                auto & C = _levels[coarse_level];
-                auto & F = _levels[coarse_level - 1];
-                const IndexInt nc = C.grid.get_n_local();
+                const auto & CL = geo(coarse_level);
+                const auto & FL = geo(coarse_level - 1);
+                auto & C = _fields[coarse_level];
+                auto & F = _fields[coarse_level - 1];
+                const IndexInt nc = CL.grid.get_n_local();
                 struct Correction {
                     double e;
                     Vec g;
@@ -968,29 +1218,36 @@ namespace FML {
                     e.assign(nc, 0.0);
                     for (auto j : _as->sel_list[coarse_level])
                         e[j] = C.f[j] - C.f0[j];
-                    C.grid.communicate_ghosts(e, eghost);
+                    CL.grid.communicate_ghosts(e, eghost);
                     ce.resize(nc);
                     for (auto j : _as->sel_list[coarse_level])
                         ce[j] = {e[j],
-                                 C.grid.get_cell(j).level == C.lfine ? cell_gradient(C, j, e, eghost, true) : Vec{},
+                                 CL.grid.get_cell(j).level == CL.lfine ?
+                                     cell_gradient(coarse_level, j, e, eghost, true) :
+                                     Vec{},
                                  C.f[j]};
-                    F.to_coarse.gather_from_coarse_selected(ce, fe, _as->act[coarse_level - 1], _as->gpairs[coarse_level - 1]);
+                    FL.to_coarse.gather_from_coarse_selected(ce,
+                                                             fe,
+                                                             _as->act[coarse_level - 1],
+                                                             _as->gpairs[coarse_level - 1]);
                 } else {
                     e.resize(nc);
                     for (IndexInt j = 0; j < nc; j++)
                         e[j] = C.f[j] - C.f0[j];
-                    C.grid.communicate_ghosts(e, eghost);
+                    CL.grid.communicate_ghosts(e, eghost);
                     ce.resize(nc);
                     for (IndexInt j = 0; j < nc; j++)
                         ce[j] = {e[j],
-                                 C.grid.get_cell(j).level == C.lfine ? cell_gradient(C, j, e, eghost, true) : Vec{},
+                                 CL.grid.get_cell(j).level == CL.lfine ?
+                                     cell_gradient(coarse_level, j, e, eghost, true) :
+                                     Vec{},
                                  C.f[j]};
-                    F.to_coarse.gather_from_coarse(ce, fe);
+                    FL.to_coarse.gather_from_coarse(ce, fe);
                 }
 
                 auto correct = [&](IndexInt i) {
-                    const Cell & c = F.grid.get_cell(i);
-                    if (c.level <= C.lfine) {
+                    const Cell & c = FL.grid.get_cell(i);
+                    if (c.level <= CL.lfine) {
                         F.f[i] = fe[i].f;
                         return;
                     }
@@ -1004,20 +1261,22 @@ namespace FML {
                     for (auto i : _as->act_list[coarse_level - 1])
                         correct(i);
                 } else {
-                    for (IndexInt i = 0; i < F.grid.get_n_local(); i++)
+                    for (IndexInt i = 0; i < FL.grid.get_n_local(); i++)
                         correct(i);
                 }
-                F.grid.communicate_ghosts(F.f, F.fghost);
+                FL.grid.communicate_ghosts(F.f, F.fghost);
             }
 
             template <int NDIM>
             void AMRMultiGridSolver<NDIM>::vcycle(int level) {
-                if (level == (_as ? _as->top : int(_levels.size()) - 1)) {
+                if (level == (_as ? _as->top : get_n_levels() - 1)) {
                     solve_coarsest(level);
                     return;
                 }
-                auto & L = _levels[level];
-                auto & C = _levels[level + 1];
+                const auto & L = geo(level);
+                const auto & CL = geo(level + 1);
+                auto & Fl = _fields[level];
+                auto & C = _fields[level + 1];
 
                 gauss_seidel(level, _ngs_pre);
 
@@ -1028,33 +1287,36 @@ namespace FML {
                 else
                     residual_for_coarse(level, res);
                 if (_as) {
-                    rescoarse.assign(C.grid.get_n_local(), 0.0);
-                    L.to_coarse.restrict_average_selected(L.f, C.f, _as->sel[level + 1], _as->rpairs[level]);
+                    rescoarse.assign(CL.grid.get_n_local(), 0.0);
+                    L.to_coarse.restrict_average_selected(Fl.f, C.f, _as->sel[level + 1], _as->rpairs[level]);
                     L.to_coarse.restrict_average_selected(res, rescoarse, _as->sel[level + 1], _as->rpairs[level]);
-                    C.grid.communicate_ghosts(C.f, C.fghost);
+                    CL.grid.communicate_ghosts(C.f, C.fghost);
                     for (auto j : _as->sel_list[level + 1])
                         C.f0[j] = C.f[j];
                     update_gradients(level + 1);
                     for (auto j : _as->act_list[level + 1])
                         C.S[j] = _equation(*this, level + 1, j).first + rescoarse[j];
                 } else if (not _subtract_mean and not _gradient_all) {
-                    // Cells with the same equation on both levels get their source copied
+                    // Cells with the same equation on both levels get their source copied (the source of level 0 is 0)
                     std::vector<double> Scopy;
-                    L.to_coarse.restrict_average(L.f, C.f);
+                    L.to_coarse.restrict_average(Fl.f, C.f);
                     L.to_coarse.restrict_average(res, rescoarse);
-                    L.to_coarse.restrict_average(L.S, Scopy);
-                    C.grid.communicate_ghosts(C.f, C.fghost);
+                    if (level > 0)
+                        L.to_coarse.restrict_average(Fl.S, Scopy);
+                    else
+                        Scopy.assign(CL.grid.get_n_local(), 0.0);
+                    CL.grid.communicate_ghosts(C.f, C.fghost);
                     C.f0 = C.f;
                     update_gradients(level + 1);
-                    for (IndexInt j = 0; j < C.grid.get_n_local(); j++)
-                        C.S[j] = C.same_as_fine[j] ? Scopy[j] : _equation(*this, level + 1, j).first + rescoarse[j];
+                    for (IndexInt j = 0; j < CL.grid.get_n_local(); j++)
+                        C.S[j] = CL.same_as_fine[j] ? Scopy[j] : _equation(*this, level + 1, j).first + rescoarse[j];
                 } else {
-                    L.to_coarse.restrict_average(L.f, C.f);
+                    L.to_coarse.restrict_average(Fl.f, C.f);
                     L.to_coarse.restrict_average(res, rescoarse);
-                    C.grid.communicate_ghosts(C.f, C.fghost);
+                    CL.grid.communicate_ghosts(C.f, C.fghost);
                     C.f0 = C.f;
                     update_gradients(level + 1);
-                    for (IndexInt j = 0; j < C.grid.get_n_local(); j++)
+                    for (IndexInt j = 0; j < CL.grid.get_n_local(); j++)
                         C.S[j] = _equation(*this, level + 1, j).first + rescoarse[j];
                 }
                 C.meanL = 0.0; // The restricted residual has zero mean
@@ -1068,14 +1330,14 @@ namespace FML {
             template <int NDIM>
             SolveResult AMRMultiGridSolver<NDIM>::solve(const AMREquation<NDIM> & equation, int min_active_level) {
                 // A full solve if every leaf is an unknown
-                int lmin = _levels[0].grid.get_levelmin();
+                int lmin = geo(0).grid.get_levelmin();
                 if (min_active_level <= lmin)
                     return solve(equation);
-                const auto & A = active_set(min_active_level);
+                const auto & A = _h->active_set(min_active_level);
                 // The fixed cells are read on the coarse levels: they must be the restriction of level 0
                 if (not _coarse_consistent) {
                     _as = nullptr;
-                    _levels[0].grid.communicate_ghosts(_levels[0].f, _levels[0].fghost);
+                    geo(0).grid.communicate_ghosts(_fields[0].f, _fields[0].fghost);
                     refresh_coarse_levels(true);
                 }
                 _as = &A;
@@ -1095,11 +1357,9 @@ namespace FML {
             template <int NDIM>
             SolveResult AMRMultiGridSolver<NDIM>::solve_impl(const AMREquation<NDIM> & equation) {
                 _equation = equation;
-                auto & L = _levels[0];
-                L.S.assign(L.grid.get_n_local(), 0.0);
-                for (auto & lev : _levels)
-                    lev.meanL = 0.0;
-                L.grid.communicate_ghosts(L.f, L.fghost);
+                for (auto & F : _fields)
+                    F.meanL = 0.0;
+                geo(0).grid.communicate_ghosts(_fields[0].f, _fields[0].fghost);
 
                 SolveResult result;
                 if (_ngs_first > 0)
@@ -1150,31 +1410,34 @@ namespace FML {
 
             template <int NDIM>
             std::vector<typename AMRMultiGridSolver<NDIM>::Vec> AMRMultiGridSolver<NDIM>::get_solution_gradient() const {
-                const auto & L = _levels[0];
-                std::vector<Vec> g(L.grid.get_n_local());
-                for (IndexInt i = 0; i < L.grid.get_n_local(); i++)
-                    g[i] = cell_gradient(L, i, L.f, L.fghost, false);
+                const auto & F = _fields[0];
+                std::vector<Vec> g(geo(0).grid.get_n_local());
+                for (IndexInt i = 0; i < geo(0).grid.get_n_local(); i++)
+                    g[i] = cell_gradient(0, i, F.f, F.fghost, false);
                 return g;
             }
 
             template <int NDIM>
-            void AMRMultiGridSolver<NDIM>::info() const {
-                std::vector<long long> n(_levels.size()), nrelax(_levels.size());
-                for (size_t l = 0; l < _levels.size(); l++) {
-                    n[l] = _levels[l].grid.get_n_local();
-                    for (int c = 0; c < 2; c++)
-                        nrelax[l] += _levels[l].relax[c][0].size() + _levels[l].relax[c][1].size();
+            std::map<std::string, double> AMRMultiGridSolver<NDIM>::memory_usage(bool include_hierarchy) const {
+                std::map<std::string, double> m;
+                if (include_hierarchy)
+                    m = _h->memory_usage();
+                for (auto & F : _fields) {
+                    m["fields"] += vector_bytes(F.f) + vector_bytes(F.fghost) + vector_bytes(F.S) + vector_bytes(F.f0) +
+                                   vector_bytes(F.bcval);
+                    for (auto & e : F.ext)
+                        m["fields"] += vector_bytes(e);
+                    m["gradients"] += vector_bytes(F.grad) + vector_bytes(F.gradghost);
                 }
-#ifdef USE_MPI
-                MPI_Allreduce(MPI_IN_PLACE, n.data(), int(n.size()), MPI_LONG_LONG, MPI_SUM, FML::communicator);
-                MPI_Allreduce(MPI_IN_PLACE, nrelax.data(), int(n.size()), MPI_LONG_LONG, MPI_SUM, FML::communicator);
-#endif
-                if (FML::ThisTask == 0) {
-                    std::cout << "AMRMultiGridSolver<" << NDIM << ">: " << _levels.size() << " levels\n";
-                    for (size_t l = 0; l < _levels.size(); l++)
-                        std::cout << "  level " << l << ": finest cells at refinement level " << _levels[l].lfine
-                                  << ", " << n[l] << " cells, " << nrelax[l] << " relaxed\n";
+                m["gradients"] += vector_bytes(_grad) + vector_bytes(_gradghost);
+                double total = 0.0;
+                for (auto & [k, v] : m) {
+                    (void)k;
+                    FML::SumOverTasks(&v);
+                    total += v;
                 }
+                m["total"] = total;
+                return m;
             }
 
         } // namespace AMRMULTIGRIDSOLVER

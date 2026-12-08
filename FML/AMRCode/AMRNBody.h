@@ -1039,6 +1039,22 @@ namespace FML {
                 std::vector<double> mass_from_regrid;         // CIC mass per leaf from the refinement (if usable)
                 std::map<int, double> fixed_volume;           // Volume of the leaves below a level (per regrid)
                 std::vector<std::array<double, NDIM>> force;  // -D phi per local leaf
+                std::map<std::string, double> peak_solver_memory; // Bytes of the solvers by part, at the largest total
+                // Collective
+                void update_peak_solver_memory() {
+                    std::map<std::string, double> mem;
+                    // The solvers share the hierarchy: count it once
+                    bool first = true;
+                    for (const Solver * s : {solver.get(), solver_scalar.get(), solver_cdm.get()}) {
+                        if (not s)
+                            continue;
+                        for (auto & [k, v] : s->memory_usage(first))
+                            mem[k] += v;
+                        first = false;
+                    }
+                    if (mem["total"] > peak_solver_memory["total"])
+                        peak_solver_memory = mem;
+                }
                 int nbins{1};          // Number of time bins (finest level in use - levelmin + 1)
                 int coarsest_leaf{0};  // Level of the coarsest leaf (global)
 
@@ -1181,12 +1197,16 @@ namespace FML {
                 FML::MaxOverTasks(&lmax);
                 FML::MinOverTasks(&coarsest_leaf);
                 nbins = lmax - grid.get_levelmin() + 1;
+                update_peak_solver_memory();
                 // Free the old solvers before making the new ones (their memory is most of the total; their solutions
                 // were saved in the cell data above)
                 solver.reset();
                 solver_scalar.reset();
                 solver_cdm.reset();
-                solver = std::make_unique<Solver>(grid, -1, false);
+                // One hierarchy (the levels, faces and transfers: most of the memory and the setup time) for all the
+                // solvers, which only hold their fields
+                auto hierarchy = std::make_shared<const typename Solver::Hierarchy>(grid);
+                solver = std::make_unique<Solver>(hierarchy, false);
                 solver->set_convergence_criterion_residual(true);
                 solver->set_maxsteps(p.mg_maxsteps);
                 ext_id = solver->add_external_field(std::vector<double>(grid.get_n_local(), 0.0));
@@ -1199,7 +1219,7 @@ namespace FML {
                 if (symmetron or dilaton) {
                     // The same multigrid on the same leaves for chi / w, started from the last field (carried with the
                     // leaves like phi) once the field exists
-                    solver_scalar = std::make_unique<Solver>(grid, -1, false);
+                    solver_scalar = std::make_unique<Solver>(hierarchy, false);
                     solver_scalar->set_convergence_criterion_residual(true);
                     solver_scalar->set_maxsteps(p.mg_maxsteps);
                     ext_id_scalar = solver_scalar->add_external_field(std::vector<double>(grid.get_n_local(), 0.0));
@@ -1214,7 +1234,7 @@ namespace FML {
                 }
                 if (cdm_fifth) {
                     // The same multigrid for the potential of the CDM density, started from its last solution
-                    solver_cdm = std::make_unique<Solver>(grid, -1, false);
+                    solver_cdm = std::make_unique<Solver>(hierarchy, false);
                     solver_cdm->set_convergence_criterion_residual(true);
                     solver_cdm->set_maxsteps(p.mg_maxsteps);
                     ext_id_cdm = solver_cdm->add_external_field(std::vector<double>(grid.get_n_local(), 0.0));
@@ -1884,6 +1904,10 @@ namespace FML {
             inline void AMRNBodySimulation::print_status(std::ostream & os) {
                 auto nl = leaves_per_level();
                 auto np = particles_per_level();
+                // The memory of the multigrid solvers (most of the total), by part: the largest so far (measured
+                // before every rebuild, when the partial-solve sets of the last grid are still there) and now
+                update_peak_solver_memory();
+                auto & mem = peak_solver_memory;
                 if (FML::ThisTask != 0)
                     return;
                 os << "  level   leaves      particles\n";
@@ -1905,6 +1929,13 @@ namespace FML {
                 if (cdm_fifth)
                     os << "  CDM fifth force " << last.time_cdm;
                 os << "\n" << std::defaultfloat;
+                if (mem.count("total")) {
+                    os << "  solver memory (peak) " << std::fixed << std::setprecision(1) << mem["total"] / 1e6
+                       << " MB, bytes per particle:";
+                    for (auto & [k, v] : mem)
+                        os << " " << k << " " << std::setprecision(0) << v / double(npart_total);
+                    os << "\n" << std::defaultfloat;
+                }
                 if (cdm_fifth)
                     os << "  CDM potential (fifth force): " << last.ncdm_full << " full + " << last.ncdm_partial
                        << " partial solves (" << last.ncdm_fallback << " redone as full; " << last.cdm_vcycles
