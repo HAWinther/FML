@@ -57,6 +57,15 @@ The bibliography already had most of these papers. Added and cited: Deffayet (20
 chapter 26), Platen et al. (2007) with Neyrinck (2008, chapter 30); Hockney & Eastwood (1988) is now also cited in
 chapter 23. The book builds without undefined references.
 
+## The website
+
+The same references were added to the website pages that describe the methods (in the page's "Method references"
+section where it has one, otherwise where the method is introduced): `other` (k-d tree), `shortrange` and `treepm`
+(P3M, TreePM, octree, GADGET-2/4), `fileutils` (GADGET formats), `nbodycode`, `cosmology`, `multigridsolver` and `amr`
+(the gravity models), `nbodycode` (HEALPix), `halomodel` (NFW), `survey` (FKP, reconstruction), `interpol` and
+`corrfunc` (interlacing, pair-count estimators), `randomfield` (local f_NL), `watershed` (Platen; ZOBOV), `hydro`
+(Sod). A check of all 29 references against code, book and website finds each in all three.
+
 ## Not changed
 
 Modules that only mention a method implemented elsewhere (e.g. "COLA" in FieldLevel, "FoF" in HOD) point to the

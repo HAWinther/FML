@@ -514,3 +514,9 @@ A second adapter takes the sample covariance of powers from independent periodic
 <p>
 The separate <tt>ConnectedFourPoint</tt> module uses the periodic covariance/trispectrum convention of <a href="https://arxiv.org/abs/astro-ph/9901099" style="display: inline">Scoccimarro, Zaldarriaga &amp; Hui (1999)</a>. It reports raw, Wick-disconnected and connected shell-averaged fourth moments, and a collapsed trispectrum from independent-box power covariance. A same-sample Wick subtraction is a finite-sample plug-in statistic; an exact ensemble covariance has a different bias interpretation. This module does not add survey-window terms or automatically remove connected particle shot noise. See the <a href="https://github.com/HAWinther/FML/blob/master/FML/ConnectedFourPoint/README.md" style="display: inline">estimator definitions and validation scope</a>. The older <tt>compute_trispectrum</tt> API remains a raw fourth moment.
 </p>
+
+<p>
+Interlacing: <a href="https://arxiv.org/abs/1512.07295" style="display: inline">Sefusatti et al. (2016)</a>. The pair-count estimators and their symmetrized cross versions: <a href="https://arxiv.org/abs/1211.6211" style="display: inline">Vargas-Maga&ntilde;a et al. (2013)</a>.
+</p>
+
+

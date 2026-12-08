@@ -128,7 +128,12 @@ The argument to the kernel is how far away the point is from the cell in units o
 <header class="entry-header text-center">
   <h1 class="entry-title" id="Interlace">Grid assignment using interlacing</h1>
 </header>
-<hr/>  
+<hr/>
+
+<p>
+Interlacing goes back to Hockney &amp; Eastwood (1988); for power spectra see <a href="https://arxiv.org/abs/1512.07295" style="display: inline">Sefusatti, Crocce, Scoccimarro &amp; Couchman (2016)</a>.
+</p>
+  
 
 <p>
 Assign particles to the grid using the original particles and particles displaced by $1/2$ grid-cell and combine this to get the Fourier transform of the density field. This helps reduce aliasing and is useful for computing correlation functions in Fourier space from particles. NB: this method does not deconvolve the window function used for the density assignment so you will have to call deconvolve_window_function_fourier (see next section) if you want to do this:

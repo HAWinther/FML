@@ -257,6 +257,11 @@ If you for some reason want to call the library (or any other C++ code) from Pyt
 <hr/>
 
 <p>
+The tree is Bentley's k-d tree (<a href="https://doi.org/10.1145/361002.361007" style="display: inline">Bentley 1975, Commun. ACM 18, 509</a>).
+</p>
+
+
+<p>
 <tt>KDTree/KDTree.h</tt> is a kd-tree for nearest-neighbour, $k$-nearest-neighbour and range searches in any dimension, optionally in a periodic box (minimum-image distances, each point returned once for any radius). The queries are const and can run in parallel; it is used by the <a href="statistics.php" style="display: inline">kNN and counts-in-cells</a> statistics, the density-split clustering and baryonification.
 </p>
 

@@ -121,7 +121,12 @@ DVector2D read_regular_ascii_subsampled(
 <header class="entry-header text-center">
   <h1 class="entry-title" id="Gadget">Gadget</h1>
 </header>
-<hr/> 
+<hr/>
+
+<p>
+The formats are those of <a href="https://arxiv.org/abs/astro-ph/0505010" style="display: inline">GADGET-2 (Springel 2005)</a> and <a href="https://arxiv.org/abs/2010.03567" style="display: inline">GADGET-4 (Springel et al. 2021)</a>.
+</p>
+ 
 
 <p>
 Read and write Gadget files (files with position, velocity and ID) in the binary format (GadgetUtils/GadgetUtils.h) and, if compiled with USE_HDF5, the HDF5 format (GadgetUtils/GadgetUtilsHDF5.h; the classes GadgetHDF5Reader and GadgetHDF5Writer have the same interface as the binary ones and is_hdf5_snapshot(fileprefix) tells you which one you have). When working with MPI it has the option to just keep particles belonging to the local task (for cases where all tasks read all the same files). Should also include a method where N tasks read and distribute them to other tasks at some point (useful when reading very large files for which having all tasks read all files will be super slow). If you are just looking for a Gadget reader there is also a C++ library by S. Bird on github: <a href="https://github.com/sbird/GadgetReader" style="display: inline">GadgetReader</a>. Anyway here is how to use it:

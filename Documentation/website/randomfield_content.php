@@ -80,7 +80,12 @@ generate_gaussian_random_field_real(grid, &amp;rng, Pofk_over_V_of_kB, false);
 <header class="entry-header text-center">
   <h1 class="entry-title" id="fnl">Local and non-local non-gaussian fields</h1>
 </header>
-<hr/>  
+<hr/>
+
+<p>
+The local shape is that of <a href="https://arxiv.org/abs/astro-ph/0005036" style="display: inline">Komatsu &amp; Spergel (2001)</a>; the non-local shapes use the kernels of Scoccimarro et al. (2012), below.
+</p>
+  
 
 <p>
 Local non-gaussianity in its simplest form is given by

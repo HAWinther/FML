@@ -309,3 +309,9 @@ Decorated HOD assembly bias follows <a href="https://arxiv.org/abs/1512.03050" s
 <p>
 The native neural-network emulator (<tt>Emulator/NeuralNetwork</tt>) follows the <a href="https://github.com/renmau/Sesame_pipeline/blob/main/Pipeline/neural_network_emulator/Emulator.py" style="display: inline">Sesame pipeline training recipe</a> (<a href="https://arxiv.org/abs/2309.13295" style="display: inline">Mauland, Winther &amp; Ruan 2024</a>), using <a href="https://arxiv.org/abs/1412.6980" style="display: inline">Kingma &amp; Ba, Adam</a>, <a href="https://arxiv.org/abs/1803.05407" style="display: inline">Izmailov et al., stochastic weight averaging</a>, and <a href="https://proceedings.mlr.press/v9/glorot10a.html" style="display: inline">Glorot &amp; Bengio (2010) initialization</a>. The C++ implementation is independent; PyTorch supplies comparison fixtures and exportable checkpoints. Input/output standardization and initialization differ from Sesame defaults, as documented in the <a href="https://github.com/HAWinther/FML/blob/master/FML/Emulator/NeuralNetwork/README.md" style="display: inline">module README</a>.
 </p>
+
+<p>
+The default halo profile is <a href="https://arxiv.org/abs/astro-ph/9611107" style="display: inline">Navarro, Frenk &amp; White (1997)</a>.
+</p>
+
+

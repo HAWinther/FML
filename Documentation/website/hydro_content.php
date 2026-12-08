@@ -41,6 +41,10 @@ Both run in serial, with MPI (slabs in $x$, empty tasks allowed, no global gathe
 <p>
 The solver evolves the conserved density, momentum and total energy, $\partial_t U + \nabla\cdot F(U) = S$, with the fluxes at the cell faces from a Riemann solver. Second order in space uses limited linear reconstruction of the primitive variables (generalised minmod/MC slopes), and the time stepping is SSPRK2 with a global CFL time step. A Sod shock tube:
 </p>
+<p>
+The standard test is the shock tube of <a href="https://doi.org/10.1016/0021-9991(78)90023-2" style="display: inline">Sod (1978)</a>.
+</p>
+
 
 <pre class="prettyprint">
 #include &lt;FML/Hydrodynamics/FiniteVolume.h&gt;

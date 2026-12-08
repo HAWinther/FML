@@ -82,6 +82,11 @@ particles.set_domain(grid.get_domain());
 <hr/>
 
 <p>
+Model references: DGP, <a href="https://arxiv.org/abs/hep-th/0005016" style="display: inline">Dvali, Gabadadze &amp; Porrati (2000)</a>; the symmetron, <a href="https://arxiv.org/abs/1001.4525" style="display: inline">Hinterbichler &amp; Khoury (2010)</a>; the dilaton, <a href="https://arxiv.org/abs/1206.3568" style="display: inline">Brax et al. (2012)</a>.
+</p>
+
+
+<p>
 <tt>AMRMultiGridSolver</tt> (<tt>MultigridSolver/AMRMultiGridSolver.h</tt>) is a Full Approximation Storage multigrid solver for equations $L(f) = 0$ on an <tt>AdaptiveMPIGrid</tt>, written like the <a href="multigridsolver.php" style="display: inline">uniform-grid solver</a>: the equation returns $L$ and $\partial L/\partial f$ in a cell.
 </p>
 

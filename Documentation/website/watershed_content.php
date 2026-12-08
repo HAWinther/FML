@@ -14,7 +14,12 @@
 <header class="entry-header text-center">
   <h1 class="entry-title" id="Overview">Overview: Watershed</h1>
 </header>
-<hr/>  
+<hr/>
+
+<p>
+For voids this is the watershed void finder of <a href="https://arxiv.org/abs/0706.2788" style="display: inline">Platen, van de Weygaert &amp; Jones (2007)</a> and ZOBOV (<a href="https://arxiv.org/abs/0712.3049" style="display: inline">Neyrinck 2008</a>).
+</p>
+  
 
 <p>
 Create a <a href="tesselation.php" style="display: inline">Delaunay triangulation</a> (FML's own <tt>PeriodicVoronoiTessellation</tt> or CGAL's <tt>MPIPeriodicDelaunay</tt>: the algorithm, <tt>WatershedOnGraph</tt> in Triangulation/Watershed.h, works on the neighbour graph of either and gives the same basins) and assign a quantity (for example the particle density) to each vertex. From this locate the local minima, i.e. vertices where all of the neighbors have a larger value of the quantity. Every particle is then linked to the neighbor with the smallest quantity (steepest descent) and a watershed basin is the collection of particles that end up at the same local minimum (ties are broken using the positions so the result does not depend on the number of tasks). We can also go further and continue filling "water" into the basins until they overflow into a neighboring basin and thereby get larger and larger basins: for this we can return the links between the basins (the lowest value of the quantity at which two basins connect) and the zone merging is done in the <a href="voidfinders.php" style="display: inline">ZOBOV void finder</a>. This can be used as a void and halo finder (which also gives us sub-voids and sub-halos). Everything is in the namespace FML::TRIANGULATION (Triangulation/Watershed.h, Triangulation/VoronoiTessellation.h for FML's own tessellation, Triangulation/PeriodicDelaunay.h for CGAL's, and Triangulation/WatershedBinning.h).

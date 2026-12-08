@@ -190,3 +190,9 @@ auto reconstructed = estimate_power(shifted.data, randoms, geometry, options, &a
 <p>
 The FFT multipole estimator follows <a href="https://arxiv.org/abs/1505.05341" style="display: inline">Bianchi et al. (2015)</a>, and correlation-space window mixing follows <a href="https://arxiv.org/abs/1511.07799" style="display: inline">Wilson et al. (2017)</a>. FML implements its own finite-band window matrix and compares selected estimator/window outputs with <a href="https://github.com/cosmodesi/pypower" style="display: inline">pypower</a>. These comparisons do not remove finite-mesh, radial-quadrature or input-band errors; see the <a href="https://github.com/HAWinther/FML/blob/master/FML/Survey/window_validation/README.md" style="display: inline">window convergence procedure</a>.
 </p>
+
+<p>
+FKP weights: <a href="https://arxiv.org/abs/astro-ph/9304022" style="display: inline">Feldman, Kaiser &amp; Peacock (1994)</a>; reconstruction in a survey: <a href="https://arxiv.org/abs/1202.0090" style="display: inline">Padmanabhan et al. (2012)</a>.
+</p>
+
+

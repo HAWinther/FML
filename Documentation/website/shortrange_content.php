@@ -22,6 +22,11 @@
 <hr/>
 
 <p>
+Method references: P$^3$M, Hockney &amp; Eastwood (1988), <i>Computer Simulation Using Particles</i>; TreePM, <a href="https://arxiv.org/abs/astro-ph/9911025" style="display: inline">Bagla (2002)</a> and <a href="https://arxiv.org/abs/astro-ph/9912541" style="display: inline">Bode, Ostriker &amp; Xu (2000)</a>; the octree, <a href="https://doi.org/10.1038/324446a0" style="display: inline">Barnes &amp; Hut (1986)</a>; the Gaussian force split, spline softening and relative opening criterion as in <a href="https://arxiv.org/abs/astro-ph/0505010" style="display: inline">GADGET-2 (Springel 2005)</a>. The implementation is FML's own.
+</p>
+
+
+<p>
 A particle-mesh (PM) force is accurate only on scales larger than a few mesh cells. P3M and TreePM codes add a short-range correction computed from particle pairs: the potential is split into a long-range part, smooth on the mesh scale and solved with FFTs, and a short-range part that falls off exponentially beyond a few split scales and is summed directly (cell lists, P3M) or with a tree (TreePM). <tt>FML/ShortRangeGravity</tt> (namespace FML::SHORT_RANGE_GRAVITY, header-only) provides these building blocks for Newtonian and Newtonian-plus-Yukawa gravity in a periodic box: the split kernels, a cell list, a monopole octree, the long-range Fourier filter and the MPI ghost exchange. Integration into the <a href="nbodycode.php" style="display: inline">COLA code</a> is not done yet.
  A complete TreePM $N$-body code built from these pieces, with GADGET-2-style individual time steps, is <a href="https://github.com/HAWinther/FML/tree/master/FML/TreePMCode" style="display: inline">TreePMCode</a> (<tt>FML/TreePMCode</tt>).
 </p>

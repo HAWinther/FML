@@ -291,3 +291,9 @@ The physics, numerics and validation of every module are described in <tt>Cosmol
 <p>
 The Brans&ndash;Dicke nonlinear option <tt>jbd_boost</tt> follows <a href="https://arxiv.org/abs/2403.03786" style="display: inline">Sletmoen &amp; Winther (2024)</a>, mapping to a matched GR nonlinear spectrum. Mixed ultralight-axion evolution uses <a href="https://github.com/dgrin1/axionCAMB" style="display: inline">axionCAMB</a> as a model/comparison reference, with AxionHMcode as its separate nonlinear prescription. The <a href="https://github.com/HAWinther/FML/blob/master/FML/Cosmology/EinsteinBoltzmannSolver/README.md" style="display: inline">solver overview</a> records option-specific domains and validation. Dark-sector model references are also listed on the <a href="nbodycode.php#References" style="display: inline">SimulationCode page</a>.
 </p>
+
+<p>
+Model references: $f(R)$, <a href="https://arxiv.org/abs/0705.1158" style="display: inline">Hu &amp; Sawicki (2007)</a>, with chameleon screening (<a href="https://arxiv.org/abs/astro-ph/0309300" style="display: inline">Khoury &amp; Weltman 2004</a>); DGP, <a href="https://arxiv.org/abs/hep-th/0005016" style="display: inline">Dvali, Gabadadze &amp; Porrati (2000)</a>, and the cosmology of its self-accelerating branch, <a href="https://arxiv.org/abs/hep-th/0010186" style="display: inline">Deffayet (2001)</a>; the symmetron, <a href="https://arxiv.org/abs/1001.4525" style="display: inline">Hinterbichler &amp; Khoury (2010)</a>; the dilaton, <a href="https://arxiv.org/abs/1206.3568" style="display: inline">Brax et al. (2012)</a>.
+</p>
+
+
