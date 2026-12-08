@@ -275,13 +275,21 @@ cheaper.
 `sampler = nested` runs nested sampling (`FML/MCMC/NestedSampler.h`) on the same posterior: the evidence ln Z
 (with its error) in `<mcmc_output>.evidence.txt`, and the posterior as one weighted chain `<mcmc_output>_1.txt`
 (GetDist). The evidence depends on the prior ranges (`sample_*` min/max, `gauss_*`): compare models with priors
-you mean. Options `nested_live` (25 d), `nested_repeats` (5 d), `nested_precision` (0.001), `nested_batch`
-(MPI processes × threads), `nested_clustering` (true: separated modes get their own clusters and local ln Z); `mcmc_seed`, `mcmc_threads`, `mcmc_resume`, `mcmc_checkpoint` apply. The cost is
-roughly n_live × num_repeats × (H + a few) × 5 evaluations, so use the fast settings to explore.
+you mean. Options `nested_method` (`slice`, PolyChord-like, the default, or `ellipsoid`, MultiNest-like
+bounds), `nested_live` (25 d), `nested_repeats` (slice steps, 5 d), `nested_precision` (0.001),
+`nested_evidence_tolerance` (> 0: stop as MultiNest instead), `nested_enlargement` (1.5), `nested_update_every`
+(n_live / 20), `nested_aggressive_split` (false), `nested_batch` (MPI processes × threads), `nested_clustering` (true:
+separated modes get their own clusters and local ln Z); `mcmc_seed`, `mcmc_threads`, `mcmc_resume`, `mcmc_checkpoint`
+apply. With slice sampling the cost is roughly n_live × num_repeats × (H + a few) × 5 evaluations, so use the fast
+settings to explore. Ellipsoids are far cheaper in a few to ~15 dimensions with roughly Gaussian posteriors (100 times
+fewer evaluations for an 11-dimensional correlated Gaussian); slice sampling is safer for curved degeneracies and many
+parameters. The MultiNest settings of the Beyond-2pt BACCO fit are `nested_method = ellipsoid`, `nested_live = 1200`,
+`nested_evidence_tolerance = 0.08`.
 
 | Check | Result |
 |---|---|
 | DESI DR2 BAO + BBN, ΛCDM, `mcmc_sound_horizon = fit` (75 live points, 110k evaluations, 2.8 min on 2 cores) | ln Z = −13.63 ± 0.30; H0 = 68.56 ± 0.63, ω_b = 0.02213 ± 0.00057, ω_c = 0.1170 ± 0.0050; `Sampler` (32000 steps): 68.57 ± 0.58, 0.02220 ± 0.00054, 0.1172 ± 0.0048 |
+| Same data and priors, `nested_method = ellipsoid` (75 live points, 2,277 evaluations, 5 s on 2 cores) | ln Z = −13.47 ± 0.29 (slice: −13.63 ± 0.30); H0 = 68.65 ± 0.60, ω_b = 0.02226 ± 0.00058, ω_c = 0.1175 ± 0.0050 |
 | Same data, w0waCDM with w0 ∈ [−2, 0], wa ∈ [−3, 2] (125 live points, 334k evaluations, 13 min) | ln Z = −14.61 ± 0.27, w0 = −0.48 ± 0.27, wa = −1.69 ± 0.94; ln B(w0wa/ΛCDM) = −0.98 ± 0.40 for these priors (mean χ² lower by 2.9, Occam penalty larger) |
 
 ### Importance reweighting

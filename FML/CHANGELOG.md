@@ -5,6 +5,20 @@ The entries below are relative to upstream commit `f9f666a` (April 2026).
 
 ## [Unreleased]
 
+### MCMC: MultiNest-style ellipsoidal bounds in nested sampling
+- `NestedOptions::method = "ellipsoid"`: new points drawn uniformly from a union of ellipsoids bounding each cluster's
+  live points (Feroz & Hobson 2008; 2-means splitting, expected-volume floor, `enlargement`, `aggressive_split`,
+  exact overlaps, the whole cube while it is smaller), rebuilt every `update_every` dead points and stored in the
+  checkpoint (format 3). Clustering, local evidences, simulated errors, MPI/thread independence and exact resume as for
+  slice sampling. `evidence_tolerance`: MultiNest's stopping rule. `NestedResult::n_ellipsoids`.
+- `./mcmc`: `nested_method`, `nested_evidence_tolerance`, `nested_enlargement`, `nested_update_every`,
+  `nested_aggressive_split`.
+- `tests/test_nested_ellipsoid.cpp`: the evidence and moment checks of mcmc_nested_sampler_20261208.patch (5D
+  Gaussian, two modes, 11D correlated Gaussian as a BACCO fit), calibration over seeds, threads and resume. The 11D case
+  needs 100× fewer likelihood evaluations than slice sampling; DESI BAO + BBN ln Z agrees with slice sampling.
+- Merged instead of the patch's separate `NestedSampler` class, which would have replaced the clustered, MPI and
+  checkpointed sampler used by `./mcmc`.
+
 ### MCMC: speed blocks, dragging, measured speeds, monitoring, covmats by name, evaluate mode, clustered nested sampling
 - Speed blocks: `SampledParameter::speed_block` (any number of speeds; `fast` is block 1), `SamplerOptions::oversample`
   per block; each block's update moves the faster parameters along their regression; per-block scales.

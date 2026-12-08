@@ -38,7 +38,28 @@
 //     constrained prior), starts from one of its live points and uses its whitening. Separated modes then keep the
 //     right share of live points, and every final cluster has its own (local) evidence. The simulated errors draw
 //     the shrinkage per cluster and Dirichlet(m_1, ...) volume fractions at the splits.
+//   * method = "ellipsoid" draws new points as MultiNest (Feroz & Hobson 2008, arXiv:0704.3704; Feroz, Hobson &
+//     Bridges 2009, arXiv:0809.3437; method only, not a port): uniformly from a union of ellipsoids bounding the live
+//     points of the cluster in the unit hypercube, rejecting points with ln L below the threshold. The bounds: one
+//     ellipsoid around the points (their covariance scaled to enclose all of them), split recursively by 2-means
+//     while the two children have less than half the parent's volume (aggressive_split: MultiNest's rule, while the
+//     children are smaller than the parent or the parent exceeds twice its expected volume); no ellipsoid is smaller
+//     than its expected volume X_c (its points / the cluster's points), and each is then enlarged by enlargement
+//     (MultiNest's 1 / efr). Overlaps are exact (a point in q ellipsoids is kept with probability 1 / q); draws
+//     outside the cube cost no likelihood call. While the ellipsoids' part inside the cube is not smaller than the
+//     cube (estimated from 4000 draws) and there is one cluster, the whole cube is used. The bounds are rebuilt
+//     every update_every dead points (0: n_live / 20) and when the clusters change, and are kept in the checkpoint.
+//     Each new point has its own random numbers, so the results still do not depend on processes and threads. A
+//     cluster with fewer than d + 2 live points is sampled with slice steps. Efficient in a few dimensions with
+//     roughly ellipsoidal, unimodal or well separated regions; slice sampling scales better with dimension and
+//     handles curved degeneracies.
+//   * Stopping as MultiNest (evidence_tolerance > 0, instead of precision): when ln(Z + sum_c X_c L_max,c) - ln Z <
+//     evidence_tolerance, L_max,c the largest likelihood of the live points of cluster c.
+//   * Priors: a Gaussian prior is a normalized prior (inverse CDF), not a likelihood factor, so Z is the evidence for
+//     the stated priors (MultiNest-based pipelines that put Gaussian priors in the likelihood differ by their norm).
 //   * Limits: no fast/slow speed hierarchy. Defaults as PolyChord: n_live = 25 d, num_repeats = 5 d, precision 0.001.
+//     As MultiNest in the Beyond-2pt BACCO analysis (Krause et al. 2024): method = "ellipsoid", n_live = 1200,
+//     evidence_tolerance = 0.08.
 // =============================================================================
 
 #include <FML/MCMC/Chains.h>
@@ -67,6 +88,13 @@ namespace FML::MCMC {
         int print_every = 0;      // iterations between progress lines (0: about n_live / batch)
         bool clustering = true;   // cluster the live points (see the header); false: one cluster
         int cluster_min = 0;      // smallest cluster that may split off (0: max(d + 2, 5) live points)
+        // How new points are drawn: "slice" (PolyChord) or "ellipsoid" (MultiNest)
+        std::string method = "slice";
+        double enlargement = 1.5;      // ellipsoid: volume enlargement of every ellipsoid (MultiNest's 1 / efr)
+        int update_every = 0;          // ellipsoid: dead points between rebuilding the bounds (0: n_live / 20)
+        bool aggressive_split = false; // ellipsoid: MultiNest's splitting rule (see the header)
+        long max_draws = 0;            // ellipsoid: likelihood calls for one new point before giving up (0: 10^6)
+        double evidence_tolerance = 0.0; // > 0: stop as MultiNest (see the header) instead of with precision
     };
 
     struct NestedResult {
@@ -76,6 +104,7 @@ namespace FML::MCMC {
         long iterations = 0;      // batches
         long n_dead = 0;          // points removed before the final live points
         long n_like = 0;          // likelihood evaluations (all processes)
+        int n_ellipsoids = 0;     // ellipsoid: number of ellipsoids in the last bounds (all clusters)
         bool converged = false;   // the precision criterion was met (not max_iterations)
         WeightedChains posterior; // one weighted chain: sampled parameters then derived
         // Clusters: the leaves of the splits (clusters never split, also those that died out when their mode's

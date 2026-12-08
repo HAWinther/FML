@@ -40,6 +40,8 @@ Status: `[ ]` open, `[x]` done (with the date).
   along whitened directions, batch replacement over MPI/threads, simulated ln Z errors, exact resume).
 - [x] **2.2a Clustering of the live points** (done 2026-12-04; local evidences of the modes) (as PolyChord/MultiNest): per-cluster volumes and whitening, so separated
   modes keep the right share of live points (now unbiased on average but with ~2x the scatter of the mode masses).
+- [x] **2.2d MultiNest-style ellipsoidal bounds** (done 2026-12-08; from mcmc_nested_sampler_20261208.patch, merged into
+  `run_nested` as `method = "ellipsoid"`, per cluster, with the evidence-tolerance stopping rule).
 - [ ] **2.2b Fast/slow parameters in nested sampling** (PolyChord's grade_frac): more slice steps in fast directions.
 - [ ] **2.2c Dynamic nested sampling** (more live points where the posterior mass is), for better posteriors.
 - [ ] **2.3 Parallel tempering with thermodynamic integration** (ptemcee-style); evidence + multimodality.

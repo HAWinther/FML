@@ -206,12 +206,16 @@ New points are found as in <a href="https://doi.org/10.1093/mnras/stv1911" style
 #include &lt;FML/MCMC/NestedSampler.h&gt;
 NestedOptions no;                      // n_live = 25 d, num_repeats = 5 d
 no.output_root = "chains/toy_ns";      // posterior chain, .evidence.txt
+// no.method = "ellipsoid";            // MultiNest-like bounds instead of slice sampling
 NestedResult r = run_nested(post, no); // also r.information, r.posterior
 std::cout &lt;&lt; r.logZ &lt;&lt; " +- " &lt;&lt; r.logZ_err &lt;&lt; "\n";</pre>
   </div>
 </div>
 <p>
 On DESI DR2 BAO + BBN: $\ln Z = -13.63\pm0.30$ for $\Lambda$CDM (2.8 minutes on 2 cores) and $-14.61\pm0.27$ for $w_0w_a$CDM with $w_0\in[-2,0]$, $w_a\in[-3,2]$, so $\ln B = -0.98\pm0.40$: the better fit ($\Delta\chi^2\approx-2.9$) does not pay for the larger prior volume. The evidence depends on the prior ranges, so compare models with priors you mean. The live points are clustered as in PolyChord: separated modes become separate clusters with their own volumes and whitening, new points go to each cluster in proportion to its volume, and every mode gets its own (local) evidence. For two modes holding 0.3 and 0.7 of the mass the split happens in every run, the local evidences are unbiased, and the error of $\ln Z$ stays calibrated (without clustering it was 26% too small in 2D).
+</p>
+<p>
+With <tt>method = "ellipsoid"</tt> new points are drawn instead as in <a href="https://arxiv.org/abs/0809.3437" style="display: inline">MultiNest</a> (<a href="https://arxiv.org/abs/0704.3704" style="display: inline">Feroz &amp; Hobson 2008</a>; method only): uniformly from a union of ellipsoids around each cluster's live points in the unit hypercube, split recursively by 2-means, never smaller than their expected volume and enlarged by a factor (<tt>enlargement</tt>, 1.5), rejecting points below the threshold. The bounds are rebuilt every <tt>update_every</tt> dead points and kept in the checkpoint, so clustering, local evidences, MPI and exact resume work as with slice sampling, and <tt>evidence_tolerance</tt> stops as MultiNest, when $\ln(Z + \sum_c X_c L_{\max,c}) - \ln Z$ falls below it. Ellipsoids are far cheaper in a few to about 15 dimensions with roughly Gaussian posteriors: an 11-dimensional correlated Gaussian, as in a BACCO $P(k)$ fit, needs 100 times fewer likelihood evaluations, and the DESI BAO + BBN $\Lambda$CDM evidence above takes 5 seconds instead of 2.8 minutes ($\ln Z = -13.47\pm0.29$). Slice sampling remains the default because it scales better with dimension and handles curved degeneracies. In <tt>./mcmc</tt>: <tt>nested_method</tt>, <tt>nested_evidence_tolerance</tt>, <tt>nested_enlargement</tt>; the settings of the Beyond-2pt BACCO fit are <tt>ellipsoid</tt>, 1200 live points and tolerance 0.08.
 </p>
 
 <header class="entry-header text-center">

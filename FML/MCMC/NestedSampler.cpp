@@ -355,6 +355,207 @@ namespace FML::MCMC {
             return out;
         }
 
+        // ---- MultiNest-style ellipsoidal bounds in the unit hypercube (method = "ellipsoid")
+        double log_unit_ball_volume(int d) { return 0.5 * d * std::log(M_PI) - std::lgamma(0.5 * d + 1.0); }
+
+        struct Ellipsoid {
+            std::vector<double> c;                 // centre
+            std::vector<std::vector<double>> L;    // Cholesky factor of A: {x : (x - c)^T A^-1 (x - c) <= 1}
+            std::vector<std::vector<double>> Ainv; // A^-1
+            double logvol = 0.0;
+            bool contains(const std::vector<double> & u) const {
+                const std::size_t d = c.size();
+                double s = 0.0;
+                for (std::size_t i = 0; i < d; i++) {
+                    double r = 0.0;
+                    for (std::size_t j = 0; j < d; j++)
+                        r += Ainv[i][j] * (u[j] - c[j]);
+                    s += (u[i] - c[i]) * r;
+                }
+                return s <= 1.0 + 1e-12;
+            }
+            void scale_to_logvol(double lv) { // A -> f A
+                const double f = std::exp(2.0 * (lv - logvol) / double(c.size())), sf = std::sqrt(f);
+                for (std::size_t i = 0; i < c.size(); i++)
+                    for (std::size_t j = 0; j < c.size(); j++) {
+                        L[i][j] *= sf;
+                        Ainv[i][j] /= f;
+                    }
+                logvol = lv;
+            }
+        };
+
+        // The bounds of one cluster: its ellipsoids, ln of their total volume, and whether the whole cube is used
+        struct Bounds {
+            std::vector<Ellipsoid> ell;
+            double logvol = NEG_INF;
+            bool cube = true;
+        };
+
+        // The smallest ellipsoid of the shape of the points' covariance that encloses all of them
+        bool fit_ellipsoid(const std::vector<std::vector<double>> & pts, std::size_t d, Ellipsoid & e) {
+            const std::size_t m = pts.size();
+            if (m <= d)
+                return false;
+            e.c.assign(d, 0.0);
+            for (const auto & p : pts)
+                for (std::size_t i = 0; i < d; i++)
+                    e.c[i] += p[i] / double(m);
+            std::vector<std::vector<double>> C(d, std::vector<double>(d, 0.0)), Cinv;
+            for (const auto & p : pts)
+                for (std::size_t i = 0; i < d; i++)
+                    for (std::size_t j = 0; j <= i; j++)
+                        C[i][j] += (p[i] - e.c[i]) * (p[j] - e.c[j]) / double(m - 1);
+            for (std::size_t i = 0; i < d; i++)
+                for (std::size_t j = 0; j < i; j++)
+                    C[j][i] = C[i][j];
+            if (!spd_inverse(C, Cinv)) {
+                double tr = 0.0;
+                for (std::size_t i = 0; i < d; i++)
+                    tr += C[i][i];
+                for (std::size_t i = 0; i < d; i++)
+                    C[i][i] += 1e-10 * tr / double(d) + 1e-300;
+                if (!spd_inverse(C, Cinv))
+                    return false;
+            }
+            double k = 0.0; // the largest Mahalanobis distance^2
+            for (const auto & p : pts) {
+                double s = 0.0;
+                for (std::size_t i = 0; i < d; i++)
+                    for (std::size_t j = 0; j < d; j++)
+                        s += (p[i] - e.c[i]) * Cinv[i][j] * (p[j] - e.c[j]);
+                k = std::max(k, s);
+            }
+            k *= 1.0 + 1e-9;
+            if (!(k > 0.0))
+                return false;
+            for (std::size_t i = 0; i < d; i++)
+                for (std::size_t j = 0; j < d; j++) {
+                    C[i][j] *= k;
+                    Cinv[i][j] /= k;
+                }
+            if (!cholesky(C, e.L))
+                return false;
+            e.Ainv = Cinv;
+            e.logvol = log_unit_ball_volume(int(d));
+            for (std::size_t i = 0; i < d; i++)
+                e.logvol += std::log(e.L[i][i]);
+            return std::isfinite(e.logvol);
+        }
+
+        // MultiNest's recursive splitting by 2-means; logX is the expected volume of all n_total points
+        void split_ellipsoids(const std::vector<std::vector<double>> & pts,
+                              std::size_t d,
+                              double logX,
+                              int n_total,
+                              bool aggressive,
+                              double enlargement,
+                              std::vector<Ellipsoid> & out) {
+            const std::size_t m = pts.size();
+            Ellipsoid E;
+            if (!fit_ellipsoid(pts, d, E))
+                throw std::runtime_error("ellipsoid fit failed");
+            const double lv_expected = logX + std::log(double(m) / double(n_total));
+            const double lv = std::max(E.logvol, lv_expected);
+            const std::size_t min_points = 2 * (d + 1);
+            if (m >= 2 * min_points) {
+                // 2-means, started from the point farthest from the centre and the point farthest from that one
+                auto farthest = [&](const std::vector<double> & a) {
+                    std::size_t best_p = 0;
+                    double best_d = -1.0;
+                    for (std::size_t q = 0; q < m; q++) {
+                        double s2 = 0.0;
+                        for (std::size_t i = 0; i < d; i++)
+                            s2 += (pts[q][i] - a[i]) * (pts[q][i] - a[i]);
+                        if (s2 > best_d) {
+                            best_d = s2;
+                            best_p = q;
+                        }
+                    }
+                    return best_p;
+                };
+                std::vector<double> c0 = pts[farthest(E.c)];
+                std::vector<double> c1 = pts[farthest(c0)];
+                std::vector<int> lab(m, -1);
+                for (int it = 0; it < 100; it++) {
+                    bool changed = false;
+                    for (std::size_t q = 0; q < m; q++) {
+                        double d0 = 0.0, d1 = 0.0;
+                        for (std::size_t i = 0; i < d; i++) {
+                            d0 += (pts[q][i] - c0[i]) * (pts[q][i] - c0[i]);
+                            d1 += (pts[q][i] - c1[i]) * (pts[q][i] - c1[i]);
+                        }
+                        const int l = d1 < d0 ? 1 : 0;
+                        if (l != lab[q]) {
+                            lab[q] = l;
+                            changed = true;
+                        }
+                    }
+                    if (!changed)
+                        break;
+                    std::vector<double> s0(d, 0.0), s1(d, 0.0);
+                    std::size_t n0 = 0, n1 = 0;
+                    for (std::size_t q = 0; q < m; q++) {
+                        auto & sum = lab[q] ? s1 : s0;
+                        (lab[q] ? n1 : n0)++;
+                        for (std::size_t i = 0; i < d; i++)
+                            sum[i] += pts[q][i];
+                    }
+                    if (n0 == 0 || n1 == 0)
+                        break;
+                    for (std::size_t i = 0; i < d; i++) {
+                        c0[i] = s0[i] / double(n0);
+                        c1[i] = s1[i] / double(n1);
+                    }
+                }
+                std::vector<std::vector<double>> P0, P1;
+                for (std::size_t q = 0; q < m; q++)
+                    (lab[q] ? P1 : P0).push_back(pts[q]);
+                Ellipsoid E0, E1;
+                if (P0.size() >= min_points && P1.size() >= min_points && fit_ellipsoid(P0, d, E0) &&
+                    fit_ellipsoid(P1, d, E1)) {
+                    const double lv0 = std::max(E0.logvol, logX + std::log(double(P0.size()) / double(n_total)));
+                    const double lv1 = std::max(E1.logvol, logX + std::log(double(P1.size()) / double(n_total)));
+                    const bool smaller =
+                        aggressive ? log_add(lv0, lv1) < lv : log_add(lv0, lv1) < std::log(0.5) + lv;
+                    if (smaller || (aggressive && E.logvol > std::log(2.0) + lv_expected)) {
+                        split_ellipsoids(P0, d, logX, n_total, aggressive, enlargement, out);
+                        split_ellipsoids(P1, d, logX, n_total, aggressive, enlargement, out);
+                        return;
+                    }
+                }
+            }
+            E.scale_to_logvol(lv + std::log(enlargement));
+            out.push_back(std::move(E));
+        }
+
+        // Uniform in the ellipsoid k, chosen with probability proportional to its volume (overlaps not corrected)
+        std::vector<double> raw_draw(const Bounds & b, std::size_t d, std::mt19937_64 & g) {
+            std::uniform_real_distribution<double> U(0.0, 1.0);
+            std::normal_distribution<double> N(0.0, 1.0);
+            const double r = U(g);
+            std::size_t k = 0;
+            double cum = 0.0;
+            for (k = 0; k + 1 < b.ell.size(); k++)
+                if ((cum += std::exp(b.ell[k].logvol - b.logvol)) >= r)
+                    break;
+            const auto & e = b.ell[k];
+            std::vector<double> z(d), u(d);
+            double nz = 0.0;
+            for (auto & v : z) {
+                v = N(g);
+                nz += v * v;
+            }
+            const double rad = std::pow(U(g), 1.0 / double(d)) / std::sqrt(nz);
+            for (std::size_t i = 0; i < d; i++) {
+                double x = e.c[i];
+                for (std::size_t j = 0; j <= i; j++)
+                    x += e.L[i][j] * z[j] * rad;
+                u[i] = x;
+            }
+            return u;
+        }
+
         std::mt19937_64 task_rng(std::uint64_t seed, std::uint64_t a, std::uint64_t b, std::uint64_t tag) {
             std::seed_seq s{seed, a, b, tag};
             return std::mt19937_64(s);
@@ -416,6 +617,13 @@ namespace FML::MCMC {
         if (!(opt.precision > 0.0) || opt.n_sims < 2)
             throw std::invalid_argument("run_nested: need precision > 0 and n_sims >= 2");
         const int cmin = opt.cluster_min > 0 ? opt.cluster_min : std::max(int(d) + 2, 5);
+        if (opt.method != "slice" && opt.method != "ellipsoid")
+            throw std::invalid_argument("run_nested: method must be slice or ellipsoid");
+        const bool ellipsoids = opt.method == "ellipsoid";
+        if (!(opt.enlargement >= 1.0) || opt.evidence_tolerance < 0.0 || opt.max_draws < 0)
+            throw std::invalid_argument("run_nested: need enlargement >= 1, evidence_tolerance >= 0, max_draws >= 0");
+        const long update_dead = opt.update_every > 0 ? opt.update_every : std::max(1, n / 20);
+        const long max_draws = opt.max_draws > 0 ? opt.max_draws : 1000000;
         const int every = std::max(1, n / batch);
         const int ckpt_every = opt.checkpoint_every > 0 ? opt.checkpoint_every : every;
         const int print_every = opt.print_every > 0 ? opt.print_every : every;
@@ -440,6 +648,8 @@ namespace FML::MCMC {
         std::vector<Split> splits;
         int next_id = 1;
         long iteration = 0, n_like = 0;
+        std::vector<std::pair<int, Bounds>> bounds; // ellipsoid: (cluster id, bounds)
+        long bounds_built_at = -1;                   // ellipsoid: dead points when the bounds were built
         double logZ = NEG_INF; // expected, running
         auto cluster_index = [&](int id) {
             for (std::size_t c = 0; c < clusters.size(); c++)
@@ -464,18 +674,19 @@ namespace FML::MCMC {
                         throw std::runtime_error("run_nested: truncated " + ckpt_file);
                     return std::stod(tok[k++]);
                 };
-                if (tok.size() < 2 || tok[0] != "nested_checkpoint" || (tok[1] != "1" && tok[1] != "2"))
+                if (tok.size() < 2 || tok[0] != "nested_checkpoint" || (tok[1] != "1" && tok[1] != "2" && tok[1] != "3"))
                     throw std::runtime_error("run_nested: " + ckpt_file + " is not a nested-sampling checkpoint");
                 const int version = std::stoi(tok[1]);
                 k = 2;
                 const double sd = num(), snd = num(), sn = num(), sb = num(), sr = num(), ss = num();
                 const bool sclust = version >= 2 ? num() != 0.0 : false;
+                const bool sell = version >= 3 ? num() != 0.0 : false;
                 if (std::size_t(sd) != d || std::size_t(snd) != nd || int(sn) != n || int(sb) != batch ||
                     int(sr) != nrep || std::uint64_t(ss) != (opt.seed & 0xffffffffffffULL) ||
-                    (version >= 2 && sclust != opt.clustering))
+                    (version >= 2 && sclust != opt.clustering) || sell != ellipsoids)
                     throw std::runtime_error("run_nested: " + ckpt_file +
                                              " is from a run with other settings (parameters, n_live, batch, "
-                                             "num_repeats, seed or clustering)");
+                                             "num_repeats, seed, clustering or method)");
                 iteration = long(num());
                 n_like = long(num());
                 if (version == 1) { // one cluster
@@ -530,6 +741,30 @@ namespace FML::MCMC {
                         }
                     }
                 }
+                if (version >= 3) {
+                    bounds_built_at = long(num());
+                    bounds.resize(std::size_t(num()));
+                    for (auto & [id, b] : bounds) {
+                        id = int(num());
+                        b.cube = num() != 0.0;
+                        b.logvol = num();
+                        b.ell.resize(std::size_t(num()));
+                        for (auto & e : b.ell) {
+                            e.logvol = num();
+                            e.c.resize(d);
+                            for (auto & v : e.c)
+                                v = num();
+                            e.L.assign(d, std::vector<double>(d));
+                            for (auto & row : e.L)
+                                for (auto & v : row)
+                                    v = num();
+                            e.Ainv.assign(d, std::vector<double>(d));
+                            for (auto & row : e.Ainv)
+                                for (auto & v : row)
+                                    v = num();
+                        }
+                    }
+                }
                 resumed = true;
                 if (talk)
                     std::cout << "  nested sampling: resumed from " << ckpt_file << " at iteration " << iteration
@@ -547,8 +782,10 @@ namespace FML::MCMC {
                 return evaluate_unit(post, u, evals);
             });
             if (talk)
-                std::cout << "  nested sampling: " << d << " parameters, " << n << " live points, " << nrep
-                          << " slice steps per point, " << batch << " per iteration"
+                std::cout << "  nested sampling: " << d << " parameters, " << n << " live points, "
+                          << (ellipsoids ? "ellipsoidal bounds (enlargement " + std::to_string(opt.enlargement) + ")"
+                                         : std::to_string(nrep) + " slice steps per point")
+                          << ", " << batch << " per iteration"
                           << (opt.clustering ? ", clustering" : "") << "\n"
                           << std::flush;
         }
@@ -564,9 +801,9 @@ namespace FML::MCMC {
                 if (!f)
                     throw std::runtime_error("run_nested: cannot write " + tmp);
                 f << std::setprecision(17);
-                f << "nested_checkpoint 2\n"
+                f << "nested_checkpoint 3\n"
                   << d << " " << nd << " " << n << " " << batch << " " << nrep << " " << (opt.seed & 0xffffffffffffULL)
-                  << " " << (opt.clustering ? 1 : 0) << "\n"
+                  << " " << (opt.clustering ? 1 : 0) << " " << (ellipsoids ? 1 : 0) << "\n"
                   << iteration << " " << n_like << " ";
                 write_number(f, logZ);
                 f << " " << next_id << " " << clusters.size() << "\n";
@@ -604,6 +841,24 @@ namespace FML::MCMC {
                     for (const auto & [id, m] : s.children)
                         f << " " << id << " " << m;
                     f << "\n";
+                }
+                f << bounds_built_at << " " << bounds.size() << "\n";
+                for (const auto & [id, b] : bounds) {
+                    f << id << " " << (b.cube ? 1 : 0) << " ";
+                    write_number(f, b.logvol);
+                    f << " " << b.ell.size() << "\n";
+                    for (const auto & e : b.ell) {
+                        write_number(f, e.logvol);
+                        for (double v : e.c)
+                            f << " " << v;
+                        for (const auto & row : e.L)
+                            for (double v : row)
+                                f << " " << v;
+                        for (const auto & row : e.Ainv)
+                            for (double v : row)
+                                f << " " << v;
+                        f << "\n";
+                    }
                 }
             }
             std::rename(tmp.c_str(), ckpt_file.c_str());
@@ -701,8 +956,21 @@ namespace FML::MCMC {
         // ---- iterations
         bool converged = false;
         for (;;) {
-            const double lz_live = live_evidence();
-            if (logZ > NEG_INF && lz_live - logZ < std::log(opt.precision)) {
+            if (opt.evidence_tolerance > 0.0) { // MultiNest: ln(Z + sum_c X_c L_max,c) - ln Z < tolerance
+                double lmaxX = NEG_INF;
+                for (const auto & c : clusters) {
+                    double lmax = NEG_INF;
+                    for (const auto & p : live)
+                        if (p.cluster == c.id)
+                            lmax = std::max(lmax, p.logL);
+                    if (lmax > NEG_INF)
+                        lmaxX = log_add(lmaxX, c.logX + lmax);
+                }
+                if (logZ > NEG_INF && log_add(logZ, lmaxX) - logZ < opt.evidence_tolerance) {
+                    converged = true;
+                    break;
+                }
+            } else if (logZ > NEG_INF && live_evidence() - logZ < std::log(opt.precision)) {
                 converged = true;
                 break;
             }
@@ -750,6 +1018,45 @@ namespace FML::MCMC {
                 cum.push_back((cum.empty() ? 0.0 : cum.back()) + (st.empty() ? 0.0 : std::exp(c.logX - lxmax)));
             }
             clusters = alive;
+            // ellipsoid: rebuild the bounds every update_dead dead points and when the clusters have changed
+            if (ellipsoids) {
+                bool stale = bounds_built_at < 0 || long(dead.size()) - bounds_built_at >= update_dead ||
+                             bounds.size() != alive.size();
+                for (std::size_t c = 0; c < alive.size() && !stale; c++)
+                    stale = bounds[c].first != alive[c].id;
+                if (stale) {
+                    bounds.clear();
+                    for (const auto & c : alive) {
+                        std::vector<std::vector<double>> pts;
+                        for (const auto & p : rest)
+                            if (p.cluster == c.id)
+                                pts.push_back(p.u);
+                        Bounds b;
+                        b.cube = false;
+                        if (pts.size() >= d + 2) {
+                            try {
+                                split_ellipsoids(pts, d, c.logX, int(pts.size()), opt.aggressive_split,
+                                                 opt.enlargement, b.ell);
+                            } catch (const std::exception &) {
+                                b.ell.clear(); // degenerate points: slice steps for this cluster
+                            }
+                        }
+                        for (const auto & e : b.ell)
+                            b.logvol = log_add(b.logvol, e.logvol);
+                        // the whole cube while the ellipsoids' part inside it is not smaller (one cluster only)
+                        if (!b.ell.empty() && alive.size() == 1) {
+                            auto rng = task_rng(opt.seed, std::uint64_t(iteration + 1), std::uint64_t(c.id), 0x6375);
+                            const int M = 4000;
+                            int in = 0;
+                            for (int t = 0; t < M; t++)
+                                in += in_cube(raw_draw(b, d, rng)) ? 1 : 0;
+                            b.cube = in < 4 || b.logvol + std::log(double(in) / M) >= 0.0;
+                        }
+                        bounds.push_back({c.id, std::move(b)});
+                    }
+                    bounds_built_at = long(dead.size());
+                }
+            }
             if (cum.empty() || !(cum.back() > 0.0))
                 throw std::runtime_error(threshold == NEG_INF ?
                                              "run_nested: the likelihood is zero at all live points" :
@@ -762,6 +1069,39 @@ namespace FML::MCMC {
                 std::size_t c = 0;
                 while (c + 1 < cum.size() && (r >= cum[c] || starts[c].empty()))
                     c++;
+                if (ellipsoids && (bounds[c].second.cube || !bounds[c].second.ell.empty())) {
+                    // uniform in the bounds of the cluster, above the threshold
+                    const auto & b = bounds[c].second;
+                    long calls = 0, draws = 0;
+                    for (;;) {
+                        if (++draws > 100 * max_draws)
+                            throw std::runtime_error("run_nested: no point inside the unit cube from the ellipsoids");
+                        std::vector<double> u(d);
+                        if (b.cube) {
+                            for (auto & v : u)
+                                v = U(rng);
+                        } else {
+                            u = raw_draw(b, d, rng);
+                            if (!in_cube(u))
+                                continue;
+                            int q = 0;
+                            for (const auto & e : b.ell)
+                                q += e.contains(u) ? 1 : 0;
+                            if (q > 1 && U(rng) * q >= 1.0)
+                                continue;
+                        }
+                        auto p = evaluate_unit(post, u, evals);
+                        if (p.logL > threshold) {
+                            p.cluster = alive[c].id;
+                            return p;
+                        }
+                        if (++calls >= max_draws)
+                            throw std::runtime_error(
+                                "run_nested: " + std::to_string(max_draws) +
+                                " likelihood calls without a new point inside the ellipsoids; use method = slice, or "
+                                "raise enlargement or max_draws");
+                    }
+                }
                 std::uniform_int_distribution<std::size_t> pick(0, starts[c].size() - 1);
                 auto p = new_point(post, rest[starts[c][pick(rng)]], threshold, chol[c], nrep, rng, evals);
                 p.cluster = alive[c].id;
@@ -776,6 +1116,12 @@ namespace FML::MCMC {
             if (talk && iteration % print_every == 0)
                 std::cout << "  nested: iteration " << iteration << ", " << dead.size() << " dead points, "
                           << clusters.size() << " cluster" << (clusters.size() > 1 ? "s" : "")
+                          << (ellipsoids ? ", " + std::to_string(std::accumulate(bounds.begin(), bounds.end(), 0,
+                                                                                 [](int a, const auto & b) {
+                                                                                     return a + int(b.second.ell.size());
+                                                                                 })) +
+                                               " ellipsoids"
+                                         : std::string())
                           << ", ln Z = " << std::setprecision(6) << logZ
                           << ", ln(Z_live / Z) = " << live_evidence() - logZ << ", " << n_like
                           << " likelihood evaluations\n"
@@ -791,6 +1137,8 @@ namespace FML::MCMC {
         res.n_dead = long(dead.size());
         res.converged = converged;
         res.n_like = n_like;
+        for (const auto & bc : bounds)
+            res.n_ellipsoids += int(bc.second.ell.size());
         {
             std::vector<std::size_t> order(live.size());
             std::iota(order.begin(), order.end(), 0);

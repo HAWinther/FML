@@ -110,6 +110,18 @@ As in PolyChord the live points are clustered: the connected components of their
 their own volumes $X_c$, new points go to cluster $c$ with probability $X_c/\sum X$ and use its whitening, and every final cluster
 has a local evidence; for two modes these are the evidences of the modes.
 
+With \code{method = "ellipsoid"} the replacements are drawn as in MultiNest \cite{FerozHobson2008,Feroz2009}: uniformly from a union of
+ellipsoids bounding each cluster's live points in the unit hypercube, rejecting points below the threshold. One ellipsoid, the covariance of
+the points scaled to enclose them all, is split recursively by 2-means while the two children have less than half the parent's volume; no
+ellipsoid is smaller than its expected volume $X_c\,m/n_c$ for $m$ of the cluster's $n_c$ points, and each is enlarged by a factor
+(\code{enlargement}, 1.5). A point inside $q$ ellipsoids is kept with probability $1/q$, so the draws are uniform on the union. The bounds are
+rebuilt every \code{update_every} dead points and stored in the checkpoint, so clustering, local evidences, the simulated errors, MPI and
+exact resume are unchanged. MultiNest's stopping rule is available as \code{evidence_tolerance}: stop when
+$\ln\big(Z+\sum_cX_cL_{\max,c}\big)-\ln Z$ falls below it. Ellipsoids are much cheaper in a few to about fifteen dimensions with roughly
+Gaussian posteriors: an 11-dimensional Gaussian correlated along a chain (as a BACCO $P(k)$ fit) needs 100 times fewer likelihood
+evaluations than slice sampling, and the DESI BAO evidence of \cref{sec:fit-cosmology} takes 2\,277 evaluations instead of 110\,000 with the
+same result. Slice sampling stays the default, as it scales better with dimension and follows curved degeneracies.
+
 \section{Importance reweighting}\label{sec:fit-importance}
 
 \file{MCMC/Importance.h} gives the samples of an existing run new weights for a changed posterior, without sampling again (as Cobaya's post-processing and
@@ -128,6 +140,7 @@ using namespace FML::MCMC;
 Posterior post(params, derived_names, derived_labels, like);
 
 NestedOptions no;                       // n_live = 25 d, num_repeats = 5 d
+// no.method = "ellipsoid";             // MultiNest-like bounds instead of slice sampling
 no.output_root = "chains/model_ns";
 NestedResult ns = run_nested(post, no); // ns.logZ, ns.logZ_err, ns.posterior
 
@@ -152,7 +165,8 @@ Sampler: correlated Gaussians, priors, rejected regions, GetDist output, fast/sl
 (exact posterior), a full new posterior, a narrower prior (half-normal), the identity, identical results on 1--4 MPI processes. Nested sampling:
 exact $\ln Z$ for correlated Gaussians, a Gaussian prior, two modes and a likelihood that fails in part of the prior; the error of $\ln Z$
 equals the scatter over 200 seeds ($\chi^2/n=1.00$); with clustering, two modes are split in every run and their local evidences are
-unbiased. Speed blocks: exact numbers of evaluations per block, covariances across three blocks; dragging on a curved target; measured speeds. Ensemble sampler: the autocorrelation time of AR(1) series, every move on a skewed (Gamma)
+unbiased. With ellipsoidal bounds: $\ln Z$ and the posterior widths of a 5D Gaussian over seeds, the two modes and their local evidences,
+an 11D correlated Gaussian ($\sigma$ to 3\%, $\rho$ to 0.003), calibration over 30 seeds, threads and resume bitwise. Speed blocks: exact numbers of evaluations per block, covariances across three blocks; dragging on a curved target; measured speeds. Ensemble sampler: the autocorrelation time of AR(1) series, every move on a skewed (Gamma)
 target, affine invariance (bitwise), six decades of scale, a prior bound, reproducibility over processes and threads. HMC: diagonal mass adaptation over six decades of
 variance, an operator mass block coupled to parameters, reflection at bounds. MCLMC/MAMS: moments of a 60-dimensional Gaussian with operator and
 diagonal preconditioners and without, a reflected half-normal parameter, the tuned energy error, reproducibility. Minimiser: a 4D Gaussian with a prior (maximum to $<0.005\sigma$), Rosenbrock

@@ -306,6 +306,8 @@ EnsembleResult r = run_ensemble(post, o);             // r.posterior, r.tau, r.m
 ```cpp
 #include <FML/MCMC/NestedSampler.h>
 NestedOptions o;                       // n_live = 25 d, num_repeats = 5 d, precision 0.001 by default
+// o.method = "ellipsoid";             // MultiNest-like bounds instead of slice sampling
+// o.evidence_tolerance = 0.08;        // MultiNest's stopping rule
 o.output_root = "chains/lcdm";         // <root>_1.txt (weighted posterior), .evidence.txt, .summary.txt, ...
 NestedResult r = run_nested(post, o);  // r.logZ, r.logZ_err, r.information, r.posterior (WeightedChains)
 ```
@@ -335,6 +337,27 @@ NestedResult r = run_nested(post, o);  // r.logZ, r.logZ_err, r.information, r.p
   bitwise identical result for any number of MPI processes and threads, and a resumed run
   (`<root>.nested_checkpoint`, `resume = true`) continues exactly.
 - The posterior chain has `-ln P = -(ln L + ln prior)` like `Sampler`'s, so it can be importance reweighted.
+- `method = "ellipsoid"`: new points as MultiNest (Feroz & Hobson 2008; Feroz, Hobson & Bridges 2009; method only),
+  uniform in a union of ellipsoids bounding each cluster's live points in the unit hypercube, rejecting those below
+  the threshold. One ellipsoid (the live points' covariance scaled to enclose them all) is split recursively by
+  2-means while the children have less than half the parent's volume (`aggressive_split`: MultiNest's rule); no
+  ellipsoid is smaller than its expected volume, and each is enlarged by `enlargement` (1.5, MultiNest's 1/efr).
+  Overlaps are corrected exactly; while the bounds are no smaller than the cube (one cluster), the cube is used.
+  Bounds are rebuilt every `update_every` dead points (n_live/20) and when the clusters change, and are stored in
+  the checkpoint, so resume, MPI/thread independence and clustering with local evidences work as for slice
+  sampling (a cluster with < d + 2 points uses slice steps). `evidence_tolerance > 0` stops as MultiNest:
+  ln(Z + Σ_c X_c L_max,c) − ln Z < tolerance. The settings of the Beyond-2pt BACCO fit (Krause et al. 2024) are
+  `n_live = 1200`, `evidence_tolerance = 0.08`. Gaussian priors stay normalized priors (MultiNest pipelines that put
+  them in the likelihood differ by their norm).
+- Ellipsoid tests (`tests/test_nested_ellipsoid.cpp`, the checks of the proposed MultiNest-style sampler): 5D unit
+  Gaussian in [−10, 10]^5 (5 seeds, mean ln Z − exact = 0.01, σ to 1%); two modes 0.7/0.3 (weights 0.30/0.28,
+  local ln Z within 1σ); 11D Gaussian correlated along a chain (ρ = 0.9, widths 0.003–0.023 of the box): ln Z 2σ,
+  all σ within 3%, ρ = 0.903, with 141k evaluations against 14.6M for slice sampling (100× fewer); 30 seeds of a 2D
+  correlated Gaussian: no bias, scatter/error 1.2; bitwise equal for 1 and 4 threads (also under 2 MPI processes, where
+  all checks pass), and across a resume. DESI DR2 BAO + BBN, ΛCDM (75 live points): ln Z = −13.47 ± 0.29 (slice: −13.63 ± 0.30),
+  H0 = 68.65 ± 0.60, with 2,277 evaluations in 5 s against 110k in 2.8 min. Ellipsoids are best in a few to ~15
+  dimensions with roughly Gaussian or well separated regions; slice sampling for curved degeneracies and many
+  parameters.
 - DESI DR2 BAO + BBN (`./mcmc`, `mcmc_sound_horizon = fit`), ΛCDM: ln Z = −13.63 ± 0.30 with 75 live points
   (110k evaluations, 2.8 min on 2 cores); H0 = 68.56 ± 0.63, ω_c = 0.1170 ± 0.0050 against 68.57 ± 0.58,
   0.1172 ± 0.0048 from `Sampler`. w0waCDM (w0 ∈ [−2, 0], wa ∈ [−3, 2]; 125 live points, 334k evaluations): ln Z = −14.61 ± 0.27, so

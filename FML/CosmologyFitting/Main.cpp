@@ -47,10 +47,15 @@
 //                      walk, kde), ensemble_check_every (500), ensemble_tau_factor (50: stop when steps > 50 tau),
 //                      ensemble_burn_in (-1: 3 tau), ensemble_thin (1), mcmc_max_steps; mcmc_covmat shapes the
 //                      starting ball. Output <mcmc_output>_1.txt (all walkers after the burn-in).
-//   sampler = nested:  nested sampling for the evidence ln Z and the posterior (MCMC/NestedSampler.h, PolyChord-like
-//                      slice sampling). nested_live (default 25 d), nested_repeats (5 d), nested_precision (0.001),
-//                      nested_batch (points per iteration, default MPI processes x threads), nested_clustering
-//                      (true: separate modes get their own clusters and local ln Z). Output: the posterior
+//   sampler = nested:  nested sampling for the evidence ln Z and the posterior (MCMC/NestedSampler.h).
+//                      nested_method = slice (PolyChord-like, default) | ellipsoid (MultiNest-like bounds),
+//                      nested_live (default 25 d), nested_repeats (slice steps, 5 d), nested_precision (0.001),
+//                      nested_evidence_tolerance (> 0: stop as MultiNest instead), nested_enlargement (ellipsoid
+//                      volume factor, 1.5), nested_update_every (dead points between rebuilds, n_live / 20),
+//                      nested_aggressive_split (false), nested_batch (points per iteration, default MPI processes x
+//                      threads), nested_clustering (true: separate modes get their own clusters and local ln Z).
+//                      As MultiNest in the Beyond-2pt BACCO fit: ellipsoid, 1200 live points, tolerance 0.08.
+//                      Output: the posterior
 //                      as <mcmc_output>_1.txt (weighted), <mcmc_output>.evidence.txt; mcmc_seed, mcmc_threads,
 //                      mcmc_resume and mcmc_checkpoint apply. Gaussian priors (gauss_*) are part of the prior.
 //   importance_chains = root   (sampler = importance, implied by this key) instead of sampling: reweight the chains
@@ -321,6 +326,16 @@ int main(int argc, char ** argv) {
                 nopt.batch = to_int(k, v);
             else if (k == "nested_clustering")
                 nopt.clustering = to_bool(k, v);
+            else if (k == "nested_method")
+                nopt.method = v;
+            else if (k == "nested_evidence_tolerance")
+                nopt.evidence_tolerance = std::stod(v);
+            else if (k == "nested_enlargement")
+                nopt.enlargement = std::stod(v);
+            else if (k == "nested_update_every")
+                nopt.update_every = to_int(k, v);
+            else if (k == "nested_aggressive_split")
+                nopt.aggressive_split = to_bool(k, v);
             else if (k == "importance_chains")
                 importance_root = v;
             else if (k == "importance_skip")
