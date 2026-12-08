@@ -3,7 +3,7 @@
 
 <!-- Activating Header -->
 <link rel='stylesheet' id='bootstrap-css' href='style/bootstrap.min.css?ver=3.3.6' type='text/css' media='all' />
-<link rel='stylesheet' id='gcsn-style-css' href='style/theme.css?v=2026-11-27c' type='text/css' media='all' />
+<link rel='stylesheet' id='gcsn-style-css' href='style/theme.css?v=2026-12-08' type='text/css' media='all' />
 
 <link rel="canonical" href="#" />
 <link rel='shortlink' href='#' />

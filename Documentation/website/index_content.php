@@ -14,6 +14,7 @@
 <a href="documentation.php">7. Documentation</a><br>
 <a href="main.pdf">8. The FML book (PDF)</a><br>
 <a href="#Example">9. Code examples</a><br>
+<a href="#SiteMap">10. Site map</a><br>
 </p>
 
 <hr/>
@@ -100,6 +101,46 @@ FML is developed by Hans A. Winther. Many people have helped improve it, among t
 <p>
 The library provides the following building blocks and cosmology workflows. Module documentation records the supported models, conventions and validation limits:
 </p>
+<div class="fml-gallery">
+  <figure class="lead">
+    <a href="images/fml-cosmic-web.jpg" aria-label="Full-size picture: dark matter at z = 0 from SimulationCode"><img src="images/fml-cosmic-web-512.jpg" srcset="images/fml-cosmic-web-512.jpg 512w, images/fml-cosmic-web.jpg 1024w" sizes="(max-width: 480px) 100vw, 440px" width="1024" height="1024" loading="lazy" decoding="async" alt="Projected dark-matter density from a COLA simulation: bright filaments and clusters around dark voids"></a>
+    <figcaption><span class="tag">Simulation output</span><strong>Dark matter today.</strong> A 15&nbsp;Mpc/<i>h</i> slab of a <a href="nbodycode.php" style="display: inline">SimulationCode</a> COLA run (192<sup>3</sup> particles in 250&nbsp;Mpc/<i>h</i>, &Lambda;CDM, 20 steps, one minute on a laptop), drawn by FML's own <a href="other.php#Visualization" style="display: inline">Visualization</a>; parameter file in <tt>images/fml-cosmic-web.lua</tt>.</figcaption>
+  </figure>
+  <figure>
+    <a href="nbodycode.php#Analysis"><img class="fit" src="images/simulation_images.png" loading="lazy" decoding="async" alt="Six projected fields from SimulationCode"></a>
+    <figcaption><span class="tag">Simulation output</span>Fields drawn during a run: density, velocity divergence, baryons, neutrinos and <i>f</i>(<i>R</i>).</figcaption>
+  </figure>
+  <figure>
+    <a href="amr.php"><img class="fit" src="images/amr_grid.png" loading="lazy" decoding="async" alt="AMR grid with MPI domains and refinement levels"></a>
+    <figcaption><span class="tag">Adaptive mesh refinement</span>MPI domains along a Hilbert curve and the refinement levels.</figcaption>
+  </figure>
+  <figure>
+    <a href="inference.php#Fitting"><img class="fit" src="images/fitting_w0wa.png" loading="lazy" decoding="async" alt="Triangle plot of w0, wa, Omega_m and H0"></a>
+    <figcaption><span class="tag">Inference</span><i>w</i><sub>0</sub>&ndash;<i>w</i><sub>a</sub> from DESI DR2 BAO, Planck and Pantheon+ with <tt>./mcmc</tt>.</figcaption>
+  </figure>
+  <figure>
+    <a href="fieldlevel.php"><img class="fit" src="images/fieldlevel_chains.png" loading="lazy" decoding="async" alt="HMC chains and posteriors of the BAO scale"></a>
+    <figcaption><span class="tag">Field-level inference</span>HMC of the initial field and the BAO scale at once.</figcaption>
+  </figure>
+  <figure>
+    <a href="voidfinders.php"><img src="images/cinematic/04-inside-cosmic-void.jpg" loading="lazy" decoding="async" alt="Illustration: view from inside a cosmic void"></a>
+    <figcaption><span class="tag">Illustration</span>Inside a cosmic void: the <a href="voidfinders.php" style="display: inline">void finders</a>.</figcaption>
+  </figure>
+  <figure>
+    <a href="survey.php"><img src="images/cinematic/07-survey-slice.jpg" loading="lazy" decoding="async" alt="Illustration: a galaxy survey slice"></a>
+    <figcaption><span class="tag">Illustration</span>A survey's slice of the cosmos: <a href="survey.php" style="display: inline">survey analysis</a>.</figcaption>
+  </figure>
+  <figure>
+    <a href="halomodel.php#Baryons"><img src="images/cinematic/08-baryonic-feedback.jpg" loading="lazy" decoding="async" alt="Illustration: baryonic feedback in a halo"></a>
+    <figcaption><span class="tag">Illustration</span>Baryonic feedback: <a href="halomodel.php#Baryons" style="display: inline">baryonification</a>.</figcaption>
+  </figure>
+  <figure>
+    <a href="snapshotanalyzer.php"><img src="images/cinematic/12-one-universe-many-scales.jpg" loading="lazy" decoding="async" alt="Illustration: one universe on many scales"></a>
+    <figcaption><span class="tag">Illustration</span>One universe, many scales: <a href="snapshotanalyzer.php" style="display: inline">analysing snapshots</a>.</figcaption>
+  </figure>
+</div>
+<p style="font-size: 13px; color: #64748b;">Simulation outputs and plots are produced by FML; the illustrations are AI-generated concept art, not simulation results.</p>
+
 <p><b>Parallel building blocks</b></p>
 <ul>
 <li>A grid class <a href="fftwgrid.php" style="display: inline">$\texttt{FFTWGrid}$</a> for holding real and complex data (float, double, long double) shared among tasks built around FFTW for doing in-place Fourier transforms with MPI, threads or both, with reusable plans for changing the resolution of Fourier grids.</li>
@@ -635,3 +676,25 @@ int main() {
   </div>
 </div>
 
+
+<hr/>
+<header class="entry-header text-center">
+  <h1 class="entry-title" id="SiteMap">Site map</h1>
+</header>
+<hr/>
+
+<?php
+include_once(__DIR__ . '/pages.php');
+$fml_n = 0;
+foreach ($FML_PAGES as $group)
+  $fml_n += count($group[2]);
+echo "<p class=\"fml-sitemap-root\">FML &middot; " . count($FML_PAGES) . " areas &middot; " . $fml_n . " pages &middot; <a href=\"documentation.php\" style=\"display: inline\">full list</a> &middot; <a href=\"main.pdf\" style=\"display: inline\">the book</a></p>\n";
+echo "<div class=\"fml-sitemap\">\n";
+foreach ($FML_PAGES as $group) {
+  echo "  <details open>\n    <summary>" . $group[1] . " <span class=\"count\">(" . count($group[2]) . ")</span></summary>\n    <ul class=\"tree\">\n";
+  foreach ($group[2] as $page)
+    echo "      <li><a href=\"" . $page[0] . "\" title=\"" . strip_tags(html_entity_decode($page[1], ENT_QUOTES | ENT_HTML5, 'UTF-8')) . "\">" . $page[2] . "</a><span class=\"desc\">" . $page[3] . "</span></li>\n";
+  echo "    </ul>\n  </details>\n";
+}
+echo "</div>\n";
+?>
