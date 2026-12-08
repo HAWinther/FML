@@ -654,7 +654,12 @@ namespace FML {
             void compute_force_field(const Solver & solver, int min_level, int order, std::vector<std::array<double, NDIM>> & acc) {
                 const auto & grid = solver.get_grid(0);
                 const IndexInt n = grid.get_n_local();
-                acc.resize(n);
+                // As acc.resize(n) (the values of the leaves not computed here are kept), but with no spare capacity
+                if (acc.size() != size_t(n)) {
+                    std::vector<std::array<double, NDIM>> resized(n);
+                    std::copy(acc.begin(), acc.begin() + std::min(acc.size(), size_t(n)), resized.begin());
+                    acc.swap(resized);
+                }
                 std::vector<std::array<double, NDIM>> g2(n), g2ghost;
                 std::vector<IndexInt> sel;
                 sel.reserve(n);
@@ -760,7 +765,8 @@ namespace FML {
                                          bool load_balance = true,
                                          typename Grid::ProlongFunction prolong = nullptr,
                                          typename Grid::RestrictFunction restrict_func = nullptr,
-                                         const SpeciesWeights * weights = nullptr) {
+                                         const SpeciesWeights * weights = nullptr,
+                                         const std::function<void()> & before_adapt = nullptr) {
                 auto counts = [&]() {
                     return cic ? assign_mass_to_leaves(grid, part, 1.0, true, nullptr, weights)
                                : count_particles_in_leaves(grid, part, weights);
@@ -812,6 +818,9 @@ namespace FML {
                             *final_counts = std::move(count);
                         break;
                     }
+                    // The grid changes: the caller can free what depends on it first (adapt needs memory)
+                    if (nadapt == 0 and before_adapt)
+                        before_adapt();
                     grid.adapt(prolong, restrict_func);
                     nadapt++;
                 }
@@ -1015,6 +1024,15 @@ namespace FML {
                 std::vector<long long> leaves_per_level() const;
                 std::vector<long long> particles_per_level();
                 void print_status(std::ostream & os);
+                /// Free the multigrid solvers (most of the memory), e.g. before the outputs. Their solutions are kept
+                /// in the cell data and they are rebuilt at the next force computation; the results are the same
+                void release_solvers() {
+                    update_peak_solver_memory();
+                    save_fields();
+                    solver.reset();
+                    solver_scalar.reset();
+                    solver_cdm.reset();
+                }
 
               private:
                 using Symmetron = AMRSymmetronSolverCosmology<NDIM>;
@@ -1071,6 +1089,11 @@ namespace FML {
                     return grid.get_cell(ref.index).level;
                 }
                 void regrid();
+                // The solvers (one hierarchy for all), started from the fields saved in the cell data
+                void build_solvers();
+                // Save the solutions in the cell data (they go along with the leaves in a regrid)
+                void save_fields();
+                bool saved_phi{false}, saved_phi_c{false};
                 // Sort the local particles along the Hilbert curve (consecutive particles then look up nearby leaves)
                 void sort_particles_along_curve() {
                     const size_t n = part.get_npart();
@@ -1123,27 +1146,31 @@ namespace FML {
                 void compute_cdm_force(int min_level, bool full);
             };
 
-            inline void AMRNBodySimulation::regrid() {
-                const double t0 = now();
-                // The last potential goes along with the leaves: a refined leaf gives it to its children, merged
-                // leaves get the mean, and the load balance moves it with the leaf
-                const bool have_phi = bool(solver);
-                if (have_phi) {
+            inline void AMRNBodySimulation::save_fields() {
+                if (solver) {
                     const auto & phi = solver->get_solution();
                     for (IndexInt i = 0; i < grid.get_n_local(); i++)
                         grid.get_data(i).phi = phi[i];
+                    saved_phi = true;
                 }
                 if (solver_scalar) {
                     const auto & field = solver_scalar->get_solution();
                     for (IndexInt i = 0; i < grid.get_n_local(); i++)
                         grid.get_data(i).scalar = field[i];
                 }
-                const bool have_phi_c = bool(solver_cdm);
-                if (have_phi_c) {
+                if (solver_cdm) {
                     const auto & phic = solver_cdm->get_solution();
                     for (IndexInt i = 0; i < grid.get_n_local(); i++)
                         grid.get_data(i).phi_c = phic[i];
+                    saved_phi_c = true;
                 }
+            }
+
+            inline void AMRNBodySimulation::regrid() {
+                const double t0 = now();
+                // The last potential goes along with the leaves: a refined leaf gives it to its children, merged
+                // leaves get the mean, and the load balance moves it with the leaf
+                save_fields();
                 typename Grid::ProlongFunction prolong = [](const CellData & parent, const auto &, const auto &) {
                     return CellData{parent.phi, 0.0, parent.scalar, parent.phi_c};
                 };
@@ -1159,8 +1186,19 @@ namespace FML {
                 std::vector<double> counts;
                 // With baryons the counts are weighted by species (a CDM-baryon pair counts as one particle)
                 const auto * w = weights(a);
-                const int nadapt = refine_on_particle_count(
-                    grid, part, p.n_refine, p.levelmax, p.cic, &counts, false, prolong, restrict_func, w);
+                // If the grid changes the solvers are rebuilt: free them before the refinement, which needs memory
+                // for the new grid (their solutions are in the cell data)
+                const int nadapt = refine_on_particle_count(grid,
+                                                            part,
+                                                            p.n_refine,
+                                                            p.levelmax,
+                                                            p.cic,
+                                                            &counts,
+                                                            false,
+                                                            prolong,
+                                                            restrict_func,
+                                                            w,
+                                                            [&]() { release_solvers(); });
                 // The counts of the last pass (on the final grid) are the particles in the leaves (CIC or NGP, the
                 // same assignment as the density): they go along with the leaves in the load balance and are the
                 // density of the next full solve
@@ -1188,6 +1226,12 @@ namespace FML {
                     return;
                 }
                 const double t1 = now();
+                build_solvers();
+                last.time_solver_setup += now() - t1;
+                last.time_grid += now() - t0;
+            }
+
+            inline void AMRNBodySimulation::build_solvers() {
                 int lmax = grid.get_levelmin();
                 coarsest_leaf = grid.get_levelmax();
                 for (IndexInt i = 0; i < grid.get_n_local(); i++) {
@@ -1197,12 +1241,10 @@ namespace FML {
                 FML::MaxOverTasks(&lmax);
                 FML::MinOverTasks(&coarsest_leaf);
                 nbins = lmax - grid.get_levelmin() + 1;
-                update_peak_solver_memory();
                 // Free the old solvers before making the new ones (their memory is most of the total; their solutions
-                // were saved in the cell data above)
-                solver.reset();
-                solver_scalar.reset();
-                solver_cdm.reset();
+                // are saved in the cell data)
+                if (solver or solver_scalar or solver_cdm)
+                    release_solvers();
                 // One hierarchy (the levels, faces and transfers: most of the memory and the setup time) for all the
                 // solvers, which only hold their fields
                 // Compact: the levels above the base level store only the cells near the refined regions
@@ -1211,7 +1253,7 @@ namespace FML {
                 solver->set_convergence_criterion_residual(true);
                 solver->set_maxsteps(p.mg_maxsteps);
                 ext_id = solver->add_external_field(std::vector<double>(grid.get_n_local(), 0.0));
-                if (have_phi) {
+                if (saved_phi) {
                     std::vector<double> guess(grid.get_n_local());
                     for (IndexInt i = 0; i < grid.get_n_local(); i++)
                         guess[i] = grid.get_data(i).phi;
@@ -1239,7 +1281,7 @@ namespace FML {
                     solver_cdm->set_convergence_criterion_residual(true);
                     solver_cdm->set_maxsteps(p.mg_maxsteps);
                     ext_id_cdm = solver_cdm->add_external_field(std::vector<double>(grid.get_n_local(), 0.0));
-                    if (have_phi_c) {
+                    if (saved_phi_c) {
                         std::vector<double> guess(grid.get_n_local());
                         for (IndexInt i = 0; i < grid.get_n_local(); i++)
                             guess[i] = grid.get_data(i).phi_c;
@@ -1248,14 +1290,19 @@ namespace FML {
                 }
                 touches_finer = leaves_touching_finer(grid);
                 fixed_volume.clear();
-                last.time_solver_setup += now() - t1;
-                last.time_grid += now() - t0;
             }
 
             // Density on the leaves, Poisson solve (full, or partial on the leaves at levels >= min_level) and the force
             // on the particles in bins >= min_bin
             inline void AMRNBodySimulation::compute_forces(int min_bin, int min_level, bool full, double a_now) {
                 double t0 = now();
+                // The solvers were released (release_solvers): rebuild them on the same leaves
+                if (not solver) {
+                    build_solvers();
+                    last.time_solver_setup += now() - t0;
+                    last.time_grid += now() - t0;
+                    t0 = now();
+                }
                 // A partial solve needs a good part of the box fixed: with the fixed leaves only a small part of the
                 // volume the (periodic) problem is nearly singular and the masked multigrid converges slowly, and the
                 // solve costs about as much as a full one anyway. So below 10% (or with nothing fixed) solve fully

@@ -179,14 +179,18 @@ class LinearPower {
 //==========================================================================================
 // Outputs
 //==========================================================================================
-/// A particle with a mass (the CDM+baryon P(k) of CDM and baryon particles: masses f_c(a), f_b(a))
+/// The particles for P(k): only the position (the P(k) does not need the velocity; 24 instead of 48 bytes)
+struct PosParticle {
+    double Pos[3];
+    constexpr int get_ndim() const { return 3; }
+    double * get_pos() { return Pos; }
+};
+/// With a mass (the CDM+baryon P(k) of CDM and baryon particles: masses f_c(a), f_b(a))
 struct MassParticle {
     double Pos[3];
-    double Vel[3];
     double mass;
     constexpr int get_ndim() const { return 3; }
     double * get_pos() { return Pos; }
-    double * get_vel() { return Vel; }
     double get_mass() const { return mass; }
 };
 
@@ -200,31 +204,32 @@ void power_spectrum_of(const std::string & filename,
                        double a,
                        const std::function<double(const AMRParticle &)> & weight,
                        const std::function<double(double)> & plin) {
-    // Copy the positions to particles on the slab domain (the domain the FFTW grids use)
-    std::vector<SP> tmp;
-    tmp.reserve(part.get_npart());
+    // Copy the positions to particles on the slab domain (the domain the FFTW grids use). Only the positions (and
+    // masses), and the copy is freed once the particles are on the slab domain
     double sum1 = 0.0, sum2 = 0.0;
-    for (size_t i = 0; i < part.get_npart(); i++) {
-        const double w = weight ? weight(part[i]) : 1.0;
-        if (w == 0.0)
-            continue;
-        SP sp;
-        for (int d = 0; d < 3; d++) {
-            sp.Pos[d] = part[i].Pos[d];
-            sp.Vel[d] = part[i].Vel[d];
-        }
-        if constexpr (std::is_same_v<SP, MassParticle>)
-            sp.mass = w;
-        sum1 += w;
-        sum2 += w * w;
-        tmp.push_back(sp);
-    }
-    FML::SumOverTasks(&sum1);
-    FML::SumOverTasks(&sum2);
-    long long ntot = (long long)tmp.size();
-    FML::SumOverTasks(&ntot);
     FML::PARTICLE::MPIParticles<SP> slab;
-    slab.create(tmp, size_t(1.5 * double(ntot) / FML::NTasks + 1000), FML::PARTICLE::Input::Distributed);
+    {
+        std::vector<SP> tmp;
+        tmp.reserve(part.get_npart());
+        for (size_t i = 0; i < part.get_npart(); i++) {
+            const double w = weight ? weight(part[i]) : 1.0;
+            if (w == 0.0)
+                continue;
+            SP sp;
+            for (int d = 0; d < 3; d++)
+                sp.Pos[d] = part[i].Pos[d];
+            if constexpr (std::is_same_v<SP, MassParticle>)
+                sp.mass = w;
+            sum1 += w;
+            sum2 += w * w;
+            tmp.push_back(sp);
+        }
+        FML::SumOverTasks(&sum1);
+        FML::SumOverTasks(&sum2);
+        long long ntot = (long long)tmp.size();
+        FML::SumOverTasks(&ntot);
+        slab.create(tmp, size_t(1.5 * double(ntot) / FML::NTasks + 1000), FML::PARTICLE::Input::Distributed);
+    }
 
     FML::CORRELATIONFUNCTIONS::PowerSpectrumBinning<3> pofk(Ngrid / 2);
     // No shot-noise subtraction: a lattice (the initial conditions) has none. The Poisson value is in the header
@@ -258,7 +263,7 @@ void output_power_spectrum(const std::string & filename,
                            double a,
                            const LinearPower & pk,
                            double growth) {
-    power_spectrum_of<SimpleParticle<3>>(filename, part, Ngrid, box, a, nullptr, [&](double k) {
+    power_spectrum_of<PosParticle>(filename, part, Ngrid, box, a, nullptr, [&](double k) {
         return pk(k) * growth * growth;
     });
 }
@@ -276,12 +281,22 @@ void output_power_spectra_two_species(const std::string & outdir,
                                       const FML::INITIALCONDITIONS::TransferProvider & tr) {
     using S = FML::INITIALCONDITIONS::Species;
     auto plin = [&](S s) { return [&tr, s, a](double k) { return tr.power(s, k, a); }; };
-    power_spectrum_of<SimpleParticle<3>>(outdir + "/pofk_cdm_" + label + "_z" + zs + ".txt", part, Ngrid, box, a,
-                                         [](const AMRParticle & p) { return p.species == 0 ? 1.0 : 0.0; },
-                                         plin(S::CDM));
-    power_spectrum_of<SimpleParticle<3>>(outdir + "/pofk_baryon_" + label + "_z" + zs + ".txt", part, Ngrid, box, a,
-                                         [](const AMRParticle & p) { return p.species == 1 ? 1.0 : 0.0; },
-                                         plin(S::Baryon));
+    power_spectrum_of<PosParticle>(
+        outdir + "/pofk_cdm_" + label + "_z" + zs + ".txt",
+        part,
+        Ngrid,
+        box,
+        a,
+        [](const AMRParticle & p) { return p.species == 0 ? 1.0 : 0.0; },
+        plin(S::CDM));
+    power_spectrum_of<PosParticle>(
+        outdir + "/pofk_baryon_" + label + "_z" + zs + ".txt",
+        part,
+        Ngrid,
+        box,
+        a,
+        [](const AMRParticle & p) { return p.species == 1 ? 1.0 : 0.0; },
+        plin(S::Baryon));
     power_spectrum_of<MassParticle>(outdir + "/pofk_" + label + "_z" + zs + ".txt", part, Ngrid, box, a,
                                     [fc](const AMRParticle & p) { return p.species == 0 ? fc : 1.0 - fc; },
                                     plin(S::CDMBaryon));
@@ -709,17 +724,24 @@ int main(int argc, char ** argv) {
                 times.end());
 
     AMRNBodySimulation sim(par, part, aini);
+    // The outputs (P(k), snapshots, images) need memory: free the multigrid solvers first (rebuilt at the next force
+    // computation, with the same results)
     auto write_pofk = [&](const std::string & zs, double a) {
         if (par.baryons)
             output_power_spectra_two_species(outdir, label, zs, part, pofk_ngrid, box, a, cosmo.cdm_fraction(a), *transfers);
         else if (transfers)
-            power_spectrum_of<SimpleParticle<3>>(outdir + "/pofk_" + label + "_z" + zs + ".txt", part, pofk_ngrid, box, a,
-                                                 nullptr, [&](double k) {
-                                                     return transfers->power(FML::INITIALCONDITIONS::Species::CDMBaryon, k, a);
-                                                 });
+            power_spectrum_of<PosParticle>(
+                outdir + "/pofk_" + label + "_z" + zs + ".txt",
+                part,
+                pofk_ngrid,
+                box,
+                a,
+                nullptr,
+                [&](double k) { return transfers->power(FML::INITIALCONDITIONS::Species::CDMBaryon, k, a); });
         else
             output_power_spectrum(outdir + "/pofk_" + label + "_z" + zs + ".txt", part, pofk_ngrid, box, a, pk, growth_of_a(a));
     };
+    sim.release_solvers();
     write_pofk(std::to_string(zini).substr(0, 6), aini);
 
     size_t iout = 0;
@@ -756,6 +778,7 @@ int main(int argc, char ** argv) {
         sim.print_status(std::cout);
 
         while (iout < zout.size() and std::abs(sim.a * (1.0 + zout[iout]) - 1.0) < 1e-6) {
+            sim.release_solvers();
             char zs[32];
             std::snprintf(zs, sizeof(zs), "%.3f", zout[iout]);
             write_pofk(zs, sim.a);

@@ -921,6 +921,12 @@ namespace FML {
         template <int NDIM, class T>
         void AdaptiveMPIGrid<NDIM, T>::build_ghost_pattern() {
             const int me = FML::ThisTask;
+            // Called after every change of the leaves: release the capacity the vectors grew by (adapt and the
+            // migration fill them with push_back, which leaves up to twice the space; with many tasks or a large
+            // grid this is a good part of the grid's memory)
+            _cells.shrink_to_fit();
+            _data.shrink_to_fit();
+            _flags.shrink_to_fit();
             SparseBuffers<IndexInt> sendlists;
 
             // A local leaf is a ghost on every other task whose part of the curve intersects one of the
@@ -953,6 +959,8 @@ namespace FML {
             _interior_cells.clear();
             for (IndexInt i = 0; i < get_n_local(); i++)
                 (is_boundary[i] ? _boundary_cells : _interior_cells).push_back(i);
+            _boundary_cells.shrink_to_fit();
+            _interior_cells.shrink_to_fit();
 
             // Send the cell descriptions
             SparseBuffers<Cell> sendcells;
@@ -979,7 +987,9 @@ namespace FML {
                 _recv_count.push_back(IndexInt(buf.size()));
                 _ghost_cells.insert(_ghost_cells.end(), buf.begin(), buf.end());
             }
+            _ghost_cells.shrink_to_fit();
             _ghost_data.assign(_ghost_cells.size(), T{});
+            _ghost_data.shrink_to_fit();
         }
 
         template <int NDIM, class T>
@@ -1269,6 +1279,15 @@ namespace FML {
             g._periodic = _periodic;
             g._domain_start = _domain_start;
             std::vector<IndexInt> li(_cells.size(), -1), gi(_ghost_cells.size(), -1);
+            size_t nkeep = 0, nkeepghost = 0;
+            for (auto k : keep)
+                nkeep += k ? 1 : 0;
+            for (auto k : keepghost)
+                nkeepghost += k ? 1 : 0;
+            g._cells.reserve(nkeep);
+            g._data.reserve(nkeep);
+            g._ghost_cells.reserve(nkeepghost);
+            g._ghost_data.reserve(nkeepghost);
             for (size_t i = 0; i < _cells.size(); i++) {
                 if (not keep[i])
                     continue;
@@ -1307,6 +1326,8 @@ namespace FML {
             }
             for (IndexInt i = 0; i < IndexInt(g._cells.size()); i++)
                 (is_boundary[i] ? g._boundary_cells : g._interior_cells).push_back(i);
+            g._boundary_cells.shrink_to_fit();
+            g._interior_cells.shrink_to_fit();
             if (local_index)
                 *local_index = std::move(li);
             if (ghost_index)

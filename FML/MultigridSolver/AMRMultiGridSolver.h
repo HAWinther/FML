@@ -303,6 +303,8 @@ namespace FML {
                 // It is only read on the level it was computed for, right after update_gradients, so one buffer (the
                 // size of the largest level) serves all the levels instead of one array per level
                 std::vector<Vec> _grad, _gradghost;
+                // Temporaries of vcycle (one set for all the levels)
+                std::vector<double> _res_tmp, _rescoarse_tmp, _scopy_tmp;
                 bool _verbose{true};
 
                 // Parameters
@@ -1533,8 +1535,12 @@ namespace FML {
 
                 gauss_seidel(level, _ngs_pre);
 
-                // FAS: coarse source S_c = L_c(R f) + R(S - L(f))
-                std::vector<double> res, rescoarse;
+                // FAS: coarse source S_c = L_c(R f) + R(S - L(f)). The temporaries are buffers of the solver, reused on
+                // every level: they are not needed after the coarse source is set, so the levels do not each hold
+                // their own during the recursion (and they are not allocated anew in every V-cycle)
+                std::vector<double> & res = _res_tmp;
+                std::vector<double> & rescoarse = _rescoarse_tmp;
+                std::vector<double> & Scopy = _scopy_tmp;
                 if (_as and _h->is_compact()) {
                     // Compact levels: as in a full solve, the residual only where it is needed (the unknowns among
                     // res_cells; the others have the same equation on the coarse level, where their source is copied)
@@ -1543,7 +1549,7 @@ namespace FML {
                     for (auto i : L.res_cells)
                         if (_as->act[level][i])
                             res[i] = source(level, i) - _equation(*this, level, i).first;
-                    std::vector<double> Scopy(CL.grid.get_n_local(), 0.0);
+                    Scopy.assign(CL.grid.get_n_local(), 0.0);
                     rescoarse.assign(CL.grid.get_n_local(), 0.0);
                     L.to_coarse.restrict_average_selected(Fl.f, C.f, _as->sel[level + 1], _as->rpairs[level]);
                     L.to_coarse.restrict_average_selected(res, rescoarse, _as->sel[level + 1], _as->rpairs[level]);
@@ -1577,13 +1583,12 @@ namespace FML {
                         C.S[j] = _equation(*this, level + 1, j).first + rescoarse[j];
                 } else if (not _subtract_mean and not _gradient_all) {
                     // Cells with the same equation on both levels get their source copied (the source of level 0 is 0)
-                    std::vector<double> Scopy;
                     L.to_coarse.restrict_average(Fl.f, C.f);
+                    rescoarse.assign(CL.grid.get_n_local(), 0.0);
                     L.to_coarse.restrict_average(res, rescoarse);
+                    Scopy.assign(CL.grid.get_n_local(), 0.0);
                     if (level > 0)
                         L.to_coarse.restrict_average(Fl.S, Scopy);
-                    else
-                        Scopy.assign(CL.grid.get_n_local(), 0.0);
                     CL.grid.communicate_ghosts(C.f, C.fghost);
                     C.f0 = C.f;
                     update_gradients(level + 1);
@@ -1591,6 +1596,7 @@ namespace FML {
                         C.S[j] = CL.same_as_fine[j] ? Scopy[j] : _equation(*this, level + 1, j).first + rescoarse[j];
                 } else {
                     L.to_coarse.restrict_average(Fl.f, C.f);
+                    rescoarse.assign(CL.grid.get_n_local(), 0.0);
                     L.to_coarse.restrict_average(res, rescoarse);
                     CL.grid.communicate_ghosts(C.f, C.fghost);
                     C.f0 = C.f;
@@ -1718,6 +1724,7 @@ namespace FML {
                     m["gradients"] += vector_bytes(F.grad) + vector_bytes(F.gradghost);
                 }
                 m["gradients"] += vector_bytes(_grad) + vector_bytes(_gradghost);
+                m["fields"] += vector_bytes(_res_tmp) + vector_bytes(_rescoarse_tmp) + vector_bytes(_scopy_tmp);
                 double total = 0.0;
                 for (auto & [k, v] : m) {
                     (void)k;

@@ -5,7 +5,7 @@ The entries below are relative to upstream commit `f9f666a` (April 2026).
 
 ## [Unreleased]
 
-### AMRCode and AMRMultiGridSolver: 2.7 -> 1.3 kB per particle (symmetron 4.8 -> 1.4 kB), same results
+### AMRCode and AMRMultiGridSolver: 2.7 -> 1.0 kB per particle (symmetron 4.8 -> 1.15 kB), same results
 - `AMRMultiGridHierarchy`: the levels, faces, relaxed cells, transfers and cached partial-solve sets of
   `AMRMultiGridSolver`, which depend only on the leaves. Solvers on the same leaves share one
   (`AMRMultiGridSolver(std::shared_ptr<const AMRMultiGridHierarchy>)`) and only hold their fields; AMRCode's potential,
@@ -21,11 +21,17 @@ The entries below are relative to upstream commit `f9f666a` (April 2026).
   leaves without fine leaves unchanged). `AdaptiveMPIGrid::subset` (kept cells with the ghost pattern restricted to
   them). `memory_bytes()` on both.
 - `memory_usage()` on the hierarchy and the solver; AMRCode's log gives the solver memory per particle by part.
+- Lower peaks (measured with an instrumented run: the peak was set by temporaries on top of the live data): AMRCode
+  frees the old solvers before refining (when the grid changes; `refine_on_particle_count(..., before_adapt)`) and
+  before the outputs (`AMRNBodySimulation::release_solvers`, rebuilt at the next force computation); the grid
+  (`build_ghost_pattern`, `subset`) and the per-leaf forces keep no spare capacity; the P(k) copies only the
+  positions (and masses) and frees the copy before the FFT; the V-cycle temporaries are one set of buffers for all
+  the levels instead of one per level held through the recursion. 64^3 LCDM 333 -> 257 MB, symmetron 362 -> 298 MB.
 - `TestPartialSolve`: a shared hierarchy, and a compact against a full hierarchy over full and partial solves after a
   new initial guess (identical; caught a bug in development).
 - P(k) and snapshots are byte-identical to before (32^3 and 64^3 LCDM, symmetron and dilaton runs on 1 and 2 tasks).
-  64^3 in 128 Mpc/h, levels 6-12, one task: peak memory LCDM 731 -> 333 MB, symmetron 1259 -> 362 MB; run time LCDM
-  102 -> 91 s, symmetron 140 -> 102 s (solves 30% faster, solver setup 5% slower).
+  64^3 in 128 Mpc/h, levels 6-12, one task: peak memory LCDM 731 -> 257 MB, symmetron 1259 -> 298 MB; run time LCDM
+  102 -> 94 s, symmetron 140 -> 103 s (solves 25% faster, solver setup 10% slower).
 
 ### MCMC: MultiNest-style ellipsoidal bounds in nested sampling
 - `NestedOptions::method = "ellipsoid"`: new points drawn uniformly from a union of ellipsoids bounding each cluster's
