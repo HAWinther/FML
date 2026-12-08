@@ -203,3 +203,10 @@ each force evaluation; the run took 70 min on 128 tasks (one-fluid 30 min).
   reference runs; the walk itself (recursive, per target) and the ghosts / tree rebuilt at every (sub-)step are next.
   Full quadrupoles (only the trace is included) would allow larger nodes.
 - Load balancing by work (now by particle count), timings and memory at larger N, comparison with GADGET-4.
+
+## Method references
+
+TreePM: [Bagla (2002)](https://arxiv.org/abs/astro-ph/9911025), [Bode, Ostriker & Xu (2000)](https://arxiv.org/abs/astro-ph/9912541);
+the tree: [Barnes & Hut (1986)](https://doi.org/10.1038/324446a0); the force split, opening criterion, individual time steps and
+units follow [GADGET-2 (Springel 2005)](https://arxiv.org/abs/astro-ph/0505010) and
+[GADGET-4 (Springel, Pakmor, Zier & Reinecke 2021)](https://arxiv.org/abs/2010.03567). The code is FML's own, not a port of GADGET.

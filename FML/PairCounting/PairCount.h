@@ -130,7 +130,7 @@ namespace FML {
 
                 // The estimators below that were proposed for auto pair-counts have been
                 // symmetrized to also give a result for cross pair-counts
-                // See DOI: 10.1051/0004-6361/201220790 for a summary
+                // See Vargas-Magana et al. 2013, A&A 554, A131 (arXiv:1211.6211, DOI: 10.1051/0004-6361/201220790) for a summary
                 // and https://arxiv.org/abs/astro-ph/9912088 for a comparison
                 // Original estimators: Landy & Szalay (1993), https://doi.org/10.1086/172900;
                 // Hamilton (1993), https://doi.org/10.1086/173288; Hewett (1982);

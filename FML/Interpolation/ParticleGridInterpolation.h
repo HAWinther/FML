@@ -276,6 +276,8 @@ namespace FML {
 
         /// Internal method
         template <int N, class T, template <int> class Grid = FFTWGrid>
+        // Interlacing (Hockney & Eastwood 1988; for power spectra Sefusatti, Crocce, Scoccimarro & Couchman 2016,
+        // arXiv:1512.07295): the average of the grid and one shifted by half a cell cancels the leading aliasing.
         void particles_to_fourier_grid_interlacing(const T * part,
                                                    size_t NumPart,
                                                    size_t NumPartTot,

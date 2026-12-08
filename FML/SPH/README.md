@@ -191,7 +191,7 @@ launcher flags supported by the selected MPI implementation. Tests compare
 kernel normalization/derivatives, all-pair density/forces, conservation,
 dissipation signs, shear limiting, migration/chunking, failure rollback,
 background terms and rank/thread evolution. The fluid experiment includes an
-independently solved exact Euler Sod reference, sound-wave refinement and a
+independently solved exact Euler Sod ([Sod 1978](https://doi.org/10.1016/0021-9991(78)90023-2)) reference, sound-wave refinement and a
 bounded 3D thermal blast. It does not establish Sedov self-similarity, turbulent
 mixing, hydrostatic/self-gravitating collapse or production cosmological accuracy.
 Those, alternative kernels/neighbor convergence, native gravity/species coupling,

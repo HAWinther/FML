@@ -13,7 +13,8 @@
 
 
 //======================================================================
-/// Solver the symmetron gravity equation in a cosmological setting, generalised with the powers (N, M) of the
+/// Solver the symmetron gravity equation in a cosmological setting (Hinterbichler & Khoury 2010, arXiv:1001.4525),
+/// generalised with the powers (N, M) of the
 /// potential (Brax, Davis, Li, Winther & Zhao 2012, arXiv:1206.3568, eq. 57-58 and 68; even integers M > N >= 2,
 /// (2, 4) is the original symmetron; the theory is FML/Cosmology/Perturbations/QuasiStaticGravity_Symmetron.h).
 /// With chi = phi / phi_* (phi_* the vacuum value) and xi = H0 L / c the equation (box units) is

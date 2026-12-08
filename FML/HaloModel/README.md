@@ -128,6 +128,6 @@ P_NL/P_L table: the linear-spectrum callbacks given to `HMcode2020` must therefo
 
 ## References
 
-Sheth & Tormen (1999); Bullock et al. (2001); Cooray & Sheth (2002); Dolag et al. (2004);
+[Navarro, Frenk & White (1997), the NFW profile](https://arxiv.org/abs/astro-ph/9611107); Sheth & Tormen (1999); Bullock et al. (2001); Cooray & Sheth (2002); Dolag et al. (2004);
 [Mead et al. (2015)](https://arxiv.org/abs/1505.07833); [Mead et al. (2016)](https://arxiv.org/abs/1602.02154);
 [Mead (2017)](https://arxiv.org/abs/1606.05345); [Mead et al. (2021), HMcode-2020](https://arxiv.org/abs/2009.01858).

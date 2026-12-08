@@ -133,6 +133,8 @@ the processes and every process gets all results.
 
 ## HMC
 
+HMC: [Duane et al. (1987)](https://doi.org/10.1016/0370-2693(87)91197-X), [Neal (2011)](https://arxiv.org/abs/1206.1901); dual averaging: Hoffman & Gelman (2014).
+
 `HMC.h` is independent of `Posterior`/`Sampler`: it needs U = −ln posterior *and its gradient*, and is meant for
 problems with many parameters (field-level inference, `FML/FieldLevel`), where Metropolis does not scale and where
 storing every state is impossible. Header only, no FML dependencies.

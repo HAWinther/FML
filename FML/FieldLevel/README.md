@@ -43,7 +43,7 @@ provides an explicit alternative to smooth LPT particle assignment.
 coordinates from LPT and nonlinear operator padding.
 
 [Eulerian checkpoint/restart](docs/EULERIAN_RESTART.md) supports shared/compact
-meshes, with a bounded HMC example and indexed draw output.
+meshes, with a bounded HMC example and indexed draw output. HMC: [Duane et al. (1987)](https://doi.org/10.1016/0370-2693(87)91197-X), [Neal (2011)](https://arxiv.org/abs/1206.1901).
 
 [Bounded numerical/resource screen](docs/NUMERICAL_SCREEN.md) records mesh/tolerance
 errors and measured small-fixture costs, including the FL-7 diagnosis and its [validated correction](docs/EULERIAN_METRIC.md).

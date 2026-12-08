@@ -17,7 +17,8 @@
 
 namespace FML {
 
-    /// A kd-tree for nearest-neighbour and range searches (optionally in a periodic box)
+    /// A kd-tree for nearest-neighbour and range searches (optionally in a periodic box). The data structure is
+    /// Bentley's (1975, Commun. ACM 18, 509, doi:10.1145/361002.361007).
     namespace KDTREE {
 
         //============================================================================

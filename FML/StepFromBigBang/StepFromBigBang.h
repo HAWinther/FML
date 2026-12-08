@@ -10,7 +10,8 @@
 //              one force per step, for growth that does not depend on scale.
 //   lpt3     : exact to third order including the transverse term: two forces per step, one extra vector per
 //              particle (get_sfbb_scratch), GR-like models with scale-independent growth.
-//   hybrid   : scale-dependent FastPM steps (each mode follows its own D(k, a): a kick factor per k) to a_switch,
+//   hybrid   : scale-dependent FastPM steps (Feng, Chu, Seljak & McDonald 2016, arXiv:1603.00476; each mode follows
+//              its own D(k, a): a kick factor per k) to a_switch,
 //              then BullFrog steps with the growth of a reference k. For massive neutrinos, f(R), any G_eff(k, a).
 //
 // The steps use only the force identity on the growing mode (force at the exact LPT configuration = sum of known

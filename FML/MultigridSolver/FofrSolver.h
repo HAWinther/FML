@@ -14,7 +14,8 @@
 #include <string>
 
 //======================================================================
-/// Solve the Hu-Sawicki f(R) gravity equation in a cosmological setting
+/// Solve the Hu-Sawicki f(R) gravity equation in a cosmological setting (Hu & Sawicki 2007, arXiv:0705.1158;
+/// chameleon screening: Khoury & Weltman 2004, arXiv:astro-ph/0309300)
 /// The solver returns PhiF = a^2 |f_R| / (2 (H0 Box)^2) so that in a
 /// cosmological setting where PhiGR = a^2 Phi / (H0 Box)^2 we simply
 /// have the total force = D(PhiGR + PhiF)

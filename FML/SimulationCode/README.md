@@ -47,7 +47,7 @@ snapshots from other simulations. There is more documentation on [the website](h
   - Redshift-space multipoles and bispectra.
   - Hybrid-bias spectra (real and redshift space) with Zel'dovich and one-loop predictions.
   - FoF and spherical-overdensity halos with mass functions.
-  - Lightcones with HEALPix maps and friends-of-friends halos.
+  - Lightcones with HEALPix maps ([Górski et al. 2005](https://arxiv.org/abs/astro-ph/0409513)) and friends-of-friends halos.
   - Baryonification.
   - GADGET binary or HDF5 snapshots.
 

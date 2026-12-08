@@ -6,8 +6,9 @@
 #include <limits>
 #include <stdexcept>
 namespace FML::RANDOM::COUNTER_BASED {
-    /// Independent implementation of Philox4x32-10. Constants and known-answer
-    /// tests follow DEShawResearch/random123 (tests/kat_vectors).
+    /// Independent implementation of Philox4x32-10 (Salmon, Moraes, Dror & Shaw 2011, "Parallel random numbers: as
+    /// easy as 1, 2, 3", SC '11). Constants and known-answer
+    /// tests follow DEShawResearch/random123 (tests/kat_vectors, https://github.com/DEShawResearch/random123).
     inline std::array<uint32_t, 4> philox4x32(std::array<uint32_t, 4> counter, std::array<uint32_t, 2> key) {
         for (int round = 0; round < 10; round++) {
             const uint64_t p0 = uint64_t(0xD2511F53u) * counter[0];

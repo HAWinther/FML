@@ -8,6 +8,7 @@
 //                   e.g. a Fourier-diagonal filter for a field; nothing of it is stored per step;
 //   [n_custom, n)   the parameters, with a diagonal mass adapted during warmup; they may have bounds (handled by
 //                   reflection) and are recorded every step by default.
+// HMC: Duane, Kennedy, Pendleton & Roweth (1987, doi:10.1016/0370-2693(87)91197-X); Neal (2011, arXiv:1206.1901).
 // The sampler is leapfrog HMC with a jittered number of steps, dual-averaging step-size adaptation (Hoffman & Gelman
 // 2014) and Stan-like windowed adaptation of the diagonal mass. Use several chains (different seeds) and
 // diagnose_hmc_chains on recorded quantities; legacy helpers remain available.

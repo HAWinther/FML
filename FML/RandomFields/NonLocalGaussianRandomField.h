@@ -23,6 +23,8 @@ namespace FML {
         /// Generate a non-local gaussian random field in real or fourier space from a given
         /// power-spectrum and a source of random numbers. Templated on dimension.
         ///
+        /// Local f_NL as Komatsu & Spergel (2001, arXiv:astro-ph/0005036); the non-local shapes with the kernels of
+        /// Scoccimarro, Hui, Manera & Chan (2012, arXiv:1108.5512).
         /// The type of fNL is local, orthogonal, equilateral and generic (supply kernel values
         /// yourself. See 1108.5512 for more info)
         ///

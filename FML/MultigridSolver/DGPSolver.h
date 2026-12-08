@@ -13,7 +13,7 @@
 
 
 //======================================================================
-/// Solver the DGP gravity equation in a cosmological setting
+/// Solver the DGP gravity equation in a cosmological setting (Dvali, Gabadadze & Porrati 2000, arXiv:hep-th/0005016)
 /// The solver returns PhiF so that in a
 /// cosmological setting where PhiGR = a^2 Phi / (H0 Box)^2 we simply
 /// have the total force = D(PhiGR + PhiF)

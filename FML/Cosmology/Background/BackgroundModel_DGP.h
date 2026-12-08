@@ -2,7 +2,8 @@
 #define FML_COSMOLOGY_BACKGROUND_BACKGROUNDMODEL_DGP_H
 
 // =====================================================================================================================
-// DGP: the standard species + Lambda with the DGP field equations (FieldEquation_DGP.h).
+// DGP: the standard species + Lambda with the DGP field equations (FieldEquation_DGP.h). Dvali, Gabadadze & Porrati
+// 2000 (arXiv:hep-th/0005016); the cosmology of both branches: Deffayet 2001 (arXiv:hep-th/0010186).
 //
 // make_dgp(p, Omega_rc, branch, lcdm_background): standard species + Lambda (from E(0) = 1 with the DGP Friedmann
 // equation). Omega_rc = 0 on the self-accelerating branch: the value without dark energy.

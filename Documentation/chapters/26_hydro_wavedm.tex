@@ -81,7 +81,7 @@ auto totals = gas.diagnostics();        // mass, momentum, energy (collective)
 \begin{validation}[Validation: finite volume (\file{Hydrodynamics/tests/RESULTS.md})]
 \begin{itemize}
 \item Smooth problems: observed orders 2.10 (1D advection), 1.74 (2D), 1.50 (3D at $16\to32$), 2.10 (linear sound).
-\item Shock tubes against the exact solver: Sod density L1 errors $3.5\times10^{-3}$, $1.7\times10^{-3}$,
+\item Shock tubes against the exact solver: Sod \cite{Sod1978} density L1 errors $3.5\times10^{-3}$, $1.7\times10^{-3}$,
       $1.1\times10^{-3}$ at 128, 256, 512 cells; Lax, strong shock, two rarefactions and generated vacuum.
 \item Mass and total energy conserved to round-off in 2D/3D blasts; identical results on 1, 2 and 4 ranks; dual energy
       retains the temperature in high-Mach advection.

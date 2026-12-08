@@ -3,7 +3,8 @@
 
 A PM force is accurate only on scales several cells above the mesh spacing. To resolve gravity below the mesh scale,
 \fml{} splits the force into a long-range part, computed on the mesh, and a short-range part, summed over particle
-pairs within a cutoff: the P$^3$M method with cell lists, or a TreePM method with a monopole octree. The same split
+pairs within a cutoff: the P$^3$M method \cite{HockneyEastwood1988} with cell lists, or a TreePM method \cite{Bagla2002,Bode2000} with a monopole
+octree \cite{BarnesHut1986}. The same split
 supports Newtonian gravity plus a Yukawa fifth force, the linear force of chameleon-like theories. This chapter
 describes the kernels, the search structures, the MPI ghost exchange, the short-range force SimulationCode had until
 November 2026, and the GADGET-like TreePM code \file{TreePMCode} (\cref{sec:sr-treepm}). The other route to small scales, refining the mesh
@@ -251,7 +252,7 @@ Documentation: \file{TreePMCode/README.md}. Tests: \file{TreePMCode/tests} (\fil
 \end{modulebox}
 
 \file{TreePMCode} is a simple TreePM $N$-body code for collisionless particles in the spirit of GADGET-2
-\cite{Springel2005}: CDM (or CDM and baryons as one set of particles), or CDM and baryons as two sets; no
+\cite{Springel2005,Springel2021}: CDM (or CDM and baryons as one set of particles), or CDM and baryons as two sets; no
 hydrodynamics. It is separate from \file{AMRCode} and \file{SimulationCode}, with the same equations and units as
 \file{AMRCode}, $\tau=\ln a$ and
 \begin{equation}

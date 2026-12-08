@@ -2,7 +2,7 @@
 \chapterstatus{written}{2026-11-26}
 
 The Delaunay tessellation of the particles gives density and velocity fields without a grid (DTFE) and the Voronoi densities of
-watershed void finders. \fml{} has its own MPI-parallel Delaunay triangulation and periodic Voronoi tessellation in 2D and 3D, with
+watershed void finders \cite{Platen2007,Neyrinck2008}. \fml{} has its own MPI-parallel Delaunay triangulation and periodic Voronoi tessellation in 2D and 3D, with
 exact predicates and results that do not depend on the number of tasks, which can follow moving points (the building block of a
 future moving-mesh hydro solver); the older tessellation uses CGAL. ZOBOV, the ORIGAMI halos and the DTFE run on either, the
 native one by default; CGAL is optional. \fml{} has four void finders sharing one

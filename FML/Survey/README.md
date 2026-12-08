@@ -347,5 +347,8 @@ References for the conventions:
 [Wilson et al. (2017)](https://arxiv.org/abs/1511.07799),
 [Jing (2005), aliased mass-assignment shot noise](https://doi.org/10.1086/427087),
 [Carlson & White (2010), volume remapping](https://arxiv.org/abs/1003.3178),
+[Feldman, Kaiser & Peacock (1994), FKP weights](https://arxiv.org/abs/astro-ph/9304022),
+[Eisenstein et al. (2007), BAO reconstruction](https://arxiv.org/abs/astro-ph/0604362),
+[Padmanabhan et al. (2012), reconstruction of a survey](https://arxiv.org/abs/1202.0090),
 [pypower API](https://pypower.readthedocs.io/en/latest/api/api.html), and
 [pyrecon reconstruction conventions](https://pyrecon.readthedocs.io/en/latest/api/api.html).

@@ -126,3 +126,11 @@ The longer static clustered-force experiment (four clustered fixtures, combined 
 Tests include independent spline enclosed-mass quadrature; split and zero-separation limits; tolerance cutoffs; direct/cell/tree agreement for uniform/clustered/coincident/periodic particles; cell aliases and empty catalogues; thread determinism; monopole acceptance and tighter opening; periodic Ewald validation at multiple split/softening scales; FML force sign and normalization; length/mass-unit invariance; ghost completeness, empty/nonadjacent slabs and multi-batch messages; and collective input errors. The benchmark reports maximum-rank build-plus-force and ghost-exchange times, global candidate counts, maximum-rank relative RMS force error and maximum ghost payload bytes for 8000 uniform/clustered particles. It deliberately holds a replicated catalogue for the direct reference in the test harness; the force/ghost implementation does not gather that catalogue. Ghost payload bytes exclude vector capacity, owned particles, tree/cell metadata, communication buffers and allocator overhead; they are not RSS. Timings are machine dependent and are not production scaling claims.
 
 Item 47 now includes common-timestep SimulationCode force assembly, interlacing placement, preservation of the unsplit PM lightcone potential and initial standard N-body validation; see its [contract](../SimulationCode/SHORT_RANGE.md) and [results](../SimulationCode/SHORT_RANGE_RESULTS.md). COLA, subcycling and production dynamics calibration remain. Further production validation should include mesh/interpolation convergence, large clustered MPI workloads, tree force-error percentiles and memory/load-balance measurements.
+
+## Method references
+
+P3M: Hockney & Eastwood (1988), *Computer Simulation Using Particles* (Adam Hilger). TreePM:
+[Bagla (2002)](https://arxiv.org/abs/astro-ph/9911025) and [Bode, Ostriker & Xu (2000)](https://arxiv.org/abs/astro-ph/9912541),
+with the Gaussian force split, spline softening and relative opening criterion of
+[GADGET-2 (Springel 2005)](https://arxiv.org/abs/astro-ph/0505010). Octree: [Barnes & Hut (1986)](https://doi.org/10.1038/324446a0).
+These are method references; the implementation is FML's own.
