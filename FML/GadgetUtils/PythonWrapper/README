@@ -1,0 +1,54 @@
+libGadgetUtils: read and write GADGET snapshots from python (pybind11 bindings of FML's GadgetUtils)
+
+Build
+  pip install pybind11
+  make                       binary GADGET files (format 1 and 2)
+  make USE_HDF5=true         also GADGET HDF5 snapshots (needs the HDF5 C library, see ../../Makefile.config)
+  make test                  build and run python_test.py (a write/read round trip)
+The module is built for $(PYTHON) (default python3) and has to be imported by that python. IDs are int32, or
+int64 if FML is compiled with -DGADGET_LONG_INT_IDS; floats are float64, or float32 with -DSINGLE_PRECISION_FFTW
+(the module attributes id_bytes and float_bytes say which).
+
+Contents
+  GadgetReader, GadgetWriter            binary files
+  GadgetHDF5Reader, GadgetHDF5Writer    HDF5 files (only if has_hdf5 is True); same methods and arguments
+  is_hdf5_snapshot(prefix)              does prefix.hdf5 or prefix.0.hdf5 exist?
+  has_hdf5, id_bytes, float_bytes
+
+  reader.read_gadget(filename, buffer_factor=1.0, only_keep_part_in_domain=False, verbose=False)
+    returns {"ids": (N,), "pos": (N,3), "vel": (N,3), "header": dict}
+    binary: filename is the file or the prefix of filename.0, filename.1, ...
+    HDF5:   filename is the prefix of filename.hdf5 or of filename.0.hdf5, filename.1.hdf5, ...
+  reader.get_header()                   header of the last snapshot read (an error before any read)
+  reader.get_num_files(filename="")
+  writer.write_gadget_single(filename, pos, vel, ids, NumPartTot, NumberOfFilesToWrite, aexp, Boxsize,
+                             OmegaM, OmegaLambda, HubbleParam, pos_norm, vel_norm)
+    writes one file (call once per file for a snapshot in several files). HDF5: name the file prefix.hdf5
+    (one file) or prefix.<i>.hdf5
+
+Dark matter only
+  The particles have no type, so only dark matter (PartType1) is read and everything is written as PartType1.
+  The binary reader stops with an error if a file has other particle types; the HDF5 reader skips them.
+  Future work: other particle types (gas, stars, neutrinos, ...) are a straightforward extension that we leave for
+  later. Give the Particle struct in bindings.cpp a type with get_family/set_family (FML's readers and writers then
+  use it), return a "types" array (N,) from read_gadget, take one in write_gadget_single and pass
+  OmegaFamilyOverOmegaM (the mass fraction of each type) to the writer. Per-particle masses work the same way
+  (get_mass/set_mass).
+
+Units
+  Positions:  in units of the box, in [0,1). Reading divides by BoxSize. Writing stores pos * pos_norm, which
+              must be in [0, Boxsize): pos_norm = Boxsize for positions in [0,1).
+  Velocities: GADGET files store u = sqrt(a) dx/dt in km/s (x comoving, t cosmic time).
+              read_gadget returns the peculiar velocity v = a dx/dt = sqrt(a) * u in km/s.
+              write_gadget_single stores u = vel * vel_norm. For peculiar velocities in km/s (what read_gadget
+              returns) use vel_norm = 1/sqrt(aexp); then writing and reading gives back the same velocities.
+              vel_norm = 1 means vel is already sqrt(a) dx/dt.
+
+Example (copy a snapshot)
+  import numpy as np, libGadgetUtils
+  out = libGadgetUtils.GadgetReader().read_gadget("snapshot_005")
+  h = out["header"]
+  a, box = h["time"], h["BoxSize"]
+  libGadgetUtils.GadgetWriter().write_gadget_single(
+      "copy_005.0", out["pos"], out["vel"], out["ids"], len(out["ids"]), 1, a, box,
+      h["Omega0"], h["OmegaLambda"], h["HubbleParam"], pos_norm=box, vel_norm=1/np.sqrt(a))

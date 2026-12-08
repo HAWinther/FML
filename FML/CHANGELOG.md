@@ -5,6 +5,17 @@ The entries below are relative to upstream commit `f9f666a` (April 2026).
 
 ## [Unreleased]
 
+### GadgetUtils: python module libGadgetUtils (pybind11)
+- `GadgetUtils/PythonWrapper`: `GadgetReader` / `GadgetWriter` for binary GADGET files and, with `USE_HDF5 = true`,
+  `GadgetHDF5Reader` / `GadgetHDF5Writer` (same methods); `is_hdf5_snapshot`, `has_hdf5`, `id_bytes`, `float_bytes`.
+  Particles as NumPy arrays (ids (N,), pos (N,3) in [0,1), vel (N,3)); dtypes follow the FML build. Dark matter only
+  for now; other particle types (a family in the particle, a types array, OmegaFamilyOverOmegaM) are a straightforward
+  extension left for later (see the README).
+- Velocities: `read_gadget` returns the peculiar velocity a dx/dt in km/s (sqrt(a) times the file's sqrt(a) dx/dt);
+  `write_gadget_single` stores vel * vel_norm, so vel_norm = 1/sqrt(a) writes peculiar velocities back unchanged.
+- IDs that do not fit the build's ID type are refused; `get_header` before a read is an error. `make test`: round trip
+  (binary, and HDF5 if built with it). Python module by Daniela Saadeh (PR #13).
+
 ### AMRCode and AMRMultiGridSolver: 2.7 -> 1.0 kB per particle (symmetron 4.8 -> 1.15 kB), same results
 - `AMRMultiGridHierarchy`: the levels, faces, relaxed cells, transfers and cached partial-solve sets of
   `AMRMultiGridSolver`, which depend only on the leaves. Solvers on the same leaves share one
