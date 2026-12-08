@@ -25,7 +25,7 @@ Method & Use for & In \file{./mcmc} \\
 \midrule
 \cls{Sampler} (\cref{sec:fit-mh}) & the default; expensive likelihoods with fast nuisance parameters, a covmat at hand & \code{sampler = mcmc} \\
 \code{run_ensemble} (\cref{sec:fit-ensemble}) & cheap likelihoods, correlated or badly scaled parameters, no covmat & \code{sampler = ensemble} \\
-\code{run_nested} (\cref{sec:fit-nested}) & the evidence for model comparison; multimodal posteriors & \code{sampler = nested} \\
+\code{run_nested} (\cref{sec:fit-nested}) & the evidence for model comparison; multimodal posteriors (slice sampling, or ellipsoids in a few dimensions) & \code{sampler = nested} \\
 importance reweighting (\cref{sec:fit-importance}) & adding or changing a likelihood or prior without sampling again & \code{importance_chains} \\
 \code{run_hmc}, \code{run_mclmc} (\cref{sec:fit-hmc,sec:fit-mclmc}) & many parameters with gradients (field-level inference) & --- \\
 \cls{Minimizer} (\cref{sec:fit-minimizer}) & best fits, profile likelihoods, Hessian covariances & \code{sampler = minimize}, \code{hessian} \\
