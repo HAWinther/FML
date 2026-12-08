@@ -81,6 +81,25 @@ namespace FML {
             /// coarser) or, for a finer face, the position of its 2^(NDIM-1) neighbours in a separate list (finer
             /// faces are only found at the edges of refined regions). This is 5 bytes per face instead of 20.
             ///
+            /// Compact levels (compact = true). On level l (finest leaves at lmax - l, above the base level) only the
+            /// cells at lmax - l are relaxed; the coarser cells are leaves that are the same cell on every level down
+            /// to the one where they are relaxed, with the same value (the restriction and the injection of the
+            /// correction copy it). Away from the refined regions such a cell is not used on level l at all: its
+            /// equation there is the one on the next level (its FAS source is copied, its residual is not needed) and
+            /// no stencil of a cell that is used reaches it. A compact level stores only the cells that are used: the
+            /// cells with a full stencil (the relaxed cells, the cells whose residual or coarse source is needed and
+            /// the cells next to a finer cell, whose gradient is needed), their face neighbours, and the cells stored
+            /// on the next finer level (so a cell is stored on every level from the first that stores it down to the
+            /// one where it is relaxed). A cell not stored on the finer level keeps its value in the restriction (it
+            /// equals the value on level 0, from where it is filled when level 0 is set: from_leaves) and its source
+            /// is 0 (the source of level 0, copied). The leaves of level 0 that level 1 does not store get the
+            /// correction from the first level that stores them. Level 0, the base level and the coarser (uniform)
+            /// levels are full. This removes the copies of the base grid on every level above it, most of the memory
+            /// of a hierarchy. Full solves give the same results to the last bit, partial solves the same up to
+            /// round-off (the residuals of the unknowns that are zero up to round-off are not computed: the coarse
+            /// source of those cells is copied as in a full solve). set_subtract_mean_residual and set_gradient_field
+            /// need every cell of every level, so they need a full hierarchy.
+            ///
             //==========================================================================================
             template <int NDIM>
             class AMRMultiGridHierarchy {
@@ -125,6 +144,10 @@ namespace FML {
                     // (on the coarse level): the cells whose source is copied
                     std::vector<LocalIndex> res_cells;
                     std::vector<char> same_as_fine;
+                    // Compact levels: the cells kept here but not on the next finer level get their values from the
+                    // leaves of level 0 (they are leaves themselves) with this transfer (level 0 -> this level)
+                    Transfer from_leaves;
+                    bool has_from_leaves{false};
 
                     /// Face f = 2 * dim + (sign < 0 ? 0 : 1) of local cell i
                     Face face(IndexInt i, int f) const {
@@ -158,20 +181,28 @@ namespace FML {
                     std::vector<std::vector<LocalIndex>> grad_list; // coarse_side cells with an unknown finer neighbour
                     std::vector<std::vector<LocalIndex>> rpairs;    // Level l -> l+1 local pairs into sel cells
                     std::vector<std::vector<LocalIndex>> gpairs;    // Level l -> l+1 local pairs from unknowns (at l)
+                    std::vector<std::vector<LocalIndex>> lpairs;    // from_leaves pairs of unknown leaves (per level)
                     int top{0};                                     // Coarsest level with unknowns (global)
                 };
 
                 AMRMultiGridHierarchy() = default;
 
                 /// The hierarchy on the leaves of grid (collective). coarsest_level is the refinement level of the
-                /// coarsest grid (default: 2 if any axis is periodic, otherwise 1)
+                /// coarsest grid (default: 2 if any axis is periodic, otherwise 1). compact: store only the cells near
+                /// the refined regions on the levels between the grid and the base level (see the class description;
+                /// not for set_subtract_mean_residual or set_gradient_field)
                 template <class T>
                 explicit AMRMultiGridHierarchy(const FML::GRID::AdaptiveMPIGrid<NDIM, T> & grid,
-                                               int coarsest_level = -1);
+                                               int coarsest_level = -1,
+                                               bool compact = false);
 
                 int get_n_levels() const { return int(_levels.size()); }
                 const Level & level(int l) const { return _levels[l]; }
                 bool any_nonperiodic() const { return _any_nonperiodic; }
+                bool is_compact() const { return _compact; }
+
+                /// A face neighbour that a compact level does not store (never read by the solver)
+                static constexpr int32_t MISSING = std::numeric_limits<int32_t>::min();
 
                 /// The unknowns of a partial solve (built on first use and cached; collective on first use)
                 const ActiveSet & active_set(int min_active_level) const;
@@ -184,6 +215,7 @@ namespace FML {
               private:
                 std::vector<Level> _levels;
                 bool _any_nonperiodic{false};
+                bool _compact{false};
                 mutable std::map<int, ActiveSet> _active_sets;
 
                 static int color_of(const Cell & c) {
@@ -193,7 +225,9 @@ namespace FML {
                     return sum & 1;
                 }
                 void build_level(Level & L, bool coarsest);
-                void find_unchanged_cells(int level);
+                static void find_unchanged_cells(Level & L, Level & C, const Transfer & to_coarse);
+                static std::vector<char> cells_needed(const Level & L);
+                static Level compact_level(Level & L, const std::vector<char> & keep, std::vector<IndexInt> & index);
             };
 
             //==========================================================================================
@@ -484,7 +518,9 @@ namespace FML {
             template <int NDIM>
             template <class T>
             AMRMultiGridHierarchy<NDIM>::AMRMultiGridHierarchy(const FML::GRID::AdaptiveMPIGrid<NDIM, T> & grid,
-                                                               int coarsest_level) {
+                                                               int coarsest_level,
+                                                               bool compact)
+                : _compact(compact) {
                 // The finest level in use
                 int lmax = grid.get_levelmin();
                 for (IndexInt i = 0; i < grid.get_n_local(); i++)
@@ -501,23 +537,211 @@ namespace FML {
                     coarsest_level = periodic ? 2 : 1;
                 coarsest_level = std::min(coarsest_level, lmax);
                 assert_mpi(coarsest_level >= (periodic ? 2 : 1), "AMRMultiGridHierarchy: coarsest level too small");
+                const int levelmin = grid.get_levelmin();
 
-                // The hierarchy: level 0 is a copy of the leaf set (same partition and local indices)
+                // The hierarchy: level 0 is a copy of the leaf set (same partition and local indices), level l the
+                // grid truncated at lmax - l. The levels are made one at a time, finest first: level l is made in
+                // full, and once level l + 1 exists (the transfer to it says which cells of level l have the same
+                // equation on both) level l is compacted. So at most two full levels exist at a time
                 const int nlevels = lmax - coarsest_level + 1;
                 _levels.resize(nlevels);
-                _levels[0].grid = grid.template truncated<char>(lmax);
-                _levels[0].lfine = lmax;
-                for (int l = 1; l < nlevels; l++) {
-                    _levels[l].grid = _levels[l - 1].grid.template truncated<char>(lmax - l);
-                    _levels[l].lfine = lmax - l;
-                }
+                auto compacted = [&](int l) { return _compact and l >= 1 and lmax - l > levelmin; };
+
+                Level cur; // Level l, full
+                cur.grid = grid.template truncated<char>(lmax);
+                cur.lfine = lmax;
+                build_level(cur, nlevels == 1);
+                std::vector<char> contains_kept; // Per cell of cur: contains a cell kept on level l - 1
+                Transfer prev_to_cur;            // Level l - 1 (full indices) -> cur
+                std::vector<char> prev_keep;     // Per cell of level l - 1 (full indices): kept
+                std::vector<IndexInt> prev_index;
+                IndexInt prev_n = 0;
                 for (int l = 0; l < nlevels; l++) {
-                    build_level(_levels[l], l == nlevels - 1);
-                    if (l + 1 < nlevels)
-                        _levels[l].to_coarse = Transfer(_levels[l].grid, _levels[l + 1].grid);
+                    const IndexInt n = cur.grid.get_n_local();
+                    Level next;
+                    Transfer cur_to_next;
+                    if (l + 1 < nlevels) {
+                        next.grid = cur.grid.template truncated<char>(lmax - l - 1);
+                        next.lfine = lmax - l - 1;
+                        build_level(next, l + 1 == nlevels - 1);
+                        cur_to_next = Transfer(cur.grid, next.grid);
+                        find_unchanged_cells(cur, next, cur_to_next);
+                    }
+
+                    // The cells kept on level l: all, or (compact) the cells used here and those kept on l - 1
+                    std::vector<char> keep(n, 1);
+                    if (compacted(l)) {
+                        keep = cells_needed(cur);
+                        for (IndexInt i = 0; i < n; i++)
+                            keep[i] = keep[i] or contains_kept[i];
+                    }
+                    // The kept cells that level l - 1 (compact) does not keep get their values from level 0
+                    const bool need_from_leaves = l >= 2 and compacted(l - 1);
+                    std::vector<char> leaf_keep;
+                    Transfer from_leaves;
+                    if (need_from_leaves) {
+                        std::vector<char> first(n, 0);
+                        for (IndexInt i = 0; i < n; i++)
+                            first[i] = keep[i] and not contains_kept[i];
+                        from_leaves = Transfer(_levels[0].grid, cur.grid);
+                        from_leaves.gather_from_coarse(first, leaf_keep);
+                    }
+                    // The cells of l + 1 that contain a kept cell of l (kept there too). Not for level 0 (or a full
+                    // level): its leaves that level 1 does not keep get their values from the level that does
+                    std::vector<char> next_contains;
+                    if (l + 1 < nlevels) {
+                        std::vector<double> ind(n), indc;
+                        for (IndexInt i = 0; i < n; i++)
+                            ind[i] = keep[i] and compacted(l) ? 1.0 : 0.0;
+                        cur_to_next.restrict_average(ind, indc);
+                        next_contains.resize(indc.size());
+                        for (size_t j = 0; j < indc.size(); j++)
+                            next_contains[j] = indc[j] > 0.0 ? 1 : 0;
+                    }
+
+                    // Compact level l and finish the transfer l - 1 -> l
+                    std::vector<IndexInt> index;
+                    Level L;
+                    if (compacted(l)) {
+                        L = compact_level(cur, keep, index);
+                    } else {
+                        index.resize(n);
+                        for (IndexInt i = 0; i < n; i++)
+                            index[i] = i;
+                        L = std::move(cur);
+                    }
+                    const IndexInt nkept = L.grid.get_n_local();
+                    if (l > 0) {
+                        if (compacted(l - 1) or compacted(l)) {
+                            // The fine cells kept on l - 1 whose coarse cell is kept on l (every kept cell if l - 1 is
+                            // compact; level 0 keeps every leaf, but only those in the cells kept on level 1 are paired)
+                            std::vector<char> coarse_kept;
+                            prev_to_cur.gather_from_coarse(keep, coarse_kept);
+                            for (size_t i = 0; i < prev_keep.size(); i++)
+                                prev_keep[i] = prev_keep[i] and coarse_kept[i];
+                            _levels[l - 1].to_coarse = prev_to_cur.filtered(prev_keep, prev_index, prev_n, index, nkept);
+                        } else {
+                            _levels[l - 1].to_coarse = std::move(prev_to_cur);
+                        }
+                    }
+                    if (need_from_leaves) {
+                        std::vector<IndexInt> leaf_index(_levels[0].grid.get_n_local());
+                        for (size_t i = 0; i < leaf_index.size(); i++)
+                            leaf_index[i] = IndexInt(i);
+                        L.from_leaves =
+                            from_leaves.filtered(leaf_keep, leaf_index, IndexInt(leaf_index.size()), index, nkept);
+                        L.has_from_leaves = true;
+                    }
+                    _levels[l] = std::move(L);
+
+                    prev_keep = std::move(keep);
+                    prev_index = std::move(index);
+                    prev_n = nkept;
+                    prev_to_cur = std::move(cur_to_next);
+                    contains_kept = std::move(next_contains);
+                    cur = std::move(next);
                 }
-                for (int l = 0; l + 1 < nlevels; l++)
-                    find_unchanged_cells(l);
+            }
+
+            // The cells of a full level that a compact level keeps, besides those kept on the finer level (see the
+            // class description). L has its faces, relaxed cells, coarse_side, res_cells and same_as_fine
+            template <int NDIM>
+            std::vector<char> AMRMultiGridHierarchy<NDIM>::cells_needed(const Level & L) {
+                const IndexInt n = L.grid.get_n_local();
+                // The cells with a full stencil: relaxed (at the finest level), coarse source computed, residual
+                // needed, gradient needed (next to a finer cell)
+                std::vector<char> full(n, 0);
+                for (IndexInt i = 0; i < n; i++)
+                    full[i] = L.grid.get_cell(i).level == L.lfine or not L.same_as_fine[i];
+                for (auto i : L.res_cells)
+                    full[i] = 1;
+                for (auto i : L.coarse_side)
+                    full[i] = 1;
+                // and their face neighbours (the relation is symmetric: a cell is needed if one of its own face
+                // neighbours has a full stencil)
+                std::vector<char> fullghost;
+                L.grid.communicate_ghosts(full, fullghost);
+                std::vector<char> keep(full);
+                for (IndexInt i = 0; i < n; i++) {
+                    for (int f = 0; f < NFACE and not keep[i]; f++) {
+                        const Face F = L.face(i, f);
+                        for (int j = 0; j < F.n; j++)
+                            keep[i] = keep[i] or (F.nb[j] >= 0 ? full[F.nb[j]] : fullghost[-1 - F.nb[j]]);
+                    }
+                }
+                return keep;
+            }
+
+            // The kept cells of a full level, with the faces, lists and sets in the new indices (index: the new index
+            // of every cell, -1 if dropped). A face neighbour that is not kept is MISSING: only the faces of the cells
+            // with a full stencil are used, and those are checked to be complete
+            template <int NDIM>
+            typename AMRMultiGridHierarchy<NDIM>::Level
+            AMRMultiGridHierarchy<NDIM>::compact_level(Level & L, const std::vector<char> & keep, std::vector<IndexInt> & index) {
+                Level C;
+                std::vector<IndexInt> gindex;
+                C.grid = L.grid.subset(keep, &index, &gindex);
+                C.lfine = L.lfine;
+                auto ref = [&](int32_t r) -> int32_t {
+                    const IndexInt k = r >= 0 ? index[r] : gindex[-1 - r];
+                    return k < 0 ? MISSING : int32_t(r >= 0 ? k : -1 - k);
+                };
+                const IndexInt n = L.grid.get_n_local(), nc = C.grid.get_n_local();
+                C.face_code.resize(size_t(nc) * NFACE);
+                C.face_nb.resize(size_t(nc) * NFACE);
+                for (IndexInt i = 0; i < n; i++) {
+                    if (index[i] < 0)
+                        continue;
+                    for (int f = 0; f < NFACE; f++) {
+                        const size_t k = size_t(i) * NFACE + f, kc = size_t(index[i]) * NFACE + f;
+                        C.face_code[kc] = L.face_code[k];
+                        const Face F = L.face(i, f);
+                        if (F.rel == FaceNeighbors::FINER) {
+                            C.face_nb[kc] = int32_t(C.finer_nb.size() / NSUB);
+                            for (int j = 0; j < NSUB; j++)
+                                C.finer_nb.push_back(ref(F.nb[j]));
+                        } else if (F.rel != FaceNeighbors::BOUNDARY) {
+                            C.face_nb[kc] = ref(F.nb[0]);
+                        } else {
+                            C.face_nb[kc] = 0;
+                        }
+                    }
+                }
+                C.finer_nb.shrink_to_fit();
+                auto remap = [&](const std::vector<LocalIndex> & list) {
+                    std::vector<LocalIndex> out;
+                    out.reserve(list.size());
+                    for (auto i : list) {
+                        assert_mpi(index[i] >= 0, "AMRMultiGridHierarchy: a cell with a full stencil is not kept");
+                        out.push_back(LocalIndex(index[i]));
+                    }
+                    return out;
+                };
+                for (int c = 0; c < 2; c++)
+                    for (int b = 0; b < 2; b++)
+                        C.relax[c][b] = remap(L.relax[c][b]);
+                C.coarse_side = remap(L.coarse_side);
+                C.res_cells = remap(L.res_cells);
+                C.same_as_fine.resize(nc);
+                for (IndexInt i = 0; i < n; i++)
+                    if (index[i] >= 0)
+                        C.same_as_fine[index[i]] = L.same_as_fine[i];
+                // The cells with a full stencil must have all their face neighbours
+                auto complete = [&](IndexInt i) {
+                    for (int f = 0; f < NFACE; f++) {
+                        const Face F = C.face(i, f);
+                        for (int j = 0; j < F.n; j++)
+                            assert_mpi(F.nb[j] != MISSING, "AMRMultiGridHierarchy: a needed face neighbour is not kept");
+                    }
+                };
+                for (IndexInt i = 0; i < nc; i++)
+                    if (C.grid.get_cell(i).level == C.lfine or not C.same_as_fine[i])
+                        complete(i);
+                for (auto i : C.res_cells)
+                    complete(i);
+                for (auto i : C.coarse_side)
+                    complete(i);
+                return C;
             }
 
             template <int NDIM>
@@ -591,9 +815,7 @@ namespace FML {
             }
 
             template <int NDIM>
-            void AMRMultiGridHierarchy<NDIM>::find_unchanged_cells(int level) {
-                auto & L = _levels[level];
-                auto & C = _levels[level + 1];
+            void AMRMultiGridHierarchy<NDIM>::find_unchanged_cells(Level & L, Level & C, const Transfer & to_coarse) {
                 const auto & g = L.grid;
                 const IndexInt n = g.get_n_local();
                 const int lf = L.lfine; // Cells at lf are merged on the coarse level
@@ -627,7 +849,7 @@ namespace FML {
                 }
                 L.res_cells.shrink_to_fit();
                 std::vector<double> indc;
-                L.to_coarse.restrict_average(ind, indc);
+                to_coarse.restrict_average(ind, indc);
                 C.same_as_fine.resize(indc.size());
                 for (size_t j = 0; j < indc.size(); j++)
                     C.same_as_fine[j] = indc[j] > 1.0 - 1e-12 ? 1 : 0;
@@ -653,14 +875,19 @@ namespace FML {
                 A.grad_list.resize(nl);
                 A.rpairs.resize(nl);
                 A.gpairs.resize(nl);
+                A.lpairs.resize(nl);
                 std::vector<double> ind(_levels[0].grid.get_n_local()), indc;
                 for (IndexInt i = 0; i < IndexInt(ind.size()); i++)
                     ind[i] = _levels[0].grid.get_cell(i).level >= min_active_level ? 1.0 : 0.0;
+                const std::vector<double> ind0 = ind;
                 std::vector<long long> nact(nl, 0);
                 for (size_t l = 0; l < nl; l++) {
                     if (l > 0) {
                         _levels[l - 1].to_coarse.restrict_average(ind, indc);
                         ind.swap(indc);
+                        // Compact levels: the cells not on the finer level are leaves
+                        if (_levels[l].has_from_leaves)
+                            _levels[l].from_leaves.restrict_average(ind0, ind);
                     }
                     const IndexInt n = IndexInt(ind.size());
                     A.act[l].assign(n, 0);
@@ -709,6 +936,9 @@ namespace FML {
                     A.rpairs[l] = _levels[l].to_coarse.local_pairs_with_coarse(A.sel[l + 1]);
                     A.gpairs[l] = _levels[l].to_coarse.local_pairs_with_fine(A.act[l]);
                 }
+                for (size_t l = 0; l < nl; l++)
+                    if (_levels[l].has_from_leaves)
+                        A.lpairs[l] = _levels[l].from_leaves.local_pairs_with_fine(A.act[0]);
                 A.top = 0;
                 for (size_t l = 0; l < nl; l++)
                     if (nact[l] > 0)
@@ -747,7 +977,7 @@ namespace FML {
                             m["lists"] += vector_bytes(L.relax[c][b]);
                     m["lists"] +=
                         vector_bytes(L.coarse_side) + vector_bytes(L.res_cells) + vector_bytes(L.same_as_fine);
-                    m["transfers"] += L.to_coarse.memory_bytes();
+                    m["transfers"] += L.to_coarse.memory_bytes() + L.from_leaves.memory_bytes();
                 }
                 for (auto & [k, A] : _active_sets) {
                     (void)k;
@@ -845,6 +1075,8 @@ namespace FML {
                 for (int l = 1; l < get_n_levels(); l++) {
                     _fields[l].ext.emplace_back();
                     geo(l - 1).to_coarse.restrict_average(_fields[l - 1].ext.back(), _fields[l].ext.back());
+                    if (geo(l).has_from_leaves)
+                        geo(l).from_leaves.restrict_average(_fields[0].ext.back(), _fields[l].ext.back());
                 }
                 return int(_fields[0].ext.size()) - 1;
             }
@@ -856,8 +1088,11 @@ namespace FML {
                 assert_mpi(IndexInt(values.size()) == geo(0).grid.get_n_local(),
                            "AMRMultiGridSolver::set_external_field: wrong size");
                 _fields[0].ext[id] = values;
-                for (int l = 1; l < get_n_levels(); l++)
+                for (int l = 1; l < get_n_levels(); l++) {
                     geo(l - 1).to_coarse.restrict_average(_fields[l - 1].ext[id], _fields[l].ext[id]);
+                    if (geo(l).has_from_leaves)
+                        geo(l).from_leaves.restrict_average(_fields[0].ext[id], _fields[l].ext[id]);
+                }
             }
 
             // Make f on the coarse levels the restriction of f on level 0 (all cells, or only those containing an
@@ -867,10 +1102,15 @@ namespace FML {
                 for (int l = 0; l + 1 < get_n_levels(); l++) {
                     auto & F = _fields[l];
                     auto & C = _fields[l + 1];
-                    if (all or not _as)
+                    if (all or not _as) {
                         geo(l).to_coarse.restrict_average(F.f, C.f);
-                    else
+                        // Compact levels: the cells not on the finer level are leaves (their value on level 0)
+                        if (geo(l + 1).has_from_leaves)
+                            geo(l + 1).from_leaves.restrict_average(_fields[0].f, C.f);
+                    } else {
+                        // (the cells not on the finer level are not changed by a partial solve, see vcycle)
                         geo(l).to_coarse.restrict_average_selected(F.f, C.f, _as->sel[l + 1], _as->rpairs[l]);
+                    }
                     geo(l + 1).grid.communicate_ghosts(C.f, C.fghost);
                 }
                 _coarse_consistent = true;
@@ -1264,6 +1504,19 @@ namespace FML {
                     for (IndexInt i = 0; i < FL.grid.get_n_local(); i++)
                         correct(i);
                 }
+                // Compact levels: the leaves of level 0 that level 1 does not store (their value above is not used)
+                // get the value of the first level that stores them, the same as the injection through the levels
+                // in between would give
+                if (coarse_level == 1) {
+                    for (int m = 2; m < get_n_levels(); m++) {
+                        if (not geo(m).has_from_leaves)
+                            continue;
+                        if (_as)
+                            geo(m).from_leaves.gather_from_coarse_selected(_fields[m].f, F.f, _as->act[0], _as->lpairs[m]);
+                        else
+                            geo(m).from_leaves.gather_from_coarse(_fields[m].f, F.f);
+                    }
+                }
                 FL.grid.communicate_ghosts(F.f, F.fghost);
             }
 
@@ -1282,6 +1535,32 @@ namespace FML {
 
                 // FAS: coarse source S_c = L_c(R f) + R(S - L(f))
                 std::vector<double> res, rescoarse;
+                if (_as and _h->is_compact()) {
+                    // Compact levels: as in a full solve, the residual only where it is needed (the unknowns among
+                    // res_cells; the others have the same equation on the coarse level, where their source is copied)
+                    update_gradients(level);
+                    res.assign(L.grid.get_n_local(), 0.0);
+                    for (auto i : L.res_cells)
+                        if (_as->act[level][i])
+                            res[i] = source(level, i) - _equation(*this, level, i).first;
+                    std::vector<double> Scopy(CL.grid.get_n_local(), 0.0);
+                    rescoarse.assign(CL.grid.get_n_local(), 0.0);
+                    L.to_coarse.restrict_average_selected(Fl.f, C.f, _as->sel[level + 1], _as->rpairs[level]);
+                    L.to_coarse.restrict_average_selected(res, rescoarse, _as->sel[level + 1], _as->rpairs[level]);
+                    if (level > 0)
+                        L.to_coarse.restrict_average_selected(Fl.S, Scopy, _as->sel[level + 1], _as->rpairs[level]);
+                    CL.grid.communicate_ghosts(C.f, C.fghost);
+                    for (auto j : _as->sel_list[level + 1])
+                        C.f0[j] = C.f[j];
+                    update_gradients(level + 1);
+                    for (auto j : _as->act_list[level + 1])
+                        C.S[j] = CL.same_as_fine[j] ? Scopy[j] : _equation(*this, level + 1, j).first + rescoarse[j];
+                    C.meanL = 0.0;
+                    vcycle(level + 1);
+                    prolong_correction(level + 1);
+                    gauss_seidel(level, _ngs_post);
+                    return;
+                }
                 if (_as or _subtract_mean or _gradient_all)
                     compute_residual(level, res);
                 else
@@ -1349,6 +1628,12 @@ namespace FML {
             template <int NDIM>
             SolveResult AMRMultiGridSolver<NDIM>::solve(const AMREquation<NDIM> & equation) {
                 _as = nullptr;
+                // Compact levels: the cells not stored on the finer level are not restricted in the V-cycle (they keep
+                // the value of level 0), so after a new initial guess they must be set first
+                if (_h->is_compact() and not _coarse_consistent) {
+                    geo(0).grid.communicate_ghosts(_fields[0].f, _fields[0].fghost);
+                    refresh_coarse_levels(true);
+                }
                 auto result = solve_impl(equation);
                 refresh_coarse_levels(true);
                 return result;
@@ -1356,6 +1641,9 @@ namespace FML {
 
             template <int NDIM>
             SolveResult AMRMultiGridSolver<NDIM>::solve_impl(const AMREquation<NDIM> & equation) {
+                assert_mpi(not _h->is_compact() or not(_subtract_mean or _gradient_all),
+                           "AMRMultiGridSolver: set_subtract_mean_residual and set_gradient_field need a full hierarchy "
+                           "(AMRMultiGridHierarchy with compact = false)");
                 _equation = equation;
                 for (auto & F : _fields)
                     F.meanL = 0.0;

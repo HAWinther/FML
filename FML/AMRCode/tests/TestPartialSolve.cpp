@@ -14,6 +14,9 @@
 //  4. Two solvers sharing one hierarchy (AMRMultiGridHierarchy) give the same solutions, to the last
 //     bit, as solvers with their own hierarchies, also after the other one has solved (full and partial
 //     solves; the sets of unknowns of partial solves are cached in the hierarchy).
+//  5. A compact hierarchy (only the cells near the refinement on the levels above the base level) gives
+//     the same solutions as a full one in a sequence of full and partial solves with changing sources
+//     (full solves to the last bit, partial ones up to round-off) and uses less memory.
 // Run: mpirun -np N ./testpartial   (the checksums must not depend on N)
 //==========================================================================================
 
@@ -149,6 +152,67 @@ int main() {
             std::cout << "Shared hierarchy: solutions " << (same ? "identical" : "DIFFER")
                       << " to those with an own hierarchy, " << "memory of the second solver " << mem_shared / mem_own
                       << " of a solver with its own hierarchy" << (ok ? "  OK" : "  FAIL") << "\n";
+    }
+
+    // 5. A compact hierarchy
+    {
+        auto hfull = std::make_shared<const AMRMultiGridHierarchy<NDIM>>(grid, -1, false);
+        auto hcompact = std::make_shared<const AMRMultiGridHierarchy<NDIM>>(grid, -1, true);
+        AMRMultiGridSolver<NDIM> sf(hfull, false), sc(hcompact, false);
+        const int idf = sf.add_external_field(delta), idc = sc.add_external_field(delta);
+        auto poisson = [](int sid) {
+            return AMREquation<NDIM>([sid](const AMRMultiGridSolver<NDIM> & sol, int level, IndexInt i) {
+                auto [lap, dlap] = sol.get_laplacian(level, i);
+                return std::pair<double, double>{lap - sol.get_external_field(sid, level, i), dlap};
+            });
+        };
+        // A non-trivial initial guess (the coarse levels must be set from it)
+        std::vector<double> guess(n);
+        for (IndexInt i = 0; i < n; i++)
+            guess[i] = 1e-3 * std::sin(7.0 * i);
+        for (auto * s : {&sf, &sc}) {
+            s->set_convergence_criterion_residual(true);
+            s->set_epsilon(1e-10);
+            s->set_maxsteps(50);
+            s->set_initial_guess(guess);
+        }
+        bool ok = true;
+        int step = 0;
+        for (int L : {0, levelmax, levelmax - 1, levelmax, levelmin + 1, 0, levelmax, levelmax - 1, 0}) {
+            // A changing source with zero mean
+            std::vector<double> d(n);
+            double dmean = 0.0;
+            for (IndexInt i = 0; i < n; i++) {
+                d[i] = delta[i] * (1.0 + 0.1 * step + 0.05 * std::sin(3.0 * i + step));
+                dmean += d[i] * std::ldexp(1.0, -NDIM * grid.get_cell(i).level);
+            }
+            FML::SumOverTasks(&dmean);
+            for (auto & x : d)
+                x -= dmean;
+            sf.set_external_field(idf, d);
+            sc.set_external_field(idc, d);
+            const auto rf = L > 0 ? sf.solve(poisson(idf), L) : sf.solve(poisson(idf));
+            const auto rc = L > 0 ? sc.solve(poisson(idc), L) : sc.solve(poisson(idc));
+            double maxdiff = 0.0, maxphi = 0.0;
+            for (IndexInt i = 0; i < n; i++) {
+                maxdiff = std::max(maxdiff, std::abs(sf.get_solution()[i] - sc.get_solution()[i]));
+                maxphi = std::max(maxphi, std::abs(sf.get_solution()[i]));
+            }
+            FML::MaxOverTasks(&maxdiff);
+            FML::MaxOverTasks(&maxphi);
+            const bool good = rf.converged() and rc.converged() and (L > 0 ? maxdiff <= 1e-12 * maxphi : maxdiff == 0.0);
+            ok = ok and good;
+            if (FML::ThisTask == 0)
+                std::cout << "Compact hierarchy, " << (L > 0 ? "partial solve L = " + std::to_string(L) : std::string("full solve"))
+                          << ": " << rc.iterations << " V-cycles (full hierarchy " << rf.iterations
+                          << "), max|phi - phi_full| / max|phi| = " << maxdiff / maxphi << (good ? "  OK" : "  FAIL") << "\n";
+            step++;
+        }
+        const double mc = sc.memory_usage()["total"], mf = sf.memory_usage()["total"];
+        ok = ok and mc < mf;
+        nfail += not ok;
+        if (FML::ThisTask == 0)
+            std::cout << "Compact hierarchy: memory " << mc / mf << " of the full one" << (ok ? "  OK" : "  FAIL") << "\n";
     }
 
     double checksum = 0.0;

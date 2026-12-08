@@ -351,6 +351,16 @@ namespace FML {
             template <class U = T>
             AdaptiveMPIGrid<NDIM, U> truncated(int level) const;
 
+            /// A subset of the leaves (collective): the local leaves with keep[i] and the ghosts kept by their owners,
+            /// with the ghost pattern (and the boundary/interior split) restricted to them. local_index / ghost_index
+            /// (if given) get the new index of every local leaf / ghost (-1 if dropped). The subset is not a leaf set
+            /// that covers the box: use it only for the cells (get_cell, get_ghost_cell) and the ghost communication,
+            /// not to search, adapt, truncate or load balance. Used for the levels of a multigrid hierarchy that only
+            /// need the cells near the refined regions
+            AdaptiveMPIGrid subset(const std::vector<char> & keep,
+                                   std::vector<IndexInt> * local_index = nullptr,
+                                   std::vector<IndexInt> * ghost_index = nullptr) const;
+
             //======================================================================
             // Ghosts
             //======================================================================
@@ -1245,6 +1255,66 @@ namespace FML {
         }
 
         template <int NDIM, class T>
+        AdaptiveMPIGrid<NDIM, T> AdaptiveMPIGrid<NDIM, T>::subset(const std::vector<char> & keep,
+                                                                 std::vector<IndexInt> * local_index,
+                                                                 std::vector<IndexInt> * ghost_index) const {
+            assert_mpi(keep.size() == _cells.size(), "AdaptiveMPIGrid::subset: keep has wrong size");
+            // A ghost is kept if its owner keeps it, so the owner sends exactly the ghosts we keep (in the same order)
+            std::vector<char> keepghost;
+            communicate_ghosts(keep, keepghost);
+
+            AdaptiveMPIGrid g;
+            g._levelmin = _levelmin;
+            g._levelmax = _levelmax;
+            g._periodic = _periodic;
+            g._domain_start = _domain_start;
+            std::vector<IndexInt> li(_cells.size(), -1), gi(_ghost_cells.size(), -1);
+            for (size_t i = 0; i < _cells.size(); i++) {
+                if (not keep[i])
+                    continue;
+                li[i] = IndexInt(g._cells.size());
+                g._cells.push_back(_cells[i]);
+                g._data.push_back(_data[i]);
+            }
+            g._flags.assign(g._cells.size(), KEEP);
+            for (size_t j = 0; j < _recv_ranks.size(); j++) {
+                const IndexInt offset = IndexInt(g._ghost_cells.size());
+                for (IndexInt k = _recv_offset[j]; k < _recv_offset[j] + _recv_count[j]; k++) {
+                    if (not keepghost[k])
+                        continue;
+                    gi[k] = IndexInt(g._ghost_cells.size());
+                    g._ghost_cells.push_back(_ghost_cells[k]);
+                    g._ghost_data.push_back(_ghost_data[k]);
+                }
+                if (IndexInt(g._ghost_cells.size()) > offset) {
+                    g._recv_ranks.push_back(_recv_ranks[j]);
+                    g._recv_offset.push_back(offset);
+                    g._recv_count.push_back(IndexInt(g._ghost_cells.size()) - offset);
+                }
+            }
+            std::vector<char> is_boundary(g._cells.size(), 0);
+            for (size_t j = 0; j < _send_ranks.size(); j++) {
+                std::vector<IndexInt> list;
+                for (auto i : _send_indices[j])
+                    if (keep[i]) {
+                        list.push_back(li[i]);
+                        is_boundary[li[i]] = 1;
+                    }
+                if (not list.empty()) {
+                    g._send_ranks.push_back(_send_ranks[j]);
+                    g._send_indices.push_back(std::move(list));
+                }
+            }
+            for (IndexInt i = 0; i < IndexInt(g._cells.size()); i++)
+                (is_boundary[i] ? g._boundary_cells : g._interior_cells).push_back(i);
+            if (local_index)
+                *local_index = std::move(li);
+            if (ghost_index)
+                *ghost_index = std::move(gi);
+            return g;
+        }
+
+        template <int NDIM, class T>
         template <class U>
         AdaptiveMPIGrid<NDIM, U> AdaptiveMPIGrid<NDIM, T>::truncated(int level) const {
             AdaptiveMPIGrid<NDIM, U> g;
@@ -1476,6 +1546,11 @@ namespace FML {
             std::vector<std::vector<LocalIndex>> _recv_coarse;
             std::vector<std::vector<uint8_t>> _recv_dlevel;
 
+            // Every coarse leaf has fine leaves (true unless filtered). Otherwise the coarse leaves that have some
+            // (restrict_average only sets those and leaves the others as they are)
+            bool _complete{true};
+            std::vector<LocalIndex> _partnered;
+
             // Point-to-point exchange along the pattern: fine -> coarse (forward) or coarse -> fine (backward)
             template <class U>
             void exchange(bool forward,
@@ -1500,12 +1575,23 @@ namespace FML {
                     b += v.capacity() * sizeof(v[0]);
                 for (auto & v : _recv_dlevel)
                     b += v.capacity() * sizeof(v[0]);
-                return b;
+                return b + _partnered.capacity() * sizeof(LocalIndex);
             }
             IndexInt get_n_coarse() const { return _ncoarse; }
 
-            /// coarse[j] = volume average of the fine leaves inside coarse leaf j
+            /// coarse[j] = volume average of the fine leaves inside coarse leaf j. For a filtered pattern the coarse
+            /// leaves without fine leaves keep their values (0 if coarse is resized)
             void restrict_average(const std::vector<double> & fine, std::vector<double> & coarse) const;
+
+            /// The pattern for a subset of the fine leaves (collective): the pairs of the fine leaves with
+            /// fine_keep[i], on grids with the new local indices fine_index (nfine leaves) and coarse_index (ncoarse
+            /// leaves; the coarse leaves of the kept pairs must be kept). E.g. for grids made with
+            /// AdaptiveMPIGrid::subset. Coarse leaves left without fine leaves keep their values in restrict_average
+            AdaptiveMPIGridTransfer filtered(const std::vector<char> & fine_keep,
+                                             const std::vector<IndexInt> & fine_index,
+                                             IndexInt nfine,
+                                             const std::vector<IndexInt> & coarse_index,
+                                             IndexInt ncoarse) const;
 
             /// fine[i] = value of the coarse leaf containing fine leaf i (U trivially copyable)
             template <class U>
@@ -1639,12 +1725,89 @@ namespace FML {
                     sendbufs[j].push_back(fine[i]);
             }
             exchange(true, sendbufs, recvbufs);
-            coarse.assign(_ncoarse, 0.0);
+            coarse.resize(_ncoarse);
+            if (_complete)
+                std::fill(coarse.begin(), coarse.end(), 0.0);
+            else
+                for (auto j : _partnered)
+                    coarse[j] = 0.0;
             for (size_t k = 0; k < _local_fine.size(); k++)
                 coarse[_local_coarse[k]] += _weight[_local_dlevel[k]] * fine[_local_fine[k]];
             for (size_t j = 0; j < _recv_ranks.size(); j++)
                 for (size_t k = 0; k < _recv_coarse[j].size(); k++)
                     coarse[_recv_coarse[j][k]] += _weight[_recv_dlevel[j][k]] * recvbufs[j][k];
+        }
+
+        template <int NDIM>
+        AdaptiveMPIGridTransfer<NDIM> AdaptiveMPIGridTransfer<NDIM>::filtered(const std::vector<char> & fine_keep,
+                                                                              const std::vector<IndexInt> & fine_index,
+                                                                              IndexInt nfine,
+                                                                              const std::vector<IndexInt> & coarse_index,
+                                                                              IndexInt ncoarse) const {
+            assert_mpi(IndexInt(fine_keep.size()) == _nfine and IndexInt(fine_index.size()) == _nfine and
+                           IndexInt(coarse_index.size()) == _ncoarse,
+                       "AdaptiveMPIGridTransfer::filtered: wrong sizes");
+            AdaptiveMPIGridTransfer t;
+            t._nfine = nfine;
+            t._ncoarse = ncoarse;
+            t._weight = _weight;
+            auto coarse_new = [&](LocalIndex j) {
+                const IndexInt c = coarse_index[j];
+                assert_mpi(c >= 0, "AdaptiveMPIGridTransfer::filtered: the coarse leaf of a kept fine leaf is dropped");
+                return LocalIndex(c);
+            };
+            for (size_t k = 0; k < _local_fine.size(); k++) {
+                if (not fine_keep[_local_fine[k]])
+                    continue;
+                t._local_fine.push_back(LocalIndex(fine_index[_local_fine[k]]));
+                t._local_coarse.push_back(coarse_new(_local_coarse[k]));
+                t._local_dlevel.push_back(_local_dlevel[k]);
+            }
+            // The receiving side learns which of the fine leaves it gets are kept
+            std::vector<std::vector<char>> sendflags(_send_ranks.size()), recvflags;
+            for (size_t j = 0; j < _send_ranks.size(); j++) {
+                std::vector<LocalIndex> list;
+                for (auto i : _send_fine[j]) {
+                    sendflags[j].push_back(fine_keep[i]);
+                    if (fine_keep[i])
+                        list.push_back(LocalIndex(fine_index[i]));
+                }
+                if (not list.empty()) {
+                    t._send_ranks.push_back(_send_ranks[j]);
+                    t._send_fine.push_back(std::move(list));
+                }
+            }
+            exchange(true, sendflags, recvflags);
+            for (size_t j = 0; j < _recv_ranks.size(); j++) {
+                std::vector<LocalIndex> coarse;
+                std::vector<uint8_t> dlevel;
+                for (size_t k = 0; k < _recv_coarse[j].size(); k++)
+                    if (recvflags[j][k]) {
+                        coarse.push_back(coarse_new(_recv_coarse[j][k]));
+                        dlevel.push_back(_recv_dlevel[j][k]);
+                    }
+                if (not coarse.empty()) {
+                    t._recv_ranks.push_back(_recv_ranks[j]);
+                    t._recv_coarse.push_back(std::move(coarse));
+                    t._recv_dlevel.push_back(std::move(dlevel));
+                }
+            }
+            t._local_fine.shrink_to_fit();
+            t._local_coarse.shrink_to_fit();
+            t._local_dlevel.shrink_to_fit();
+            std::vector<char> has(ncoarse, 0);
+            for (auto j : t._local_coarse)
+                has[j] = 1;
+            for (auto & list : t._recv_coarse)
+                for (auto j : list)
+                    has[j] = 1;
+            for (IndexInt j = 0; j < ncoarse; j++)
+                if (has[j])
+                    t._partnered.push_back(LocalIndex(j));
+            t._complete = IndexInt(t._partnered.size()) == ncoarse;
+            if (t._complete)
+                std::vector<LocalIndex>().swap(t._partnered);
+            return t;
         }
 
         template <int NDIM>

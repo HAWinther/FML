@@ -230,9 +230,13 @@ that touch only the unknowns; it is what the adaptive $N$-body code \file{AMRCod
 (\cref{sec:sr-amr}). The levels, faces and transfers (\cls{AMRMultiGridHierarchy}, most of the memory and of the setup time) depend only on the
 leaves, so solvers for several equations on the same leaves can share them and keep only their fields (\file{AMRCode} does
 this for the potential and the scalar field); a face takes 5 bytes (a code and a 32-bit index, the sub-faces of the few
-finer faces in a separate list). Limitations: no OpenMP yet,
-no helper for $\nabla\cdot(b(f)\nabla f)$ (needed for $f(R)$), every multigrid level between the base level and the
-finest holds a copy of the base leaves, and the AMR solver is not used by \file{SimulationCode}.
+finer faces in a separate list). A \emph{compact} hierarchy stores on the levels between the base level and the finest only the
+cells near the refined regions: away from them a cell of such a level is a leaf that is relaxed on a coarser level, has the
+same value and the same equation there, and is not reached by any stencil, so it need not be stored (the cells that appear
+on a level without being on the finer one take their values from the leaves). This removes the copy of the base grid on
+every one of these levels with the same results to the last bit; it does not support the mean subtraction and the
+Hessian, which use every cell. Limitations: no OpenMP yet,
+no helper for $\nabla\cdot(b(f)\nabla f)$ (needed for $f(R)$), and the AMR solver is not used by \file{SimulationCode}.
 
 \begin{cppcode}[Poisson on an adaptive grid]
 #include <FML/MultigridSolver/AMRMultiGridSolver.h>

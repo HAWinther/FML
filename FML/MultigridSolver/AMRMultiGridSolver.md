@@ -66,6 +66,20 @@ non-negative neighbour weights and a positive field stays positive).
   neighbours in a separate list): 5 bytes instead of 20. The gradient of `f`, needed only in the cells next to a finer
   face and only on the level being worked on, is kept in one buffer for all the levels (one array per level with
   `set_gradient_field(true)`, for `get_hessian`). `memory_usage()` gives the bytes by part.
+- **Compact levels** (`AMRMultiGridHierarchy(grid, -1, true)`, used by AMRCode). On a level between the base level and
+  the finest (finest cells at `lmax - l`) only the cells at `lmax - l` are relaxed; the coarser cells are leaves that
+  are relaxed on a coarser level and have the same value on every level in between. Away from the refined regions
+  such a cell has the same equation as on the next level (its FAS source is copied, its residual not needed) and no
+  stencil reaches it, so a compact level stores only the cells with a full stencil (relaxed, residual or coarse
+  source needed, next to a finer cell), their face neighbours and the cells stored on the finer level. A cell that is
+  not on the finer level keeps its value in the restriction (it is set from the leaves of level 0 when level 0 is
+  given a new initial guess) and has source 0; the leaves of level 0 that level 1 does not store get the correction
+  from the first level that stores them. This removes the copy of the base grid on every level above it (in an
+  AMRCode run with levels 6-12 the solver goes from 1.0 to 0.54 kB per particle) with the same results to the last
+  bit. Grids: `AdaptiveMPIGrid::subset` (the kept cells with the ghost pattern restricted to them) and
+  `AdaptiveMPIGridTransfer::filtered`. The mean subtraction (`set_subtract_mean_residual`) and the gradient field
+  (`set_gradient_field`, `get_hessian`, DGP) use every cell of every level, so they need a full hierarchy (the
+  default; the solver checks).
 - **Second derivatives** (`get_hessian`). The diagonal is the flux Laplacian split by axis. The mixed derivatives
   are the symmetrized derivatives of the gradient field across the faces; on a uniform grid that is exactly the
   `(f[+,+] - f[+,-] - f[-,+] + f[-,-]) / 4h^2` stencil. The gradient field is computed (and its ghosts exchanged)

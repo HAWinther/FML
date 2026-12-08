@@ -1205,7 +1205,8 @@ namespace FML {
                 solver_cdm.reset();
                 // One hierarchy (the levels, faces and transfers: most of the memory and the setup time) for all the
                 // solvers, which only hold their fields
-                auto hierarchy = std::make_shared<const typename Solver::Hierarchy>(grid);
+                // Compact: the levels above the base level store only the cells near the refined regions
+                auto hierarchy = std::make_shared<const typename Solver::Hierarchy>(grid, -1, true);
                 solver = std::make_unique<Solver>(hierarchy, false);
                 solver->set_convergence_criterion_residual(true);
                 solver->set_maxsteps(p.mg_maxsteps);

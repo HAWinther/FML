@@ -204,9 +204,9 @@ The Newton--Gauss--Seidel update of $\chi$ uses the derivative of the source onl
 below the minimum of the potential (just after symmetry breaking) the full derivative can vanish on the coarse levels,
 whose cells are larger than the range, and the update diverged; the solution is the same. The field is started from its
 background value just after $a_{\rm ssb}$ ($\chi=0$ also solves the equation, and an output at exactly $a_{\rm ssb}$ left it
-there). Memory is about $1.7\,$kB per particle for $\Lambda$CDM and $1.9\,$kB with the symmetron (a second solver, which shares
-the multigrid hierarchy with the Poisson solver and only adds its fields), most of it the multigrid levels; the old solvers
-are freed before the new ones are built at a regrid.
+there). Memory is about $1.3\,$kB per particle for $\Lambda$CDM and $1.4\,$kB with the symmetron (a second solver, which shares
+the multigrid hierarchy with the Poisson solver and only adds its fields); the multigrid levels above the base level store only
+the cells near the refined regions, and the old solvers are freed before the new ones are built at a regrid.
 \end{implementation}
 
 \begin{paramfile}[AMRCode: symmetron (the parameter file is \code{key = value})]
