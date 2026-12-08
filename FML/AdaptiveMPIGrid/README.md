@@ -31,6 +31,12 @@ auto coarse = grid.truncated<double>(L);
 AdaptiveMPIGridTransfer<3> transfer(grid, coarse);
 transfer.restrict_average(fine_values, coarse_values);   // volume average
 transfer.gather_from_coarse(coarse_values, fine_values); // each leaf gets its coarse leaf's value
+
+// A subset of the leaves (keep[i] per local leaf) with the ghosts and the transfers restricted to it
+std::vector<IndexInt> index;
+auto sub = coarse.subset(keep, &index);                  // only for the cells and the ghost exchange
+auto t = transfer.filtered(fine_keep, fine_index, nfine, index, sub.get_n_local());
+grid.memory_bytes(); transfer.memory_bytes();            // bytes on this task
 ```
 
 A multigrid solver for (non-linear) PDEs on these grids is in `MultigridSolver/AMRMultiGridSolver.h`.
@@ -45,6 +51,13 @@ A multigrid solver for (non-linear) PDEs on these grids is in `MultigridSolver/A
 - **Ghosts.** One layer: every remote leaf touching a local leaf by face, edge or corner, at its own level. A leaf is sent to every task whose key range intersects one of its "touching boxes" one level finer. Under 2:1 balance this set is exact. A leaf is first tested in O(1) (one key): if the leaf grown by one finer cell on every side lies, without wrapping, inside an aligned box whose key range is inside this task's part of the curve, all its neighbours are local and the 56 lookups are skipped; that is most leaves (all of them on one task). The communication pattern is cached and rebuilt after `adapt`/`load_balance`. The same pass splits the local leaves into *boundary* leaves (touching a remote leaf) and *interior* leaves, so the exchange can overlap the interior work. The exchange handle is move-only and waits in its destructor if you forget to. Neighbours across a periodic boundary that are owned by the same task are local leaves, so there are no self-ghosts.
 - **Irregular exchanges** (ghost-pattern setup, load-balance migration) use sparse buffers keyed by task. Each call costs only as much as the tasks it actually talks to. From `nbx_min_tasks` tasks upwards (default 64) the NBX algorithm is used (Hoefler, Siebert & Lumsdaine, PPoPP 2010): synchronous sends, probing for incoming messages, and a non-blocking barrier. That means no O(NTasks) collective. Below the threshold an `MPI_Alltoall` of counts is used instead, because NBX polls and is slower on few or oversubscribed tasks. Set `AdaptiveMPIGrid<NDIM,T>::nbx_min_tasks = 0` to always use NBX. The only O(NTasks) state left is the replicated splitter array (8 bytes per task), which is updated with an `Allgather` after load balancing.
 - **Truncated grids.** `truncated<U>(L)` is the grid with every leaf finer than `L` replaced by its ancestor at `L`; for `L < levelmin` it is the uniform grid at `L`, i.e. full grids coarser than the base grid, and for `L` at or above the finest leaf it is a copy of the leaf set (same partition and local indices; the ghost pattern is copied, not rebuilt). Truncation keeps 2:1 balance. Its partition is this one with every cut rounded down to a cell at `L`, so no coarse cell is split; the few leaves between a rounded and the original cut move to the next task. `AdaptiveMPIGridTransfer<NDIM>(fine, coarse)` maps every leaf of a grid to the leaf of a coarsening that contains it (any partitions; the pattern is built once) and restricts (volume average) or gathers values along it. The cuts of a truncated grid can fall inside a sibling family, so do not `adapt()` one if the leaf set must stay independent of the number of tasks.
+- **Subsets.** `subset(keep)` is a grid with the kept local leaves and the ghosts their owners keep, with the ghost
+  pattern and the boundary/interior split restricted to them (the new indices are returned). It does not cover the box,
+  so it is only for the cells and the ghost exchange (no lookups, `adapt`, truncation or load balancing).
+  `AdaptiveMPIGridTransfer::filtered` restricts a transfer to a subset of the fine leaves in the new indices; coarse
+  leaves left without fine leaves keep their values in `restrict_average`. The multigrid solver uses both for its
+  compact levels (`AMRMultiGridHierarchy`). A transfer stores 32 bit indices and the level difference of every pair
+  (9 bytes per pair).
 - **Tags.** The ghost, sparse-exchange and transfer tag counters are shared by all grids (collective calls are made in the same order on all tasks), so exchanges on different grids never share a tag.
 - **Coarsening** requires a complete local family, every member flagged, and that the resulting parent does not break 2:1 balance (checked conservatively against neighbour target levels).
 

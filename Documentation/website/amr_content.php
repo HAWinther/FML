@@ -110,6 +110,17 @@ The levels are the grid truncated at every refinement level and uniform grids be
 </p>
 
 <p>
+The levels, faces and transfers (<tt>AMRMultiGridHierarchy</tt>) are most of the memory and of the setup time and depend only on the leaves, so solvers for several equations on the same leaves can share them and keep only their own fields. A <i>compact</i> hierarchy also leaves out what the levels between the base grid and the finest level do not use: on such a level only the finest cells are relaxed, and away from the refined regions the coarser cells are leaves with the same value and the same equation as on the next level that no stencil reaches. Without them a level holds the cells near the refinement instead of a copy of the whole base grid, with the same results to the last bit. AMRCode uses both: its potential and scalar-field solvers share one compact hierarchy.
+</p>
+<pre class="prettyprint">
+auto h = std::make_shared&lt;const AMRMultiGridHierarchy&lt;3&gt;&gt;(grid, -1, true);   // compact
+AMRMultiGridSolver&lt;3&gt; poisson(h), scalar(h);   // each holds only its fields
+</pre>
+<p>
+The mean subtraction and the Hessian (used by DGP) need every cell of every level, so they use the full hierarchy (the default).
+</p>
+
+<p>
 Three fifth-force solvers are built on it, with the parameters, equations and units of their uniform-grid versions in <a href="nbody.php" style="display: inline">FML::NBODY</a>:
 </p>
 <ul>
