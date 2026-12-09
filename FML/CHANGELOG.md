@@ -5,6 +5,18 @@ The entries below are relative to upstream commit `f9f666a` (April 2026).
 
 ## [Unreleased]
 
+### Polyspectra: dealiased bispectrum 3-4 times faster, same results
+- `compute_polyspectrum` (and the bin counts): with a padded (dealiasing) mesh, the configurations whose shells' upper
+  edges sum to at most 2 pi Nmesh cannot wrap and are summed on the source mesh (the same sum up to round-off); only
+  the others on the padded mesh. About 2/3 of the bispectrum configurations for linear bins up to the Nyquist frequency.
+- `integrate_configurations`: with all the shells of a batch resident (the default cache), one sweep over the rows of
+  the shells (each row of every shell copied to a buffer once) sums every configuration, instead of one sweep over
+  three whole grids per configuration (memory bound). `ShellCache::get_bins`, `capacity`.
+- SimulationCode: the bispectrum bin counts (they depend on the mesh and the bins only) are computed at the first output
+  and reused at the others.
+- 128^3 bispectrum, 10 bins, 1 thread: 10.5 -> 3.3 s; SimulationCode, 3 outputs: 30.6 -> 8.4 s (B and N identical in
+  the output files). `test_pofk`: the batch count and byte budget checks follow the two mesh groups.
+
 ### GadgetUtils: python module libGadgetUtils (pybind11)
 - `GadgetUtils/PythonWrapper`: `GadgetReader` / `GadgetWriter` for binary GADGET files and, with `USE_HDF5 = true`,
   `GadgetHDF5Reader` / `GadgetHDF5Writer` (same methods); `is_hdf5_snapshot`, `has_hdf5`, `id_bytes`, `float_bytes`.

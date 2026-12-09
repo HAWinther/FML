@@ -264,14 +264,19 @@ void test_shell_workspace() {
     compare(limited.pofk, full.pofk, "one-pass shell powers agree");
     compare(limited.kmean, full.kmean, "one-pass mean wavenumbers agree");
     check_local(limited.statistics.peak_cached_shells <= ORDER, "resident shell count respects both budgets");
-    check_local(limited.statistics.geometry_reduction_batches == (configs + 6) / 7 &&
-                    limited.statistics.field_reduction_batches == (configs + 6) / 7 &&
+    // (the configurations that cannot alias are summed on the source mesh, the others on the padded one: at most one
+    // batch more than for one group)
+    auto bounded = [&](size_t batches) { return batches >= (configs + 6) / 7 && batches <= (configs + 6) / 7 + 1; };
+    check_local(bounded(limited.statistics.geometry_reduction_batches) &&
+                    bounded(limited.statistics.field_reduction_batches) &&
                     limited.statistics.metadata_reduction_batches == 1,
                 "canonical configuration sums use bounded collective batches");
     limited.options.max_cached_shells = 0;
     limited.options.shell_memory_budget_bytes = ORDER * full.statistics.shell_grid_bytes;
     compute_polyspectrum<N, ORDER>(input, limited);
-    check_local(limited.statistics.peak_cached_shells <= ORDER, "byte-only shell budget limits resident grids");
+    // (the budget is in bytes: more of the smaller source-mesh shells fit in it than padded ones)
+    check_local(limited.statistics.memory.shell_bytes <= limited.options.shell_memory_budget_bytes,
+                "byte-only shell budget limits resident grids");
     check_local(limited.statistics.geometry_shell_builds == 0,
                 "changing the workspace does not discard reusable geometry");
     compare(limited.P123, full.P123, "cached geometry and bounded workspace preserve repeated spectra");
@@ -330,7 +335,8 @@ void test_shell_workspace() {
     }
     check_local(rejected, "a budget smaller than one configuration is rejected before FFTs");
     selected.options.max_cached_shells = 0;
-    selected.options.shell_memory_budget_bytes = ORDER * full.statistics.shell_grid_bytes - 1;
+    // (just below ORDER shells on the source mesh: the smallest a configuration can need)
+    selected.options.shell_memory_budget_bytes = ORDER * Grid<N>::storage_bytes(mesh) - 1;
     rejected = false;
     try {
         compute_polyspectrum<N, ORDER>(input, selected);

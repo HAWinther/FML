@@ -20,7 +20,13 @@ moment; disconnected Gaussian contributions are not subtracted.
 Padding is expensive: at full radial Nyquist range, each 3D shell grid grows by
 approximately 3.375 times for a bispectrum and 8 times for a fourth moment. Grids
 are rounded to an even width divisible by the MPI task count. Shell work grids
-have no particle-deposition halos.
+have no particle-deposition halos. Only the configurations that can wrap are
+summed on the padded mesh: one whose shells' upper edges sum to at most
+2 pi Nmesh has |n_1 + ... + n_ORDER| < Nmesh along every axis, so it is summed on
+the source mesh with the same result (about 2/3 of the bispectrum configurations
+for linear bins up to the Nyquist frequency). With all the shells of a reduction
+batch resident (the default), every configuration is summed in one sweep over the
+rows of the shells instead of one sweep over the grids per configuration.
 
 Geometry counts are cached automatically after successful computation. Internal
 cache identities include the source mesh width, exact shell edges and the

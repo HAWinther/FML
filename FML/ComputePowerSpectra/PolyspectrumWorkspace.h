@@ -59,6 +59,50 @@ namespace FML::CORRELATIONFUNCTIONS::detail {
             stats.memory.cache_metadata_bytes =
                 std::max(stats.memory.cache_metadata_bytes, sizeof(*this) + entries.capacity() * sizeof(Entry));
         }
+        /// The number of shells that can be resident at once
+        size_t capacity() const { return entries.size(); }
+        /// The shells of the bins (distinct, at most capacity() of them) all resident at once
+        std::vector<const Grid *> get_bins(const std::vector<int> & bins) {
+            std::vector<const Grid *> result(bins.size(), nullptr);
+            for (size_t d = 0; d < bins.size(); d++) {
+                auto found = std::find_if(entries.begin(), entries.end(), [&](const Entry & e) { return e.bin == bins[d]; });
+                if (found == entries.end()) {
+                    auto victim = entries.end();
+                    for (auto it = entries.begin(); it != entries.end(); ++it) {
+                        if (it->bin >= 0 && std::find(bins.begin(), bins.end(), it->bin) != bins.end())
+                            continue;
+                        if (victim == entries.end() || it->bin < 0 || it->age < victim->age)
+                            victim = it;
+                        if (it->bin < 0)
+                            break;
+                    }
+                    if (victim == entries.end())
+                        throw std::logic_error("[polyspectrum] No evictable shell");
+                    victim->grid.free();
+                    victim->bin = -1;
+                    victim->grid = build(bins[d]);
+                    victim->bin = bins[d];
+                    ++builds;
+                    stats.shell_grid_bytes = std::max(stats.shell_grid_bytes, victim->grid.allocated_storage_bytes());
+                    found = victim;
+                    size_t resident =
+                        std::count_if(entries.begin(), entries.end(), [](const Entry & e) { return e.bin >= 0; });
+                    stats.peak_cached_shells = std::max(stats.peak_cached_shells, resident);
+                    size_t resident_bytes = 0;
+                    for (const auto & entry : entries)
+                        resident_bytes += entry.grid.allocated_storage_bytes();
+                    stats.memory.shell_bytes = std::max(stats.memory.shell_bytes, resident_bytes);
+                }
+                found->age = ++clock;
+                result[d] = &found->grid;
+            }
+            // (pointers into entries: no shell of bins was evicted above)
+            for (size_t d = 0; d < bins.size(); d++) {
+                auto found = std::find_if(entries.begin(), entries.end(), [&](const Entry & e) { return e.bin == bins[d]; });
+                result[d] = &found->grid;
+            }
+            return result;
+        }
         void track_reduction_storage(size_t bytes) {
             stats.memory.reduction_bytes = std::max(stats.memory.reduction_bytes, bytes);
         }
@@ -110,6 +154,74 @@ namespace FML::CORRELATIONFUNCTIONS::detail {
         for (size_t start = 0; start < configs.size(); start += batch) {
             std::vector<double> sums(std::min(batch, configs.size() - start), 0.0);
             cache.track_reduction_storage(sums.capacity() * sizeof(double));
+            // The bins of the batch
+            std::vector<int> bins;
+            for (size_t i = 0; i < sums.size(); i++)
+                for (auto bin : configs[start + i])
+                    if (std::find(bins.begin(), bins.end(), bin) == bins.end())
+                        bins.push_back(bin);
+            if (bins.size() <= cache.capacity()) {
+                // All the shells of the batch fit in the cache: one sweep over the rows of the grid, every row of
+                // every shell copied to a buffer once and all the configurations summed from the buffers (instead of
+                // one sweep over the whole grids per configuration, which is limited by the memory bandwidth)
+                const auto fields = cache.get_bins(bins);
+                std::vector<std::array<int, ORDER>> slots(sums.size());
+                for (size_t i = 0; i < sums.size(); i++)
+                    for (int d = 0; d < ORDER; d++)
+                        slots[i][d] = int(std::find(bins.begin(), bins.end(), configs[start + i][d]) - bins.begin());
+                const size_t nb = bins.size(), ns = sums.size(), L = size_t(fields[0]->get_nmesh());
+                const auto nrows = FML::IndexIntType(fields[0]->get_local_nrows());
+#ifdef USE_OMP
+#pragma omp parallel
+#endif
+                {
+                    std::vector<double> local(ns, 0.0), buffer(nb * L);
+#ifdef USE_OMP
+#pragma omp for schedule(static)
+#endif
+                    for (FML::IndexIntType row = 0; row < nrows; row++) {
+                        size_t len = 0;
+                        for (size_t b = 0; b < nb; b++) {
+                            size_t j = 0;
+                            double * dst = buffer.data() + b * L;
+                            for (auto index : fields[b]->get_real_range_of_rows(row, row + 1))
+                                dst[j++] = fields[b]->get_real_from_index(index);
+                            len = j;
+                        }
+                        for (size_t i = 0; i < ns; i++) {
+                            double sum = 0.0;
+                            if constexpr (ORDER == 3) {
+                                const double * f1 = buffer.data() + slots[i][0] * L;
+                                const double * f2 = buffer.data() + slots[i][1] * L;
+                                const double * f3 = buffer.data() + slots[i][2] * L;
+#ifdef USE_OMP
+#pragma omp simd reduction(+ : sum)
+#endif
+                                for (size_t j = 0; j < len; j++)
+                                    sum += f1[j] * f2[j] * f3[j];
+                            } else {
+                                for (size_t j = 0; j < len; j++) {
+                                    double product = 1.0;
+                                    for (int d = 0; d < ORDER; d++)
+                                        product *= buffer[slots[i][d] * L + j];
+                                    sum += product;
+                                }
+                            }
+                            local[i] += sum;
+                        }
+                    }
+#ifdef USE_OMP
+#pragma omp critical
+#endif
+                    for (size_t i = 0; i < ns; i++)
+                        sums[i] += local[i];
+                }
+                FML::SumArrayOverTasks(sums.data(), sums.size());
+                ++reductions;
+                for (size_t i = 0; i < sums.size(); i++)
+                    store(configs[start + i], sums[i]);
+                continue;
+            }
             for (size_t i = 0; i < sums.size(); i++) {
                 auto fields = cache.get(configs[start + i]);
                 double sum = 0.0;

@@ -2,6 +2,8 @@
 #define ANALYZEANDOUTPUT_HEADER
 
 #include <FML/ComputePowerSpectra/ComputePowerSpectrum.h>
+#include <map>
+#include <tuple>
 #include <FML/ComputePowerSpectra/HybridBiasLinearFieldIO.h>
 #include <FML/ComputePowerSpectra/HybridBiasSpectra.h>
 #include <FML/ComputePowerSpectra/HybridBiasOneLoop.h>
@@ -259,6 +261,14 @@ void compute_bispectrum(NBodySimulation<NDIM, T> & sim, double redshift, std::st
         std::cout << "#=====================================================\n";
     }
 
+    // The bin counts N123 depend only on the mesh and the bins, not on the particles: computed at the first output
+    // and reused at the others (half the work of an output)
+    static std::map<std::tuple<int, int, bool, bool>, std::vector<double>> bincount_cache;
+    const auto bincount_key =
+        std::make_tuple(bispectrum_nmesh, bispectrum_nbins, bool(bofk.shell_overlap_weights), bool(bofk.dealias));
+    if (auto cached = bincount_cache.find(bincount_key); cached != bincount_cache.end())
+        bofk.set_bincount(cached->second, bispectrum_nmesh);
+
     FML::CORRELATIONFUNCTIONS::compute_bispectrum<NDIM, T, false, SimulationGrid>(bispectrum_nmesh,
                                                   part.get_particles_ptr(),
                                                   part.get_npart(),
@@ -266,6 +276,7 @@ void compute_bispectrum(NBodySimulation<NDIM, T> & sim, double redshift, std::st
                                                   bofk,
                                                   bispectrum_density_assignment_method,
                                                   bispectrum_interlacing);
+    bincount_cache[bincount_key] = bofk.N123;
     bofk.scale(simulation_boxsize);
 
     // Output to file
