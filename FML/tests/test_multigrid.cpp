@@ -167,6 +167,73 @@ void test_termination_status() {
                 "coarse-grid nonfinite residual remains a failure even if final fine-grid residual is finite");
 }
 
+//==========================================================================================
+// The cell gradient across coarse/fine faces (AMRMultiGridSolver: gradient field, get_gradient,
+// get_solution_gradient): from the ghost value of the Laplacian, so second order away from the interface and
+// converging at it (with the coarse value alone the normal component had an O(1) error, ~0.13 of the gradient)
+//==========================================================================================
+void test_amr_coarse_fine_gradient() {
+    using AGrid = FML::GRID::AdaptiveMPIGrid<NDIM, double>;
+    using AMRSolver = FML::SOLVERS::AMRMULTIGRIDSOLVER::AMRMultiGridSolver<NDIM>;
+    using AIndex = FML::GRID::IndexInt;
+    const double K = 2.0 * M_PI, P[3]{0.3, 1.1, 0.7};
+    auto f_of = [&](const auto & x) {
+        double v = 1.0;
+        for (int d = 0; d < NDIM; d++)
+            v *= std::sin(K * x[d] + P[d % 3]);
+        return v;
+    };
+    auto g_of = [&](const auto & x, int dim) {
+        double v = 1.0;
+        for (int d = 0; d < NDIM; d++)
+            v *= d == dim ? K * std::cos(K * x[d] + P[d % 3]) : std::sin(K * x[d] + P[d % 3]);
+        return v;
+    };
+    double err_cf[2]{}, err_in[2]{};
+    for (int lmin : {4, 5}) {
+        AGrid grid(lmin, lmin + 1, true);
+        for (AIndex i = 0; i < grid.get_n_local(); i++) {
+            const auto x = grid.get_cell_center(grid.get_cell(i));
+            double r2 = 0.0;
+            for (int d = 0; d < NDIM; d++)
+                r2 += (x[d] - 0.4) * (x[d] - 0.4);
+            grid.set_flag(i, r2 < 0.2 * 0.2 ? AGrid::REFINE : AGrid::KEEP);
+        }
+        grid.adapt();
+        grid.load_balance();
+        std::vector<double> f(grid.get_n_local());
+        for (AIndex i = 0; i < grid.get_n_local(); i++)
+            f[i] = f_of(grid.get_cell_center(grid.get_cell(i)));
+        AMRSolver sol(grid, -1, false);
+        sol.set_gradient_field(true);
+        sol.set_initial_guess(f);
+        sol.set_convergence_criterion_residual(true);
+        sol.set_epsilon(1.0);
+        sol.solve([](const AMRSolver &, int, AIndex) { return std::pair<double, double>{0.0, -1.0}; });
+        sol.get_residual();
+        const auto gs = sol.get_solution_gradient();
+        const int k = lmin - 4;
+        for (AIndex i = 0; i < grid.get_n_local(); i++) {
+            bool cf = false;
+            for (int d = 0; d < NDIM; d++)
+                for (int s = -1; s <= 1; s += 2)
+                    cf = cf or grid.get_face_neighbors(i, d, s).relation != AGrid::FaceNeighbors::SAME;
+            const auto x = grid.get_cell_center(grid.get_cell(i));
+            const auto g = sol.get_gradient(0, i);
+            for (int d = 0; d < NDIM; d++) {
+                const double e = std::max(std::abs(g[d] - g_of(x, d)), std::abs(gs[i][d] - g_of(x, d))) / K;
+                (cf ? err_cf[k] : err_in[k]) = std::max(cf ? err_cf[k] : err_in[k], e);
+            }
+        }
+        FML::MaxOverTasks(&err_cf[k]);
+        FML::MaxOverTasks(&err_in[k]);
+    }
+    check_local(err_cf[1] < 2.0 * err_in[1] and err_cf[1] < 0.6 * err_cf[0],
+                "AMR cell gradient at coarse/fine cells: max error / |grad| " + num(err_cf[0], 3) + " -> " +
+                    num(err_cf[1], 3) + " (levels 4-5 -> 5-6; interior " + num(err_in[0], 3) + " -> " +
+                    num(err_in[1], 3) + ")");
+}
+
 #ifdef USE_FFTW
 //==========================================================================================
 // The plaquette stencil on an adaptive grid (AMRMultiGridSolver::get_plaquette_squares, AMRDGPSolverCosmology)
@@ -310,6 +377,7 @@ void test_amr_dgp_stencil() {
 
 int main() {
     test_termination_status();
+    test_amr_coarse_fine_gradient();
 #ifdef USE_FFTW
     test_amr_dgp_stencil();
 #endif

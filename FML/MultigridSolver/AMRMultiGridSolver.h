@@ -362,7 +362,17 @@ namespace FML {
                                   const std::vector<double> & v,
                                   const std::vector<double> & vg,
                                   bool homogeneous,
-                                  bool limited = false) const;
+                                  bool limited = false,
+                                  const std::vector<Vec> * gc = nullptr,
+                                  const std::vector<Vec> * gcghost = nullptr) const;
+                bool has_coarser_face(int level, IndexInt i) const;
+                void coarse_fine_gradient_pass(int level,
+                                               const std::vector<double> & v,
+                                               const std::vector<double> & vg,
+                                               std::vector<Vec> & G,
+                                               std::vector<Vec> & GG,
+                                               bool limited,
+                                               const std::vector<typename Hierarchy::LocalIndex> * list) const;
                 void update_gradients(int level);
                 double newton_update(int level, IndexInt i);
                 void gauss_seidel(int level, int nsweeps);
@@ -509,9 +519,17 @@ namespace FML {
                 /// where it is a total derivative (DGP, Galileons). Across refinement boundaries this holds only
                 /// approximately. Needs set_gradient_field(true) and set_face_difference_field(true)
                 double get_plaquette_squares(int level, IndexInt i) const;
-                /// The gradient of f in a cell (centred, from the face neighbours)
+                /// The gradient of f in a cell (centred, from the face neighbours). Across a coarser face the ghost value
+                /// of the Laplacian (coarse value + the stored coarse gradient times the tangential offset; the coarse
+                /// gradient is that of the last residual evaluation, as for the Laplacian), before any solve the
+                /// coarse value
                 Vec get_gradient(int level, IndexInt i) const {
                     const auto & F = _fields[level];
+                    const auto & G = grad(level);
+                    const auto & GG = gradghost(level);
+                    if (_coarse_fine_gradient and G.size() == size_t(geo(level).grid.get_n_local()) and
+                        GG.size() == size_t(geo(level).grid.get_n_ghost()))
+                        return cell_gradient(level, i, F.f, F.fghost, false, false, &G, &GG);
                     return cell_gradient(level, i, F.f, F.fghost, false);
                 }
 
@@ -1167,10 +1185,15 @@ namespace FML {
                                                     const std::vector<double> & v,
                                                     const std::vector<double> & vg,
                                                     bool homogeneous,
-                                                    bool limited) const {
+                                                    bool limited,
+                                                    const std::vector<Vec> * gc,
+                                                    const std::vector<Vec> * gcghost) const {
                 // Second order (non-uniform) centred difference from the value on each side and its distance.
                 // A finer side uses the mean of the sub-face cells (centred on the line), a coarser side the coarse
-                // cell (its tangential offset is ignored), a boundary the Dirichlet value on the face.
+                // cell, a boundary the Dirichlet value on the face. With the gradients gc (and their ghosts) the
+                // coarser side is the ghost value at the cell's tangential position (coarse value + coarse gradient
+                // times the offset, as in the Laplacian); without, the tangential offset is ignored, which is an O(1)
+                // error in the normal component (a fraction ~ 0.13 of the tangential gradient)
                 const Level & L = geo(level);
                 const Cell & c = L.grid.get_cell(i);
                 const double h = Grid::get_cell_size(c.level);
@@ -1193,10 +1216,18 @@ namespace FML {
                             dist[s] = 0.75 * h;
                             break;
                         }
-                        case FaceNeighbors::COARSER:
-                            val[s] = value(v, vg, F.nb[0]);
+                        case FaceNeighbors::COARSER: {
+                            const IndexInt C = F.nb[0];
+                            val[s] = value(v, vg, C);
+                            if (gc and _coarse_fine_gradient) {
+                                const Vec & gC = C >= 0 ? (*gc)[C] : (*gcghost)[-1 - C];
+                                for (int t = 0; t < NDIM; t++)
+                                    if (t != d)
+                                        val[s] += gC[t] * ((F.tbits >> t) & 1 ? 0.5 : -0.5) * h;
+                            }
                             dist[s] = 1.5 * h;
                             break;
+                        }
                         default:
                             val[s] = homogeneous ? 0.0 : _fields[level].bcval[i * NFACE + 2 * d + s];
                             dist[s] = 0.5 * h;
@@ -1266,6 +1297,44 @@ namespace FML {
             }
 
             template <int NDIM>
+            bool AMRMultiGridSolver<NDIM>::has_coarser_face(int level, IndexInt i) const {
+                const Level & L = geo(level);
+                for (int f = 0; f < NFACE; f++)
+                    if (L.face(i, f).rel == FaceNeighbors::COARSER)
+                        return true;
+                return false;
+            }
+
+            template <int NDIM>
+            void AMRMultiGridSolver<NDIM>::coarse_fine_gradient_pass(int level,
+                                                                     const std::vector<double> & v,
+                                                                     const std::vector<double> & vg,
+                                                                     std::vector<Vec> & G,
+                                                                     std::vector<Vec> & GG,
+                                                                     bool limited,
+                                                                     const std::vector<typename Hierarchy::LocalIndex> * list) const {
+                // Recompute the gradient of the cells with a coarser face from the ghost value there (with the coarse
+                // gradients of the first pass, G and its ghosts GG), then exchange the ghosts again. All tasks call
+                // this (the exchange is collective)
+                const Level & L = geo(level);
+                std::vector<std::pair<IndexInt, Vec>> upd;
+                auto one = [&](IndexInt i) {
+                    if (has_coarser_face(level, i))
+                        upd.emplace_back(i, cell_gradient(level, i, v, vg, false, limited, &G, &GG));
+                };
+                if (list) {
+                    for (auto i : *list)
+                        one(i);
+                } else {
+                    for (IndexInt i = 0; i < L.grid.get_n_local(); i++)
+                        one(i);
+                }
+                for (auto & [i, g] : upd)
+                    G[i] = g;
+                L.grid.communicate_ghosts(G, GG);
+            }
+
+            template <int NDIM>
             void AMRMultiGridSolver<NDIM>::update_gradients(int level) {
                 // Needs up to date ghosts of f. Only the cells in the lists are computed: the others are not read
                 // (a coarser face neighbour of a cell is in coarse_side, or in grad_list if the cell is an unknown)
@@ -1282,6 +1351,15 @@ namespace FML {
                         G[i] = cell_gradient(level, i, Fl.f, Fl.fghost, false, _limit_coarse_fine_gradient);
                 }
                 L.grid.communicate_ghosts(G, GG);
+                // The cells with a coarser face again, now with the ghost value there (needs the coarse gradient)
+                if (_coarse_fine_gradient)
+                    coarse_fine_gradient_pass(level,
+                                              Fl.f,
+                                              Fl.fghost,
+                                              G,
+                                              GG,
+                                              _limit_coarse_fine_gradient,
+                                              _gradient_all ? nullptr : (_as ? &_as->grad_list[level] : &L.coarse_side));
                 // The face differences (the coarse ghost values use the gradient above)
                 if (_gradient_all and _face_differences) {
                     auto & E = _fields[level].fdiff;
@@ -1828,10 +1906,25 @@ namespace FML {
 
             template <int NDIM>
             std::vector<typename AMRMultiGridSolver<NDIM>::Vec> AMRMultiGridSolver<NDIM>::get_solution_gradient() const {
+                const Level & L = geo(0);
                 const auto & F = _fields[0];
-                std::vector<Vec> g(geo(0).grid.get_n_local());
-                for (IndexInt i = 0; i < geo(0).grid.get_n_local(); i++)
+                const IndexInt n = L.grid.get_n_local();
+                std::vector<Vec> g(n);
+                for (IndexInt i = 0; i < n; i++)
                     g[i] = cell_gradient(0, i, F.f, F.fghost, false);
+                // Across coarser faces from the ghost value of the Laplacian (collective): the coarse gradient as in
+                // update_gradients (limited with set_coarse_fine_limiter, and itself from the ghost value across its
+                // coarser faces), the cell's own gradient unlimited
+                if (_coarse_fine_gradient) {
+                    std::vector<Vec> gc(n), gcghost;
+                    for (IndexInt i = 0; i < n; i++)
+                        gc[i] = _limit_coarse_fine_gradient ? cell_gradient(0, i, F.f, F.fghost, false, true) : g[i];
+                    L.grid.communicate_ghosts(gc, gcghost);
+                    coarse_fine_gradient_pass(0, F.f, F.fghost, gc, gcghost, _limit_coarse_fine_gradient, nullptr);
+                    for (IndexInt i = 0; i < n; i++)
+                        if (has_coarser_face(0, i))
+                            g[i] = cell_gradient(0, i, F.f, F.fghost, false, false, &gc, &gcghost);
+                }
                 return g;
             }
 
