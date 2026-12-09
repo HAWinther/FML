@@ -69,6 +69,21 @@ namespace FML::COSMOLOGY::PERTURBATIONS {
         /// c H0). efficiency scales the strength of the screening approximation (1: standard; a numerical knob of the
         /// codes that use it, not a parameter of the theory)
         std::function<double(double x, double value, double efficiency)> factor;
+        /// The same factor at fixed x and efficiency, as a function of value only: the part that depends on time
+        /// (background quantities, Phi_crit(a), ...) is computed once when it is made. This is what a code applying
+        /// the screening to every cell of a grid should use (once per step); set with set_factor
+        std::function<std::function<double(double value)>(double x, double efficiency)> factor_at;
+        /// Set factor_at and factor (factor(x, value, efficiency) = factor_at(x, efficiency)(value))
+        void set_factor(std::function<std::function<double(double value)>(double x, double efficiency)> at) {
+            factor_at = at;
+            factor = [at](double x, double value, double efficiency) { return at(x, efficiency)(value); };
+        }
+        /// The factor as a function of value at fixed x and efficiency (factor_at if set, otherwise wrapping factor)
+        std::function<double(double value)> at(double x, double efficiency) const {
+            if (factor_at)
+                return factor_at(x, efficiency);
+            return [f = factor, x, efficiency](double value) { return f(x, value, efficiency); };
+        }
         /// The threshold of the local quantity where screening sets in (Potential: Phi_crit(a)); empty if none
         std::function<double(double x)> threshold;
         /// A short description (the formula)

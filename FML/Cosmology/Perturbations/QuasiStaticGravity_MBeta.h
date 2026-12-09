@@ -89,11 +89,14 @@ namespace FML::COSMOLOGY::PERTURBATIONS {
                 const double a = std::exp(x);
                 return phi_over_Mpl(a) / (2.0 * beta_of_a(a));
             };
-            sc.factor = [this](double x, double PhiN, double efficiency) {
+            sc.set_factor([this](double x, double efficiency) -> std::function<double(double)> {
                 const double a = std::exp(x);
-                const double f = std::abs(phi_over_Mpl(a) / (2.0 * beta_of_a(a)) / PhiN) * efficiency;
-                return f > 1.0 ? 1.0 : f;
-            };
+                const double pc = phi_over_Mpl(a) / (2.0 * beta_of_a(a));
+                return [pc, efficiency](double PhiN) {
+                    const double f = std::abs(pc / PhiN) * efficiency;
+                    return f > 1.0 ? 1.0 : f;
+                };
+            });
             sc.description = "chameleon: min(1, Phi_crit / |Phi_N|), Phi_crit = phi(a) / (2 beta(a) M_pl)";
             return sc;
         }

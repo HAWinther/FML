@@ -145,6 +145,28 @@ int main() {
         check(threw ? 0.0 : 1.0, 0.0, "(m, beta): screening throws when the phi integral diverges");
     }
     {
+        // Screening::at(x, efficiency) (the factor at fixed time, as applied to a grid) is factor(x, ., efficiency)
+        QuasiStaticGravity_HuSawicky hs(*bg, 1e-5, 1.0);
+        QuasiStaticGravity_DGP dgp(*bg, 1.0, -1);
+        QuasiStaticGravity_Symmetron sy(*bg, 0.5, 1.0, 1.0);
+        QuasiStaticGravity_Dilaton dil(*bg, 1e6, 0.5, 1.0, 0.003);
+        QuasiStaticGravity_MBeta mb(*bg, 1.0, 0.0, 1.0, -2.0);
+        const std::pair<std::string, const QuasiStaticGravity *> theories[] = {
+            {"f(R)", &hs}, {"DGP", &dgp}, {"symmetron", &sy}, {"dilaton", &dil}, {"(m, beta)", &mb}};
+        for (auto & [name, th] : theories) {
+            const auto sc = th->screening();
+            double e = 0.0;
+            for (double x : {std::log(0.3), std::log(0.7), 0.0}) {
+                for (double eff : {0.5, 1.0}) {
+                    const auto f = sc.at(x, eff);
+                    for (double v : {-1e-4, -1e-6, 1e-8, 1e-6, 0.5, 2.0, 100.0})
+                        e = std::max(e, std::fabs(f(v) - sc.factor(x, v, eff)));
+                }
+            }
+            check(e, 0.0, name + ": Screening::at(x, efficiency)(value) = factor(x, value, efficiency)");
+        }
+    }
+    {
         QuasiStaticGravity_MuSigma ms(*bg, 0.1, 0.1);
         check(ms.screening() ? 1.0 : 0.0, 0.0, "mu-Sigma: no screening");
     }

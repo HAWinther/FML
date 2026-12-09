@@ -97,14 +97,16 @@ namespace FML::COSMOLOGY::PERTURBATIONS {
             Screening sc;
             sc.type = ScreeningType::Potential;
             sc.threshold = [this](double x) { return phi_crit(x); };
-            sc.factor = [this](double x, double PhiN, double efficiency) {
+            sc.set_factor([this](double x, double efficiency) -> std::function<double(double)> {
                 const double pc = phi_crit(x);
-                // Before symmetry breaking there is no fifth force (and Phi_crit / Phi_N could be 0 / 0)
-                if (pc == 0.0)
-                    return 0.0;
-                const double f = std::abs(pc / PhiN) * efficiency;
-                return f > 1.0 ? 1.0 : f;
-            };
+                return [pc, efficiency](double PhiN) {
+                    // Before symmetry breaking there is no fifth force (and Phi_crit / Phi_N could be 0 / 0)
+                    if (pc == 0.0)
+                        return 0.0;
+                    const double f = std::abs(pc / PhiN) * efficiency;
+                    return f > 1.0 ? 1.0 : f;
+                };
+            });
             sc.description = "symmetron: min(1, Phi_crit / |Phi_N|), Phi_crit = (3/2) (M - N) Omega_m (H0 L)^2 "
                              "chi^(2-N) / a_ssb^3";
             return sc;

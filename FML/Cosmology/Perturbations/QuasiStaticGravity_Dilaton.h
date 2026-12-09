@@ -80,10 +80,13 @@ namespace FML::COSMOLOGY::PERTURBATIONS {
             Screening sc;
             sc.type = ScreeningType::Potential;
             sc.threshold = [this](double) { return phi_crit(); };
-            sc.factor = [this](double, double PhiN, double efficiency) {
-                const double f = std::abs(phi_crit() / PhiN) * efficiency;
-                return f > 1.0 ? 1.0 : f;
-            };
+            sc.set_factor([this](double, double efficiency) -> std::function<double(double)> {
+                const double pc = phi_crit();
+                return [pc, efficiency](double PhiN) {
+                    const double f = std::abs(pc / PhiN) * efficiency;
+                    return f > 1.0 ? 1.0 : f;
+                };
+            });
             sc.description = "dilaton: min(1, Phi_crit / |Phi_N|), Phi_crit = phi(a) / (2 beta(a) M_pl) = 1 / (2 A2)";
             return sc;
         }

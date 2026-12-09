@@ -147,11 +147,14 @@ namespace FML::COSMOLOGY::PERTURBATIONS {
         Screening screening() const override {
             Screening sc;
             sc.type = ScreeningType::Density;
-            sc.factor = [this](double x, double rho, double efficiency) {
+            sc.set_factor([this](double x, double efficiency) -> std::function<double(double)> {
                 const double E = bg.E(x);
-                const double e = std::max(8.0 * c2(x) * bg.Omega_m(x) * E * E * efficiency * (rho - 1.0), -1.0);
-                return std::fabs(e) < 1e-5 ? 1.0 : 2.0 * (std::sqrt(1.0 + e) - 1.0) / e;
-            };
+                const double c = 8.0 * c2(x) * bg.Omega_m(x) * E * E * efficiency;
+                return [c](double rho) {
+                    const double e = std::max(c * (rho - 1.0), -1.0);
+                    return std::fabs(e) < 1e-5 ? 1.0 : 2.0 * (std::sqrt(1.0 + e) - 1.0) / e;
+                };
+            });
             sc.description = "Vainshtein (spherical top-hat): 2 (sqrt(1 + e) - 1) / e, e = 8 (r_c H0/c)^2 b5^2 "
                              "Omega_m(a) E^2 delta >= -1";
             return sc;

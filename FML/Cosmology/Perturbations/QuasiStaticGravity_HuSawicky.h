@@ -71,10 +71,13 @@ namespace FML::COSMOLOGY::PERTURBATIONS {
             Screening sc;
             sc.type = ScreeningType::Potential;
             sc.threshold = [this](double x) { return -1.5 * fR(x); };
-            sc.factor = [this](double x, double PhiN, double efficiency) {
-                const double f = std::abs(-1.5 * fR(x) / PhiN) * efficiency;
-                return f > 1.0 ? 1.0 : f;
-            };
+            sc.set_factor([this](double x, double efficiency) -> std::function<double(double)> {
+                const double PhiCrit = -1.5 * fR(x);
+                return [PhiCrit, efficiency](double PhiN) {
+                    const double f = std::abs(PhiCrit / PhiN) * efficiency;
+                    return f > 1.0 ? 1.0 : f;
+                };
+            });
             sc.description = "chameleon: min(1, Phi_crit / |Phi_N|), Phi_crit = 3/2 |f_R(a)|";
             return sc;
         }
