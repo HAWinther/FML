@@ -5,6 +5,30 @@ The entries below are relative to upstream commit `f9f666a` (April 2026).
 
 ## [Unreleased]
 
+### DGP multigrid: plaquette stencil for the mixed derivatives (removes the large-scale nDGP P(k) offset)
+- `DGPSolverCosmology::set_cross_stencil("plaquette")` (default `"standard"`; the environment variable
+  `FML_DGP_CROSS_STENCIL=plaquette` changes the default): in the nonlinear term each phi_ij^2 (i != j) is the mean of the
+  squares of the four one-sided (plaquette) mixed differences, built from the same one-step operators as the compact
+  phi_ii. The discrete (nabla^2 phi)^2 - (nabla_i nabla_j phi)^2 is then an exact total derivative (zero sum over the
+  box) like the continuum one. With the wide stencil of ECOSMOG it has a positive mean (0.47 of its rms on a random
+  field) and a k^0 part that suppresses P(k) by a constant 0.25/0.40/0.58% at z = 1/0.5/0 on the largest scales
+  (r_c H0 = 1, h = 1 Mpc/h), the offset from linear theory reported for EFT-Ramses, ECOSMOG and MG-AREPO
+  (Woodcock et al. 2026, arXiv:2607.24940). With the plaquette stencil it is <= 0.02% and the rest grows as k^2. Same
+  27 cells; the Laplacian and the Newton derivative are unchanged.
+- `AMRDGPSolverCosmology::set_cross_stencil` (same options and environment variable): `AMRMultiGridSolver` keeps the
+  one-sided face differences of every cell (`set_face_difference_field`, `get_face_differences`, lagged within a
+  sweep like the gradient field), and `get_plaquette_squares` gives sum_{a != b} f_ab^2 from the differences of those of
+  a cell and its face neighbours (centre, 6 face and 12 edge cells; coarse/fine faces as in the Laplacian). On a
+  uniform grid exactly the stencil of `DGPSolverCosmology` (box mean of the term 1e-18 of its rms; AMR and uniform
+  solutions equal to 1e-9). Across refinement boundaries only approximately a total derivative (levels 3-5, random
+  field: mean 0.014 of the rms vs 0.14 standard). `AMRDGPExample`: second order with both stencils.
+- SimulationCode: `multigrid_dgp_cross_stencil` (`standard`, `plaquette`) for DGP, CubicGalileon and Horndeski with
+  the exact solution.
+- `test_multigrid`: the plaquette solve converges (0.8% rms from the standard one on a halo), unknown stencils throw,
+  and the box mean of the discrete term is 1e-18 of its rms with the plaquette stencil (0.47 with the wide one); the
+  same for the AMR solver on uniform and refined grids, and AMR = uniform solver on a uniform grid for both stencils.
+- Docs: the book (Multigrid, DGP; MG simulations), the website (multigrid page, section 6; N-body page, DGP).
+
 ### Polyspectra: dealiased bispectrum 3-4 times faster, same results
 - `compute_polyspectrum` (and the bin counts): with a padded (dealiasing) mesh, the configurations whose shells' upper
   edges sum to at most 2 pi Nmesh cannot wrap and are summed on the source mesh (the same sum up to round-off); only

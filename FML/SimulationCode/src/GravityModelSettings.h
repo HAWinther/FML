@@ -58,6 +58,7 @@ namespace SIMCODE {
         double multigrid_start_redshift{};
         std::string multigrid_force_before_start{};
         int multigrid_coarse_factor{};
+        std::string multigrid_dgp_cross_stencil{};
 
         template <class F>
         void fields(F && f) {
@@ -335,6 +336,16 @@ namespace SIMCODE {
                            "force grid (the density and the solution go between the grids as their Fourier modes below "
                            "the coarse Nyquist frequency). 1: on the force grid",
                            check::at_least(1));
+                f.always_optional("multigrid_dgp_cross_stencil",
+                                  multigrid_dgp_cross_stencil,
+                                  "standard",
+                                  "Multigrid solver of DGP, CubicGalileon and Horndeski: the stencil of the mixed "
+                                  "derivatives in the nonlinear (Vainshtein) term. standard: the wide central "
+                                  "differences of ECOSMOG; the discrete term then has a non-zero mean that suppresses "
+                                  "P(k) by a constant 0.2-0.6% on the largest scales (a discretisation artefact). "
+                                  "plaquette: one-sided (plaquette) differences that make the discrete term an exact "
+                                  "total derivative like the continuum one, so it has no k^0 part",
+                                  {"standard", "plaquette"});
             });
         }
     };

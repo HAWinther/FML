@@ -12,6 +12,7 @@
 <a href="#Methods">3. Methods to help defining the equation</a><br>
 <a href="#Examples">4. More examples</a><br>
 <a href="#Status">5. Convergence status</a><br>
+<a href="#DGPStencil">6. The DGP stencil and the large-scale nDGP offset</a><br>
 </p>
 
 <header class="entry-header text-center">
@@ -226,3 +227,55 @@ if (result.status != FML::SOLVERS::MULTIGRIDSOLVER::SolveStatus::Converged) {
 </pre>
 </div>
 </div>
+
+<header class="entry-header text-center">
+  <h1 class="entry-title" id="DGPStencil">The DGP stencil and the large-scale nDGP offset</h1>
+</header>
+<hr/>
+
+<p>
+N-body simulations of nDGP with a full Vainshtein solver (EFT-Ramses, ECOSMOG and MG-AREPO; <a href="https://arxiv.org/abs/2607.24940" style="display: inline">Woodcock et al. 2026</a>, Fig. A4) find $P_{
+m nDGP}/P_{\Lambda
+m CDM}$ below linear theory by a constant amount on the largest scales: about $0.25\%$, $0.45\%$ and $0.65\%$ at $z = 1$, $0.5$ and $0$. This cannot be physical. The Galileon term is a double divergence,
+$$(\nabla^2\phi)^2 - (\nabla_i\nabla_j\phi)^2 = \partial_i\partial_j T_{ij},\qquad T_{ij} = \partial_i\phi\,\partial_j\phi - \delta_{ij}(\partial\phi)^2,$$
+so any large-scale correction to the source goes as $k^2$, and with Galileon symmetry screened objects keep their full scalar charge (<a href="https://arxiv.org/abs/1201.1508" style="display: inline">Hui &amp; Nicolis 2012</a>).
+</p>
+<p>
+The offset is a discretisation artefact. The standard solvers (ECOSMOG and its descendants, and <tt>DGPSolver.h</tt>) use the compact stencil $\phi_{ii} = D^+_iD^-_i\phi$ for the diagonal terms and the wide stencil $\phi_{ij} = D^0_iD^0_j\phi$ (two-step central differences) for the mixed ones. The summation by parts behind the total derivative only works on the lattice if both are built from the same difference operators, so the discrete nonlinear term gets a positive mean (about half its rms on a random field) and a $k^0$ part. It weakens the fifth-force source wherever there is small-scale structure, which shows up as a constant large-scale suppression that grows in time and with resolution.
+</p>
+<p>
+The <b>plaquette</b> stencil fixes it. In the nonlinear term only, each $\phi_{ij}^2$ ($i \neq j$) is replaced by the mean of the squares of the four one-sided mixed differences on the cell faces (plaquettes) around the cell,
+$$\phi_{ij}^2 \to \frac{1}{4}\sum_{s,t=\pm1}\left(\frac{\phi_x - \phi_{x+se_i} - \phi_{x+te_j} + \phi_{x+se_i+te_j}}{h^2}\right)^2,$$
+built from the same one-step operators as $\phi_{ii}$. The discrete term then sums to zero over the box identically, like the continuum one. It is second-order accurate, uses the same 27 cells and leaves the Laplacian and the Newton step unchanged.
+</p>
+<div class="table-responsive">
+<table class="table table-striped table-condensed">
+<thead><tr><th>$z$</th><th>$k = 0.016\,h/$Mpc, standard</th><th>plaquette</th><th>$k = 0.124\,h/$Mpc, standard</th><th>plaquette</th><th>Woodcock et al., Fig. A4</th></tr></thead>
+<tbody>
+<tr><td>1</td><td>$-0.25\%$</td><td>$-0.01\%$</td><td>$-0.38\%$</td><td>$-0.19\%$</td><td>$-0.25\%$</td></tr>
+<tr><td>0.5</td><td>$-0.40\%$</td><td>$-0.02\%$</td><td>$-0.61\%$</td><td>$-0.28\%$</td><td>$-0.45\%$</td></tr>
+<tr><td>0</td><td>$-0.58\%$</td><td>$-0.02\%$</td><td>$-0.87\%$</td><td>$-0.37\%$</td><td>$-0.65\%$</td></tr>
+</tbody>
+</table>
+</div>
+<p>
+The table gives $P_{\rm Vainshtein}/P_{\rm linear\ force} - 1$ in SimulationCode PM runs ($512\,h^{-1}$Mpc box, $256^3$ particles, $512^3$ force mesh, $r_cH_0 = 1$), the exact multigrid solve against the linear fifth force from the same initial conditions, which must go to 1 as $k \to 0$. With the standard stencil the offset reproduces the other codes to about $10\%$; with the plaquette stencil it vanishes on the largest scales and the remaining suppression grows roughly as $k^2$, the physical one-loop and screening behaviour. The cubic Galileon and Horndeski use the same solver and have the same artefact and fix. The AMR solver (<tt>AMRDGPSolver.h</tt>) has the same option: each cell keeps its one-sided face differences and the plaquette is the difference of those of the cell and its face neighbour, so only face neighbours are needed (the stencil is the centre, 6 face and 12 edge cells). On a uniform grid it is exactly the same stencil (the AMR and uniform solutions agree to $10^{-9}$). Across refinement boundaries the box sum of the discrete term is only approximately zero, about ten times smaller than with the standard stencil.
+</p>
+<div style="text-align: center">
+  <div style="width:600px;display: inline-block;text-align: left">
+    <pre class="prettyprint">
+DGPSolverCosmology&lt;3&gt; dgp(OmegaM, rcH0, beta, H0Box, verbose);
+dgp.set_cross_stencil("plaquette");    // default "standard" (as ECOSMOG)
+dgp.solve(a, delta_real, phiF_real);
+
+AMRDGPSolverCosmology&lt;3&gt; amrdgp(OmegaM, rcH0, beta, H0Box, verbose);
+amrdgp.set_cross_stencil("plaquette");  // the same on an adaptive grid
+
+-- SimulationCode (DGP, CubicGalileon, Horndeski with *_exact_solution = true)
+multigrid_dgp_cross_stencil = "plaquette"
+</pre>
+</div>
+</div>
+<p>
+The environment variable <tt>FML_DGP_CROSS_STENCIL=plaquette</tt> changes the default of every DGP solver. The derivation is in the book (Multigrid chapter).
+</p>

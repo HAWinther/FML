@@ -442,6 +442,10 @@ if gravity_model_fofr_exact_solution or gravity_model_symmetron_exact_solution o
   end
   -- ...and above it use the linear fifth force (linear) or none (GR)
   multigrid_force_before_start = "linear"
+  -- DGP, CubicGalileon, Horndeski: the stencil of the mixed derivatives in the nonlinear term. standard: the wide
+  -- central differences of ECOSMOG (gives a constant 0.2-0.6% suppression of P(k) on the largest scales, a
+  -- discretisation artefact); plaquette: an exact total derivative on the lattice like the continuum term
+  multigrid_dgp_cross_stencil = "standard"
 end
 
 ------------------------------------------------------------

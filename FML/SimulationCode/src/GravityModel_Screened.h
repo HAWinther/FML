@@ -55,6 +55,9 @@ class GravityModelScreened : public GravityModel<NDIM> {
     bool multigrid_linear_before_start{true};
     // How the density goes to the coarse grid: sharpk or cic (see restrict_to_coarse_grid)
     std::string multigrid_coarse_restriction{"sharpk"};
+    // DGP, CubicGalileon and Horndeski: the stencil of the mixed derivatives in the nonlinear term (standard or
+    // plaquette, see DGPSolverCosmology::set_cross_stencil)
+    std::string multigrid_dgp_cross_stencil{"standard"};
     // The last exact (multigrid) solution in real space and its scale factor: the starting point of the next solve
     mutable SimulationGrid<NDIM> multigrid_previous_solution;
     mutable double multigrid_previous_a{-1.0};
@@ -273,6 +276,7 @@ class GravityModelScreened : public GravityModel<NDIM> {
             multigrid_relative_criterion = s.multigrid_convergence_criterion == "relative";
             multigrid_coarse_factor = s.multigrid_coarse_factor;
             multigrid_coarse_restriction = s.multigrid_coarse_restriction;
+            multigrid_dgp_cross_stencil = s.multigrid_dgp_cross_stencil;
             multigrid_start_redshift = s.multigrid_start_redshift;
             multigrid_linear_before_start = s.multigrid_force_before_start == "linear";
         }

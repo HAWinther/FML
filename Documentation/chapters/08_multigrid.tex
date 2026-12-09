@@ -138,6 +138,54 @@ bad density field and stops the solver. The cubic Galileon and Horndeski tables 
 and $\beta(a)$; the cubic Galileon has no real solution in deep voids \cite{Barreira2013}, where
 \code{set_allow_negative_discriminant} sets the discriminant to zero and counts the cells.
 
+\paragraph*{The stencil of the mixed derivatives.}\label{sec:mg-dgp-stencil} The diagonal terms use the compact stencil
+$\phi_{ii}=D^+_iD^-_i\phi$ and, by default (\code{standard}), the mixed ones the wide stencil of ECOSMOG
+\cite{Li2012ECOSMOG}, $\phi_{ij}=D^0_iD^0_j\phi$ ($D^\pm_i$ one-step and $D^0_i$ two-step central differences). In the
+continuum the Galileon term is a double divergence,
+\begin{equation}
+(\nabla^2\phi)^2-(\nabla_i\nabla_j\phi)^2=\partial_i\partial_jT_{ij},\qquad T_{ij}=\partial_i\phi\,\partial_j\phi-\delta_{ij}(\partial\phi)^2,
+\end{equation}
+so its long-wavelength part goes as $k^2$ and it cannot renormalise the large-scale $G_{\rm eff}$; with Galileon symmetry
+screened objects also keep their full scalar charge \cite{HuiNicolis2012}. On the lattice the summation by parts behind
+this needs $\phi_{ii}$ and $\phi_{ij}$ built from the same difference operators, which the two stencils are not: the
+$\bm k=0$ kernel of the discrete term,
+\begin{equation}
+K(\bm q,-\bm q)=\sum_{i\neq j}A_iA_j\left[1-\cos^2\tfrac{q_ih}{2}\cos^2\tfrac{q_jh}{2}\right]>0,\qquad A_i=\frac{4}{h^2}\sin^2\frac{q_ih}{2},
+\end{equation}
+is positive and largest at the cell scale, and does not vanish as $h\to0$. The discrete term then has a positive mean
+($0.47$ times its rms on a random periodic field) and a $k^0$ part that weakens the fifth-force source wherever there
+is small-scale structure. In a simulation this is a constant suppression of $P(k)$ on the largest scales that grows in
+time: relative to the linear fifth force from the same initial conditions, for $r_cH_0=1$ in a $512\Mpch$ box with
+$h=1\Mpch$, $-0.25$, $-0.40$ and $-0.58\%$ at $k=0.016\hMpc$ and $z=1$, $0.5$ and $0$. This matches the offset of
+nDGP simulations from linear theory found with EFT-Ramses, ECOSMOG and MG-AREPO \cite{Woodcock2026}
+($0.25$, $0.45$ and $0.65\%$), which share the discretisation, and is not physical mode coupling.
+
+The \code{plaquette} stencil (\code{set_cross_stencil("plaquette")}; \param{multigrid_dgp_cross_stencil} in
+SimulationCode) replaces, in the nonlinear term only,
+\begin{equation}
+\phi_{ij}^2\to\frac14\sum_{s,t=\pm1}\left(D^s_iD^t_j\phi\right)^2,\qquad
+D^s_iD^t_j\phi=\pm\frac{\phi_x-\phi_{x+se_i}-\phi_{x+te_j}+\phi_{x+se_i+te_j}}{h^2}\quad(i\neq j),
+\end{equation}
+the mixed differences over the four faces (plaquettes) of the cells around $x$, built from the same one-step operators as
+$\phi_{ii}$. Summation by parts gives $\sum_x(D^+_iD^-_i\phi)(D^+_jD^-_j\phi)=\sum_x(D^s_iD^t_j\phi)^2$ for every sign
+choice, so $\sum_x[(\nabla^2\phi)^2-(\nabla_i\nabla_j\phi)^2]=0$ identically and $K(\bm q,-\bm q)=0$ term by term: the
+discrete term is an exact total derivative like the continuum one. The stencil is second-order accurate and symmetric
+about $x$, uses the same 27 cells, and leaves the Laplacian and the Newton derivative unchanged (the plaquettes'
+dependence on the centre cell is not in the Jacobian). With it the offset vanishes on the largest scales ($\le0.02\%$ at
+$k=0.016\hMpc$) and the remaining suppression grows roughly as $k^2$ ($-0.12\%$ at $k=0.063$ and $-0.37\%$ at
+$0.124\hMpc$ at $z=0$), the physical one-loop and screening behaviour. The cubic Galileon and Horndeski use the same
+solver and have the same artefact and fix. The default stays \code{standard} for comparison with the codes above; the
+environment variable \code{FML_DGP_CROSS_STENCIL=plaquette} changes the default of every solver.
+\cls{AMRDGPSolverCosmology} has the same option (\cref{sec:mg-amr}): each cell keeps its one-sided face differences
+$E^t_j=(\phi_{x+te_j}-\phi_x)/h$ (lagged within a sweep, like the gradient field), and the plaquette along $i$ is
+$(E^t_j(y)-E^t_j(x))/h$ with $y$ the face neighbour along $i$, since the hierarchy has only face neighbours. The
+stencil uses the centre, the 6 face and the 12 edge cells. On a uniform grid this is exactly the stencil above: the box
+mean of the discrete term is $10^{-18}$ of its rms, and the AMR solution equals the uniform one to $10^{-9}$. Across
+refinement boundaries the coarse/fine faces use the same ghost values and distances as the Laplacian ($E$ from the mean
+of the finer neighbours at $0.75h$ or the coarse ghost value at $1.5h$, the mixed difference over $0.75h$ or $1.5h$),
+and the identity holds only approximately. With levels 3--5 and a random field the mean is $0.014$ of the rms against
+$0.14$ for the standard stencil. The exact spherical solution converges at second order with both stencils.
+
 \paragraph*{Symmetron} \cite{HinterbichlerKhoury2010,Brax2012}, generalised to the powers $(N,M)$ of the potential (even
 integers $M>N\ge2$; $(2,4)$ is the original). With $\chi=\phi/\phi_*$ and $\xi=H_0L_C/c$ ($L_C$ the vacuum Compton
 wavelength),
@@ -174,7 +222,7 @@ In \file{SimulationCode} the exact solvers are switched on with \code{gravity_mo
 by \param{multigrid_nsweeps} (3), \param{multigrid_nsweeps_first_step} (20), \param{multigrid_solver_residual_convergence}
 ($10^{-6}$), \param{multigrid_convergence_criterion}, \param{multigrid_coarse_factor} (solve on a grid coarser than the force
 grid, with the density restricted by \param{multigrid_coarse_restriction}) and \param{multigrid_start_redshift} with
-\param{multigrid_force_before_start} (\cref{ch:mg-simulations}).
+\param{multigrid_force_before_start}, and for DGP, the cubic Galileon and Horndeski \param{multigrid_dgp_cross_stencil} (\cref{ch:mg-simulations}).
 
 \begin{implementation}[Performance]
 On a $128^3$ grid with a clustered COLA density, after removing the per-cell overheads (colour loops over only the cells of

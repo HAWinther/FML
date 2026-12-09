@@ -144,6 +144,9 @@ fifth-force density is computed in one of four ways:
       restricted by a sharp-$k$ cut or CIC, the solution zero above the coarse Nyquist frequency), the uniform-grid
       analogue of Barreira, Bose and Li \cite{BarreiraBoseLi2015}, and only below a chosen redshift (linear or no fifth
       force before). Slow; mostly for testing the approximations.
+      For DGP, the cubic Galileon and Horndeski, \param{multigrid_dgp_cross_stencil} \code{= "plaquette"} removes a
+      discretisation artefact of the standard stencil, a constant 0.2--0.6\% suppression of $P(k)$ on the largest scales
+      (\cref{sec:mg-dgp-stencil}).
 \end{enumerate}
 For the cubic Galileon the Vainshtein equation has no real solution in deep voids ($\delta<-0.6$ today; also found by
 Barreira et al.\ \cite{Barreira2013}); the screening factor and the multigrid solver use the zero-discriminant limit
@@ -174,6 +177,10 @@ with a linear fifth force $G_{\rm eff}/G=A^2(1+2\beta^2/K_X)$ and no kinetic scr
       ($2\times10^{-7}$).
 \item DGP screening approximation against the multigrid solution: 0.5\% (z = 0) and 1.3\% ($z=1$) rms in $P(k)$ for
       $k<1.5\hMpc$.
+\item DGP exact solution against the linear fifth force from the same initial conditions ($r_cH_0=1$, $512\Mpch$,
+      $256^3$ particles, $512^3$ force mesh): with the standard stencil a constant $-0.25/-0.40/-0.58\%$ at
+      $k=0.016\hMpc$ and $z=1/0.5/0$, the offset reported for EFT-Ramses, ECOSMOG and MG-AREPO \cite{Woodcock2026};
+      with the plaquette stencil $\le0.02\%$, growing as $k^2$ (\cref{sec:mg-dgp-stencil}).
 \end{itemize}
 \end{validation}
 

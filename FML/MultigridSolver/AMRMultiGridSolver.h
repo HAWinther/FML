@@ -276,6 +276,7 @@ namespace FML {
                 using CellRef = FML::GRID::AMRCellRef;
                 using Transfer = typename Hierarchy::Transfer;
                 using Vec = std::array<double, NDIM>;
+                using FaceVec = std::array<double, 2 * NDIM>;
                 using FaceNeighbors = typename Grid::FaceNeighbors;
 
                 static constexpr int NFACE = Hierarchy::NFACE;
@@ -292,6 +293,7 @@ namespace FML {
                     std::vector<double> S;                // The FAS source (not stored on level 0, where it is 0)
                     std::vector<double> f0; // The restricted solution (to form the correction; not on level 0)
                     std::vector<Vec> grad, gradghost;     // Gradient of f in every cell (only with _gradient_all)
+                    std::vector<FaceVec> fdiff, fdiffghost; // One-sided face differences (only with _face_differences)
                     double meanL{0.0};                    // Mean of L - S (when _subtract_mean)
                     std::vector<std::vector<double>> ext; // External fields
                     std::vector<double> bcval;            // Dirichlet value on each face (if any axis is non-periodic)
@@ -320,6 +322,7 @@ namespace FML {
                 bool _limit_coarse_fine_gradient = false; // That gradient limited (minmod)
                 bool _subtract_mean = false;          // Solve L(f) = <L(f)> (equations that fix f up to a constant)
                 bool _gradient_all = false;           // Keep the gradient of f in every cell (for get_hessian)
+                bool _face_differences = false; // Keep the face differences in every cell (for get_plaquette_squares)
 
                 AMREquation<NDIM> _equation;
                 AMRBoundaryFunction<NDIM> _boundary;
@@ -430,6 +433,9 @@ namespace FML {
                 void set_subtract_mean_residual(bool subtract) { _subtract_mean = subtract; }
                 /// Keep the gradient of f in every cell (before each sweep and residual), needed by get_hessian
                 void set_gradient_field(bool keep) { _gradient_all = keep; }
+                /// Keep the one-sided face differences of f in every cell too (with the gradient field, before each
+                /// sweep and residual), needed by get_plaquette_squares
+                void set_face_difference_field(bool keep) { _face_differences = keep; }
                 /// Replace the Newton step of the Gauss-Seidel sweeps by a custom update (see AMRUpdateFunction; the
                 /// equation is still used for the residuals and the FAS sources). An empty function restores Newton
                 void set_custom_update(const AMRUpdateFunction<NDIM> & update) { _update = update; }
@@ -489,6 +495,20 @@ namespace FML {
                 /// result does not depend on the order of the cells or the number of tasks). dlap (if given) gets the
                 /// derivative of the Laplacian with respect to f in the cell
                 std::array<Vec, NDIM> get_hessian(int level, IndexInt i, double * dlap = nullptr) const;
+                /// The one-sided (outward) differences of f across the faces of a cell, E[2d + s] = (f_face - f) / dist
+                /// (s = 0 the lower, 1 the upper face; f_face and dist as in the Laplacian: the neighbour, the mean of
+                /// the finer neighbours at 0.75 h, the coarse ghost value at 1.5 h, the Dirichlet value at 0.5 h).
+                /// The Laplacian component along d is (E[2d] + E[2d + 1]) / h
+                FaceVec get_face_differences(int level, IndexInt i) const;
+                /// Sum over a != b of (d^2 f / dx_a dx_b)^2 from plaquette differences: for each pair the mean of the
+                /// squares of (E_b(y) - E_b(x)) / dist over the faces of the cell along a (y the neighbour there, its
+                /// E_b the lagged face-difference field, see set_face_difference_field) and the two faces along b,
+                /// symmetrized in a and b. On a uniform grid these are the four plaquettes (f_x - f_{x+s e_a} -
+                /// f_{x+t e_b} + f_{x+s e_a+t e_b}) / h^2, and with the compact diagonal (get_laplacian_components) the
+                /// sum over the box of (D^2 f)^2 - sum_ab f_ab^2 is zero (summation by parts), as in the continuum
+                /// where it is a total derivative (DGP, Galileons). Across refinement boundaries this holds only
+                /// approximately. Needs set_gradient_field(true) and set_face_difference_field(true)
+                double get_plaquette_squares(int level, IndexInt i) const;
                 /// The gradient of f in a cell (centred, from the face neighbours)
                 Vec get_gradient(int level, IndexInt i) const {
                     const auto & F = _fields[level];
@@ -1262,6 +1282,110 @@ namespace FML {
                         G[i] = cell_gradient(level, i, Fl.f, Fl.fghost, false, _limit_coarse_fine_gradient);
                 }
                 L.grid.communicate_ghosts(G, GG);
+                // The face differences (the coarse ghost values use the gradient above)
+                if (_gradient_all and _face_differences) {
+                    auto & E = _fields[level].fdiff;
+                    E.resize(L.grid.get_n_local());
+                    for (IndexInt i = 0; i < L.grid.get_n_local(); i++)
+                        E[i] = get_face_differences(level, i);
+                    L.grid.communicate_ghosts(E, _fields[level].fdiffghost);
+                }
+            }
+
+            template <int NDIM>
+            typename AMRMultiGridSolver<NDIM>::FaceVec AMRMultiGridSolver<NDIM>::get_face_differences(int level,
+                                                                                                   IndexInt i) const {
+                // As get_laplacian_components, face by face
+                const Level & L = geo(level);
+                const Fields & Fl = _fields[level];
+                const Cell & c = L.grid.get_cell(i);
+                const double h = Grid::get_cell_size(c.level);
+                const double fi = Fl.f[i];
+                FaceVec E{};
+                for (int d = 0; d < NDIM; d++) {
+                    for (int s = 0; s < 2; s++) {
+                        const Face F = L.face(i, 2 * d + s);
+                        double e = 0.0;
+                        switch (F.rel) {
+                        case FaceNeighbors::SAME:
+                            e = (value(Fl.f, Fl.fghost, F.nb[0]) - fi) / h;
+                            break;
+                        case FaceNeighbors::FINER: {
+                            double sum = 0.0;
+                            for (int j = 0; j < F.n; j++)
+                                sum += value(Fl.f, Fl.fghost, F.nb[j]) - fi;
+                            e = sum / F.n / (0.75 * h);
+                            break;
+                        }
+                        case FaceNeighbors::COARSER: {
+                            const IndexInt C = F.nb[0];
+                            const Vec & gC = C >= 0 ? grad(level)[C] : gradghost(level)[-1 - C];
+                            double ghost = value(Fl.f, Fl.fghost, C);
+                            for (int t = 0; t < NDIM and _coarse_fine_gradient; t++)
+                                if (t != d)
+                                    ghost += gC[t] * ((F.tbits >> t) & 1 ? 0.5 : -0.5) * h;
+                            e = (ghost - fi) / (1.5 * h);
+                            break;
+                        }
+                        default:
+                            e = (Fl.bcval[i * NFACE + 2 * d + s] - fi) / (0.5 * h);
+                        }
+                        E[2 * d + s] = e;
+                    }
+                }
+                return E;
+            }
+
+            template <int NDIM>
+            double AMRMultiGridSolver<NDIM>::get_plaquette_squares(int level, IndexInt i) const {
+                assert_mpi(_gradient_all and _face_differences,
+                           "AMRMultiGridSolver::get_plaquette_squares: needs set_gradient_field(true) and "
+                           "set_face_difference_field(true)");
+                const Level & L = geo(level);
+                const Fields & Fl = _fields[level];
+                const double h = Grid::get_cell_size(L.grid.get_cell(i).level);
+                auto Eof = [&](IndexInt r) -> const FaceVec & { return r >= 0 ? Fl.fdiff[r] : Fl.fdiffghost[-1 - r]; };
+                // The cell's own differences with the current f (the neighbours' are lagged within a sweep)
+                const FaceVec Ex = get_face_differences(level, i);
+                // Q(a, b): mean over the faces along a and the two faces along b of the squared plaquette difference
+                auto Q = [&](int a, int b) {
+                    double sum = 0.0;
+                    int count = 0;
+                    for (int s = 0; s < 2; s++) {
+                        const Face F = L.face(i, 2 * a + s);
+                        double Ey[2]{}, dist = h;
+                        switch (F.rel) {
+                        case FaceNeighbors::SAME:
+                            for (int t = 0; t < 2; t++)
+                                Ey[t] = Eof(F.nb[0])[2 * b + t];
+                            break;
+                        case FaceNeighbors::FINER:
+                            for (int j = 0; j < F.n; j++)
+                                for (int t = 0; t < 2; t++)
+                                    Ey[t] += Eof(F.nb[j])[2 * b + t] / F.n;
+                            dist = 0.75 * h;
+                            break;
+                        case FaceNeighbors::COARSER:
+                            for (int t = 0; t < 2; t++)
+                                Ey[t] = Eof(F.nb[0])[2 * b + t];
+                            dist = 1.5 * h;
+                            break;
+                        default:
+                            continue; // Boundary of the box: the other side only
+                        }
+                        for (int t = 0; t < 2; t++) {
+                            const double p = (Ey[t] - Ex[2 * b + t]) / dist;
+                            sum += p * p;
+                            count++;
+                        }
+                    }
+                    return count > 0 ? sum / count : 0.0;
+                };
+                double result = 0.0;
+                for (int a = 0; a < NDIM; a++)
+                    for (int b = a + 1; b < NDIM; b++)
+                        result += Q(a, b) + Q(b, a); // 2 * (Q(a,b) + Q(b,a)) / 2
+                return result;
             }
 
             template <int NDIM>
@@ -1721,7 +1845,8 @@ namespace FML {
                                    vector_bytes(F.bcval);
                     for (auto & e : F.ext)
                         m["fields"] += vector_bytes(e);
-                    m["gradients"] += vector_bytes(F.grad) + vector_bytes(F.gradghost);
+                    m["gradients"] += vector_bytes(F.grad) + vector_bytes(F.gradghost) + vector_bytes(F.fdiff) +
+                                      vector_bytes(F.fdiffghost);
                 }
                 m["gradients"] += vector_bytes(_grad) + vector_bytes(_gradghost);
                 m["fields"] += vector_bytes(_res_tmp) + vector_bytes(_rescoarse_tmp) + vector_bytes(_scopy_tmp);

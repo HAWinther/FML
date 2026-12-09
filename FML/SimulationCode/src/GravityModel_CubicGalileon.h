@@ -67,6 +67,7 @@ class GravityModelCubicGalileon final : public GravityModelScreened<NDIM> {
         mgsolver.set_ngs_steps(this->multigrid_nsweeps, this->multigrid_nsweeps, this->multigrid_nsweeps_first_step);
         mgsolver.set_epsilon(this->multigrid_solver_residual_convergence);
         mgsolver.set_relative_criterion(this->multigrid_relative_criterion);
+        mgsolver.set_cross_stencil(this->multigrid_dgp_cross_stencil);
         if (this->multigrid_previous_a > 0.0)
             mgsolver.set_previous_solution(this->multigrid_previous_solution);
         // In deep voids the equation has no real solution (1 + e < 0 for delta < -(1 - 2 eps - Omega_phi)^2 /

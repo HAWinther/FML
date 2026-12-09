@@ -334,6 +334,7 @@ $$\beta(a) = 1 + 2r_cH_0 E(a)\left(1 + \frac{1}{3}\frac{d\log E}{d\log a}\right)
 The exact field equation which the code can solve is given by
 $$\tilde{\nabla}^2 \tilde{\Phi}_F + \frac{2(r_cH_0)^2}{3\beta a^4}[(\tilde{\nabla}^2 \tilde{\Phi}_F)^2 - (\tilde{\nabla}_i\tilde{\nabla}_j \tilde{\Phi}_F)^2] = \frac{1}{3\beta} \cdot \frac{3}{2}\Omega_M a \delta_M$$
 and the total force is $\tilde{\nabla}\tilde{\Phi} + \tilde{\nabla}\tilde{\Phi}_F$.
+With <tt>multigrid_dgp_cross_stencil = "plaquette"</tt> the mixed derivatives of the nonlinear term use plaquette differences, which makes the discrete term an exact total derivative and removes a constant 0.2&ndash;0.6% suppression of $P(k)$ on the largest scales that the standard stencil gives (a discretisation artefact also seen in ECOSMOG, EFT-Ramses and MG-AREPO; see <a href="multigridsolver.php#DGPStencil" style="display: inline">the multigrid page</a>). This applies to the cubic Galileon and Horndeski too.
 The linear field equation is simply
 $$\tilde{\nabla}^2 \tilde{\Phi}_F = \frac{1}{3\beta} \cdot \frac{3}{2}\Omega_M a \delta_M$$
 so $\tilde{\Phi}_F = \frac{1}{3\beta} \tilde{\Phi}$ and the total force is just $\frac{G_{\rm eff}(a)}{G}$ times the newtonian force.

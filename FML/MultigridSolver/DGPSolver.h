@@ -7,9 +7,11 @@
 
 #include <array>
 #include <cmath>
+#include <cstdlib>
 #include <iostream>
 #include <limits>
 #include <stdexcept>
+#include <string>
 
 
 //======================================================================
@@ -73,6 +75,14 @@ class DGPSolverCosmology {
     /// solution in deep voids (QuasiStaticGravity_CubicGalileon.h; Barreira et al. 2013, arXiv:1306.3219, who also set
     /// the discriminant to zero there)
     bool allow_negative_discriminant{false};
+    /// The stencil of the mixed derivatives phi_ij^2 (i != j) in the nonlinear term. standard (false): the wide
+    /// two-step central differences of ECOSMOG. plaquette (true): the mean of the squares of the four one-sided
+    /// (plaquette) differences; with the compact phi_ii the discrete nonlinear term is then an exact total derivative
+    /// (sum over the box = 0) like the continuum one. The standard stencil gives it a non-zero mean that suppresses
+    /// P(k) by a constant 0.2-0.6% on the largest scales (Documentation, sec. on DGP). Set with set_cross_stencil;
+    /// the default can be changed with the environment variable FML_DGP_CROSS_STENCIL=plaquette
+    bool plaquette_cross{std::getenv("FML_DGP_CROSS_STENCIL") != nullptr and
+                         std::string(std::getenv("FML_DGP_CROSS_STENCIL")) == "plaquette"};
     long long last_n_negative_discriminant{0};
 
     /// A previous solution (real space, same grid) to start from (warm start)
@@ -103,6 +113,14 @@ class DGPSolverCosmology {
 
     /// Allow a negative discriminant of the equation (set to zero there) instead of stopping
     void set_allow_negative_discriminant(bool allow) { allow_negative_discriminant = allow; }
+    /// The stencil of the mixed derivatives in the nonlinear term: "standard" or "plaquette" (exact total derivative)
+    void set_cross_stencil(const std::string & stencil) {
+        if (stencil != "standard" and stencil != "plaquette")
+            throw std::runtime_error("[DGPSolverCosmology] Unknown cross stencil " + stencil +
+                                     " (options: standard, plaquette)");
+        plaquette_cross = stencil == "plaquette";
+    }
+    std::string get_cross_stencil() const { return plaquette_cross ? "plaquette" : "standard"; }
     /// The number of cells of the last solve where the discriminant was negative (with allow_negative_discriminant)
     long long get_number_of_negative_discriminant_cells() const { return last_n_negative_discriminant; }
 
@@ -326,8 +344,30 @@ class DGPSolverCosmology {
                 //======================================================================
                 const double w = 1.0 / 3.0;
                 const double laplacian = phi_xx + phi_yy + phi_zz;
-                const double cross = phi_xx * phi_xx + phi_yy * phi_yy + phi_zz * phi_zz +
-                                     2.0 * (phi_xy * phi_xy + phi_yz * phi_yz + phi_zx * phi_zx);
+                double cross = phi_xx * phi_xx + phi_yy * phi_yy + phi_zz * phi_zz +
+                               2.0 * (phi_xy * phi_xy + phi_yz * phi_yz + phi_zx * phi_zx);
+                if constexpr (NDIM == 3) {
+                    if (plaquette_cross) {
+                        // phi_ij^2 (i != j) as the mean of the squares of the four one-sided (plaquette) differences
+                        // D^s_i D^t_j phi. With the compact phi_ii this makes sum_x [(D^2 phi)^2 - sum_ij phi_ij^2]
+                        // vanish identically (summation by parts), i.e. the discrete Vainshtein term is a total
+                        // derivative like the continuum (nabla^2 phi)^2 - (nabla_i nabla_j phi)^2 = d_i d_j T_ij.
+                        // Same 27 cells; the Newton derivative below stays that of the Laplacian (the plaquettes'
+                        // dependence on the centre cell is not included in it)
+                        auto F = [&](int off) { return sol->get_Field(level, cube_index_list[MID + off]); };
+                        auto plaq = [&](int di, int dj) {
+                            double sum = 0.0;
+                            for (int s : {-1, 1})
+                                for (int t : {-1, 1}) {
+                                    const double d = phi - F(s * di) - F(t * dj) + F(s * di + t * dj);
+                                    sum += d * d;
+                                }
+                            return 0.25 * sum / (h * h * h * h);
+                        };
+                        cross = phi_xx * phi_xx + phi_yy * phi_yy + phi_zz * phi_zz +
+                                2.0 * (plaq(1, NDIM) + plaq(NDIM, NDIM2) + plaq(NDIM2, 1));
+                    }
+                }
                 const double sigma = (cross + OmegaM * a * alpha_DGP / beta_DGP * delta - w * laplacian * laplacian);
                 double disc = 1.0 + 4.0 * (1 - w) * sigma / (alpha_DGP * alpha_DGP);
 

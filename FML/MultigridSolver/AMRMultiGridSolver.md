@@ -21,6 +21,7 @@ auto force = solver.get_solution_gradient();     // D phi per leaf
 
 The equation is written as `L(f) = 0`, returning `L` and `dL/df` in a cell, as for `MultiGridSolver`. Helpers:
 `get_field`, `get_laplacian`, `get_laplacian_components` (per axis), `get_hessian` (needs `set_gradient_field(true)`),
+`get_face_differences`, `get_plaquette_squares` (also needs `set_face_difference_field(true)`),
 `get_gradient`, `get_external_field`, `get_position`, `get_cell_size`, `get_cell`.
 Level 0 is the grid, higher levels are coarser. Settings: `set_epsilon`, `set_maxsteps`, `set_ngs_sweeps(pre, post,
 first)`, `set_coarsest_solve(reduction, max_sweeps)`, `set_convergence_criterion_residual` (absolute residual instead
@@ -85,6 +86,14 @@ non-negative neighbour weights and a positive field stays positive).
   `(f[+,+] - f[+,-] - f[-,+] + f[-,-]) / 4h^2` stencil. The gradient field is computed (and its ghosts exchanged)
   before each sweep, so the mixed terms are lagged within a sweep (red-black ordering stays valid; the result does
   not depend on the number of tasks).
+- **Plaquette mixed derivatives** (`get_plaquette_squares`, with `set_face_difference_field(true)`). Each cell keeps
+  its one-sided face differences `E[2d+s] = (f_face - f) / dist` (as in the Laplacian, so `(E[2d] + E[2d+1]) / h`
+  is its component along d), lagged like the gradient field. The sum over a != b of `f_ab^2` is the mean of
+  `((E_b(y) - E_b(x)) / dist)^2` over the face neighbours y along a and the two faces along b, symmetrized in a and
+  b: on a uniform grid the four plaquettes `(f_x - f_{x+s e_a} - f_{x+t e_b} + f_{x+s e_a+t e_b}) / h^2` (centre, face
+  and edge cells). With the compact diagonal, `(D^2 f)^2 - sum_ab f_ab^2` then sums to zero over a uniform periodic
+  grid (a total derivative, as in the continuum); across refinement boundaries only approximately. Used by
+  `AMRDGPSolverCosmology::set_cross_stencil("plaquette")` (see DGPSolver.h and the book).
 
 ## DGP (AMRDGPSolver.h)
 
@@ -98,6 +107,7 @@ non-negative neighbour weights and a positive field stays positive).
 AMRDGPSolverCosmology<3> dgp(OmegaM, rcH0, beta, H0Box, verbose);
 dgp.set_epsilon(1e-6);
 dgp.set_relative_criterion(true);
+dgp.set_cross_stencil("plaquette");   // optional: no k^0 artefact of the standard mixed stencil (see DGPSolver.h)
 std::vector<double> phi;
 std::vector<std::array<double, 3>> force;   // optional: D(phi) per leaf
 dgp.solve(a, grid, delta, phi, &force);

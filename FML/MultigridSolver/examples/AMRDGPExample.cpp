@@ -3,6 +3,7 @@
 #include <FML/MultigridSolver/AMRDGPSolver.h>
 
 #include <iomanip>
+#include <string>
 
 //==========================================================================================
 // The DGP fifth force on an adaptively refined grid (AMRDGPSolverCosmology) for a spherical,
@@ -49,7 +50,7 @@ struct Result {
     int vcycles;
 };
 
-Result run(int levelmin, int levelmax, double refine_radius, bool verbose) {
+Result run(int levelmin, int levelmax, double refine_radius, bool verbose, std::string stencil = "standard") {
     Grid grid(levelmin, levelmax, true);
     for (int pass = 0; pass < levelmax - levelmin; pass++) {
         for (IndexInt i = 0; i < grid.get_n_local(); i++)
@@ -67,6 +68,7 @@ Result run(int levelmin, int levelmax, double refine_radius, bool verbose) {
     AMRDGPSolverCosmology<NDIM> dgp(OmegaM, rcH0, beta, H0Box, verbose);
     dgp.set_epsilon(1e-9);
     dgp.set_relative_criterion(true);
+    dgp.set_cross_stencil(stencil);
     std::vector<double> phi;
     std::vector<Vec> force;
     auto result = dgp.solve(a_scale, grid, delta, phi, &force);
@@ -127,6 +129,17 @@ int main() {
     if (FML::ThisTask == 0)
         std::cout << "Convergence order when refining every level by one: " << order << "\n";
     if (amr.rms > 1.5 * fine.rms or order < 1.7 or amr.rms > 0.02)
+        nfail++;
+
+    // The plaquette stencil of the mixed derivatives in the nonlinear term (see DGPSolver.h): also second order
+    auto pamr = run(lmin, lmax, refine_radius, false, "plaquette");
+    auto pamr2 = run(lmin + 1, lmax + 1, refine_radius, false, "plaquette");
+    print("AMR plaquette (" + std::to_string(lmin) + "-" + std::to_string(lmax) + ")", pamr);
+    print("AMR plaquette (" + std::to_string(lmin + 1) + "-" + std::to_string(lmax + 1) + ")", pamr2);
+    const double porder = std::log2(pamr.rms / pamr2.rms);
+    if (FML::ThisTask == 0)
+        std::cout << "Convergence order with the plaquette stencil: " << porder << "\n";
+    if (porder < 1.7 or pamr.rms > 0.02)
         nfail++;
 
     if (FML::ThisTask == 0)

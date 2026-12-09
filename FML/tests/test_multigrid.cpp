@@ -20,6 +20,8 @@
 #include <FML/MultigridSolver/MultiGridSolver.h>
 #include <FML/Units/Units.h>
 #ifdef USE_FFTW
+#include <FML/AdaptiveMPIGrid/AdaptiveMPIGrid.h>
+#include <FML/MultigridSolver/AMRDGPSolver.h>
 #include <FML/MultigridSolver/DGPSolver.h>
 #include <FML/MultigridSolver/DilatonSolver.h>
 #include <FML/MultigridSolver/FofrSolver.h>
@@ -30,6 +32,7 @@
 #include <iomanip>
 #include <iostream>
 #include <limits>
+#include <random>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -164,8 +167,152 @@ void test_termination_status() {
                 "coarse-grid nonfinite residual remains a failure even if final fine-grid residual is finite");
 }
 
+#ifdef USE_FFTW
+//==========================================================================================
+// The plaquette stencil on an adaptive grid (AMRMultiGridSolver::get_plaquette_squares, AMRDGPSolverCosmology)
+//==========================================================================================
+void test_amr_dgp_stencil() {
+    using AGrid = FML::GRID::AdaptiveMPIGrid<NDIM, double>;
+    using AMRSolver = FML::SOLVERS::AMRMULTIGRIDSOLVER::AMRMultiGridSolver<NDIM>;
+    using AIndex = FML::GRID::IndexInt;
+    auto refined_grid = [](int lmin, int lmax) {
+        AGrid grid(lmin, lmax, true);
+        for (int pass = 0; pass < lmax - lmin; pass++) {
+            for (AIndex i = 0; i < grid.get_n_local(); i++) {
+                const auto x = grid.get_cell_center(grid.get_cell(i));
+                double r2 = 0.0;
+                for (int d = 0; d < NDIM; d++)
+                    r2 += (x[d] - 0.4) * (x[d] - 0.4);
+                grid.set_flag(i, r2 < 0.2 * 0.2 ? AGrid::REFINE : AGrid::KEEP);
+            }
+            grid.adapt();
+            grid.load_balance();
+        }
+        return grid;
+    };
+    auto cell_noise = [](const AGrid & grid, AIndex i) {
+        const auto & c = grid.get_cell(i);
+        const auto x = grid.get_cell_center(c);
+        std::array<int, NDIM> k;
+        for (int d = 0; d < NDIM; d++)
+            k[d] = int(std::floor(x[d] * (1 << c.level))) + 1000 * c.level;
+        return noise(k);
+    };
+
+    // The volume mean of the discrete nonlinear term (D^2 f)^2 - sum_ab f_ab^2 of a random field over its rms, with
+    // the standard (get_hessian) and the plaquette mixed terms; and that the face differences give the Laplacian
+    auto term_means = [&](const AGrid & grid, double & mean_wide, double & mean_plaq, double & lap_error) {
+        AMRSolver sol(grid, -1, false);
+        sol.set_gradient_field(true);
+        sol.set_face_difference_field(true);
+        std::vector<double> f(grid.get_n_local());
+        for (AIndex i = 0; i < grid.get_n_local(); i++)
+            f[i] = cell_noise(grid, i);
+        sol.set_initial_guess(f);
+        sol.set_convergence_criterion_residual(true);
+        sol.set_epsilon(1.0);
+        sol.solve([](const AMRSolver &, int, AIndex) { return std::pair<double, double>{0.0, -1.0}; });
+        sol.get_residual(); // the gradient and face-difference fields of this f
+        double sw = 0.0, sp = 0.0, s2 = 0.0, vol = 0.0;
+        lap_error = 0.0;
+        for (AIndex i = 0; i < grid.get_n_local(); i++) {
+            const double v = std::ldexp(1.0, -NDIM * grid.get_cell(i).level);
+            const double h = sol.get_cell_size(0, i);
+            const auto H = sol.get_hessian(0, i);
+            const auto E = sol.get_face_differences(0, i);
+            double lap = 0.0, diag2 = 0.0, all2 = 0.0;
+            for (int a = 0; a < NDIM; a++) {
+                lap += H[a][a];
+                diag2 += H[a][a] * H[a][a];
+                for (int b = 0; b < NDIM; b++)
+                    all2 += H[a][b] * H[a][b];
+                lap_error = std::max(lap_error, std::abs((E[2 * a] + E[2 * a + 1]) / h - H[a][a]) / (std::abs(H[a][a]) + 1.0 / (h * h)));
+            }
+            const double ow = lap * lap - all2, op = lap * lap - diag2 - sol.get_plaquette_squares(0, i);
+            sw += v * ow;
+            sp += v * op;
+            s2 += v * ow * ow;
+            vol += v;
+        }
+        FML::SumOverTasks(&sw);
+        FML::SumOverTasks(&sp);
+        FML::SumOverTasks(&s2);
+        FML::SumOverTasks(&vol);
+        FML::MaxOverTasks(&lap_error);
+        const double rms = std::sqrt(s2 / vol);
+        mean_wide = sw / vol / rms;
+        mean_plaq = sp / vol / rms;
+    };
+    {
+        double mw, mp, le;
+        term_means(refined_grid(4, 4), mw, mp, le);
+        check_local(le < 1e-12 and std::abs(mp) < 1e-12 and mw > 0.3,
+                    "AMR uniform grid: box mean of the discrete nonlinear term / rms " + num(mw, 3) + " (standard), " +
+                        num(std::abs(mp), 3) + " (plaquette); face differences give the Laplacian to " + num(le, 3));
+        term_means(refined_grid(3, 5), mw, mp, le);
+        check_local(le < 1e-12 and std::abs(mp) < 0.1 * mw,
+                    "AMR refined grid (levels 3-5): box mean of the discrete nonlinear term / rms " + num(mw, 3) +
+                        " (standard), " + num(mp, 3) + " (plaquette, not exactly zero across refinement boundaries)");
+    }
+
+    // AMRDGPSolverCosmology on a uniform grid against DGPSolverCosmology (the same discretisation), both stencils
+    if (FML::NTasks == 1) {
+        const int level = 4, N = 1 << level;
+        const double OmegaM = 0.3, a = 1.0, rcH0 = 0.5, beta = 1.0 + 2.0 * rcH0 * (1.0 - 0.3 / 2.0), H0Box = 1.0;
+        auto delta_of = [&](const std::array<double, NDIM> & x, const std::array<int, NDIM> & k) {
+            double r2 = 0.0;
+            for (int d = 0; d < NDIM; d++)
+                r2 += (x[d] - 0.5) * (x[d] - 0.5);
+            const double s2 = 0.12 * 0.12;
+            return 2.0 * std::exp(-r2 / (2 * s2)) * (3.0 - r2 / s2) + 0.3 * noise(k);
+        };
+        AGrid grid = refined_grid(level, level);
+        std::vector<double> delta(grid.get_n_local());
+        std::vector<std::array<int, NDIM>> coord(grid.get_n_local());
+        FML::GRID::FFTWGrid<NDIM> delta_u(N, 1, 1);
+        for (AIndex i = 0; i < grid.get_n_local(); i++) {
+            const auto x = grid.get_cell_center(grid.get_cell(i));
+            for (int d = 0; d < NDIM; d++)
+                coord[i][d] = int(std::floor(x[d] * N));
+            delta[i] = delta_of(x, coord[i]);
+            delta_u.set_real(coord[i], delta[i]);
+        }
+        for (std::string stencil : {"standard", "plaquette"}) {
+            AMRDGPSolverCosmology<NDIM> amr(OmegaM, rcH0, beta, H0Box, false);
+            amr.set_cross_stencil(stencil);
+            amr.set_epsilon(1e-10);
+            std::vector<double> phi;
+            const auto res = amr.solve(a, grid, delta, phi);
+            DGPSolverCosmology<NDIM> uni(OmegaM, rcH0, beta, H0Box, false);
+            uni.set_cross_stencil(stencil);
+            uni.set_epsilon(1e-10);
+            FML::GRID::FFTWGrid<NDIM> phi_u;
+            uni.solve(a, delta_u, phi_u);
+            double ma = 0.0, mu = 0.0;
+            const double n = double(phi.size());
+            for (size_t i = 0; i < phi.size(); i++) {
+                ma += phi[i] / n;
+                mu += phi_u.get_real(coord[i]) / n;
+            }
+            double d2 = 0.0, p2 = 0.0;
+            for (size_t i = 0; i < phi.size(); i++) {
+                const double pu = phi_u.get_real(coord[i]) - mu;
+                d2 += std::pow(phi[i] - ma - pu, 2);
+                p2 += pu * pu;
+            }
+            check_local(res.converged() and amr.get_cross_stencil() == stencil and d2 < 1e-10 * p2,
+                        "AMRDGPSolverCosmology (" + stencil + ") on a uniform grid = DGPSolverCosmology to " +
+                            num(std::sqrt(d2 / p2), 3) + " (rms)");
+        }
+    }
+}
+#endif
+
 int main() {
     test_termination_status();
+#ifdef USE_FFTW
+    test_amr_dgp_stencil();
+#endif
     const int N = 32;
 
     // 1. Derivatives
@@ -752,6 +899,87 @@ int main() {
                 for (auto && ri : phi.get_real_range(islice, islice + 1))
                     finite = finite and std::isfinite(phi.get_real_from_index(ri));
             check_local(finite, "DGP rc H0 = 1 with a halo: finite solution");
+
+            // The plaquette stencil of the mixed derivatives: converges to nearly the same field
+            FML::GRID::FFTWGrid<NDIM> phi_plaq;
+            DGPSolverCosmology<NDIM> solver_plaq(0.3, rcH0, beta, H0Box, false);
+            solver_plaq.set_epsilon(1e-8);
+            solver_plaq.set_maxsteps(30);
+            solver_plaq.set_cross_stencil("plaquette");
+            solver_plaq.solve(a, delta, phi_plaq);
+            double diff2 = 0.0, norm2 = 0.0;
+            finite = true;
+            for (int islice = 0; islice < phi.get_local_nx(); islice++)
+                for (auto && ri : phi.get_real_range(islice, islice + 1)) {
+                    const double p0 = phi.get_real_from_index(ri), p1 = phi_plaq.get_real_from_index(ri);
+                    finite = finite and std::isfinite(p1);
+                    diff2 += (p1 - p0) * (p1 - p0);
+                    norm2 += p0 * p0;
+                }
+            FML::SumOverTasks(&diff2);
+            FML::SumOverTasks(&norm2);
+            check_local(finite and solver_plaq.get_cross_stencil() == "plaquette" and diff2 < 0.01 * norm2,
+                        "DGP with the plaquette cross stencil: finite, within " + num(std::sqrt(diff2 / norm2), 3) +
+                            " (rms) of the standard stencil");
+            bool threw = false;
+            try {
+                solver_plaq.set_cross_stencil("wide");
+            } catch (const std::runtime_error &) {
+                threw = true;
+            }
+            check_local(threw, "DGP: an unknown cross stencil throws");
+        }
+
+        // 7. The discrete Vainshtein term (D^2 phi)^2 - sum_ij phi_ij^2 summed over a periodic box: zero with the
+        //    compact phi_ii and the plaquette phi_ij^2 (summation by parts), not with the wide phi_ij of ECOSMOG
+        //    (the k^0 artefact behind the constant large-scale P(k) offset, see DGPSolver.h)
+        if (FML::NTasks == 1) {
+            const int n = 16;
+            std::vector<double> f(n * n * n);
+            std::mt19937 gen(1234);
+            std::normal_distribution<double> gauss(0.0, 1.0);
+            for (auto & v : f)
+                v = gauss(gen);
+            auto F = [&](int i, int j, int k) { return f[((i + n) % n) * n * n + ((j + n) % n) * n + (k + n) % n]; };
+            double sum_wide = 0.0, sum_plaq = 0.0, sum2 = 0.0;
+            for (int i = 0; i < n; i++)
+                for (int j = 0; j < n; j++)
+                    for (int k = 0; k < n; k++) {
+                        const int e[3][3] = {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}};
+                        auto G = [&](int d1, int s1, int d2, int s2) {
+                            return F(i + s1 * e[d1][0] + s2 * e[d2][0], j + s1 * e[d1][1] + s2 * e[d2][1],
+                                     k + s1 * e[d1][2] + s2 * e[d2][2]);
+                        };
+                        const double c = F(i, j, k);
+                        double lap = 0.0, diag2 = 0.0, wide = 0.0, plaq = 0.0;
+                        for (int d = 0; d < 3; d++) {
+                            const double pdd = G(d, 1, d, 0) + G(d, -1, d, 0) - 2.0 * c;
+                            lap += pdd;
+                            diag2 += pdd * pdd;
+                        }
+                        for (int d1 = 0; d1 < 3; d1++)
+                            for (int d2 = d1 + 1; d2 < 3; d2++) {
+                                const double w = 0.25 * (G(d1, 1, d2, 1) + G(d1, -1, d2, -1) - G(d1, 1, d2, -1) -
+                                                         G(d1, -1, d2, 1));
+                                wide += 2.0 * w * w;
+                                double q = 0.0;
+                                for (int s : {-1, 1})
+                                    for (int t : {-1, 1}) {
+                                        const double d = c - G(d1, s, d2, 0) - G(d2, t, d1, 0) + G(d1, s, d2, t);
+                                        q += d * d;
+                                    }
+                                plaq += 2.0 * 0.25 * q;
+                            }
+                        const double o_wide = lap * lap - diag2 - wide;
+                        const double o_plaq = lap * lap - diag2 - plaq;
+                        sum_wide += o_wide;
+                        sum_plaq += o_plaq;
+                        sum2 += o_wide * o_wide;
+                    }
+            const double npts = double(n) * n * n, rms = std::sqrt(sum2 / npts);
+            check_local(std::abs(sum_plaq / npts) < 1e-12 * rms and sum_wide / npts > 0.3 * rms,
+                        "DGP: box mean of the discrete nonlinear term / rms: " + num(sum_wide / npts / rms, 3) +
+                            " (wide stencil), " + num(std::abs(sum_plaq / npts) / rms, 3) + " (plaquette)");
         }
     }
 #endif

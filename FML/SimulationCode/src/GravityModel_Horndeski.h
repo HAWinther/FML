@@ -80,6 +80,7 @@ class GravityModelHorndeski final : public GravityModelScreened<NDIM> {
         mgsolver.set_ngs_steps(this->multigrid_nsweeps, this->multigrid_nsweeps, this->multigrid_nsweeps_first_step);
         mgsolver.set_epsilon(this->multigrid_solver_residual_convergence);
         mgsolver.set_relative_criterion(this->multigrid_relative_criterion);
+        mgsolver.set_cross_stencil(this->multigrid_dgp_cross_stencil);
         if (this->multigrid_previous_a > 0.0)
             mgsolver.set_previous_solution(this->multigrid_previous_solution);
         mgsolver.set_allow_negative_discriminant(true);
