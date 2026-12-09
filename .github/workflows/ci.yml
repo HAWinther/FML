@@ -1,6 +1,7 @@
 # Build the library examples, run the library and module tests and build SimulationCode on every push and pull
 # request. Four jobs run in parallel (each with its own compiler cache); the tests run on 1 and 4 MPI tasks. The
-# nightly workflow (nightly.yml) adds 2 tasks, the Einstein-Boltzmann solver's tests and the long SimulationCode checks
+# nightly workflow (nightly.yml) adds 2 tasks, the long module tests (Einstein-Boltzmann solver, StepFromBigBang,
+# TreePMCode) and the long SimulationCode checks
 name: CI
 
 # Only for pushes to master and pull requests into master (pushes to other branches do not start it). Not for changes to documentation only (markdown files, the book and the website); PARAMETERS.md is checked
@@ -76,12 +77,13 @@ jobs:
       - uses: ./.github/actions/setup
         with:
           cache-key: module-tests
-      # Every FML/*/tests directory except the Einstein-Boltzmann solver's (~15 min: nightly) and Analysis and
-      # SnapshotAnalyzer (run with CGAL and HDF5 in the analysis-and-simulation job)
+      # Every FML/*/tests directory except the long ones, which run in the nightly workflow (nightly.yml): the
+      # Einstein-Boltzmann solver's (~15 min), StepFromBigBang's (~18 min) and TreePMCode's (~13 min). Analysis and
+      # SnapshotAnalyzer run with CGAL and HDF5 in the analysis-and-simulation job
       - name: Module tests (1 and 4 MPI tasks)
         run: |
-          NP_LIST="1 4" .github/ci/run_module_tests.sh Cosmology/EinsteinBoltzmannSolver/tests Analysis/tests \
-            SnapshotAnalyzer/tests
+          NP_LIST="1 4" .github/ci/run_module_tests.sh Cosmology/EinsteinBoltzmannSolver/tests \
+            StepFromBigBang/tests TreePMCode/tests Analysis/tests SnapshotAnalyzer/tests
 
       - name: Single-precision arbitrary-order LPT references
         run: |
