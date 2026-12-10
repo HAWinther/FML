@@ -1,6 +1,6 @@
 //==========================================================================================
 //
-// AMRNBody: a simple AMR N-body code for LCDM, symmetron, dilaton and coupled quintessence / the Fading Dark Sector
+// AMRNBody: a simple AMR N-body code for LCDM, symmetron, dilaton, f(R) and coupled quintessence / the Fading Dark Sector
 // (see AMRNBody.h and README.md)
 //
 //   1. 2LPT initial conditions (FML NBodyInitialConditions) from a linear P(k) at z = 0
@@ -536,6 +536,11 @@ int main(int argc, char ** argv) {
     par.dilaton_xi = pf.get("dilaton_xi", 1e-3);
     par.dilaton_epsilon = pf.get("dilaton_epsilon", 1e-6);
     par.dilaton_start_redshift = pf.get("dilaton_start_redshift", 4.0);
+    par.fofr_fR0 = pf.get("fofr_fR0", 1e-5);
+    par.fofr_n = pf.get("fofr_n", 1.0);
+    par.fofr_epsilon = pf.get("fofr_epsilon", 1e-6);
+    par.fofr_start_redshift = pf.get("fofr_start_redshift", -1.0);
+    par.fofr_screened_cutoff = pf.get("fofr_screened_cutoff", 0.0);
     par.OmegaB = OmegaB;
     if (par.gravity_model == "CoupledQuintessence") {
         par.cq_lambda = pf.get("cq_lambda", 0.5);

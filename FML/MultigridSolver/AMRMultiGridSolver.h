@@ -206,6 +206,10 @@ namespace FML {
 
                 /// The unknowns of a partial solve (built on first use and cached; collective on first use)
                 const ActiveSet & active_set(int min_active_level) const;
+                /// The unknowns of a partial solve for any set of unknown leaves (unknown[i] != 0 for local leaf i;
+                /// collective, not cached). As for active_set(min_active_level), a coarse cell is an unknown only if
+                /// all the leaves it contains are
+                ActiveSet make_active_set(const std::vector<char> & unknown) const;
 
                 /// Print the levels (collective, prints on task 0)
                 void info() const;
@@ -320,6 +324,7 @@ namespace FML {
                 bool _use_residual_criterion = false; // Residual < eps (true) or residual / initial < eps (false)
                 bool _coarse_fine_gradient = true;    // Ghost value across coarse/fine faces with the coarse gradient
                 bool _limit_coarse_fine_gradient = false; // That gradient limited (minmod)
+                int _coarsest_solve_level = -1; // The V-cycles stop at the level whose finest cells are at this level
                 bool _subtract_mean = false;          // Solve L(f) = <L(f)> (equations that fix f up to a constant)
                 bool _gradient_all = false;           // Keep the gradient of f in every cell (for get_hessian)
                 bool _face_differences = false; // Keep the face differences in every cell (for get_plaquette_squares)
@@ -331,6 +336,7 @@ namespace FML {
                 // Partial solve (solve(eq, min_active_level)): see AMRMultiGridHierarchy::ActiveSet. _as is the set
                 // in use (nullptr: a full solve)
                 const ActiveSet * _as{nullptr};
+                std::unique_ptr<ActiveSet> _mask_as; // The set of the last solve(eq, unknown)
                 bool _coarse_consistent{false}; // f on the coarse levels is the restriction of f on level 0
                 bool is_active(int level, IndexInt i) const { return _as == nullptr or _as->act[level][i]; }
                 bool partial() const { return _as != nullptr; }
@@ -376,6 +382,9 @@ namespace FML {
                 void update_gradients(int level);
                 double newton_update(int level, IndexInt i);
                 void gauss_seidel(int level, int nsweeps);
+                // Relax these cells ([color][0: boundary, 1: interior]) instead of the level's relax lists
+                using RelaxLists = std::array<std::array<std::vector<typename Hierarchy::LocalIndex>, 2>, 2>;
+                void gauss_seidel(int level, int nsweeps, const RelaxLists * cells);
                 double compute_residual(int level, std::vector<double> & res);
                 double norm(int level, const std::vector<double> & res) const;
                 void solve_coarsest(int level);
@@ -437,6 +446,23 @@ namespace FML {
                 /// f > 0 with large contrasts (the dilaton). With set_gradient_field(true) get_hessian uses the
                 /// limited gradient too
                 void set_coarse_fine_limiter(bool limit) { _limit_coarse_fine_gradient = limit; }
+                /// Stop the V-cycles at the multigrid level whose finest cells are at this refinement level (or the
+                /// level 0 grid, if it is coarser): that level is solved by Gauss-Seidel sweeps as the coarsest one
+                /// (residual reduced by set_coarsest_solve). -1 (default): all the levels of the hierarchy. For
+                /// equations with a mass term m^2 f (a screened scalar with a short Compton wavelength): on grids with
+                /// cells much larger than 1/m the operator is dominated by the mass term, the sweeps alone damp the
+                /// error there, and the coarse corrections of such grids (which cannot represent the fine problem when
+                /// the field has deep wells) can make the V-cycles stall (seen for f(R), AMRFofrSolver.h). Changing it
+                /// needs no new hierarchy (e.g. AMRCode's solvers share one)
+                void set_coarsest_solve_level(int refinement_level) { _coarsest_solve_level = refinement_level; }
+                /// The multigrid level the V-cycles stop at (see set_coarsest_solve_level)
+                int get_coarsest_vcycle_level() const {
+                    int bottom = get_n_levels() - 1;
+                    if (_coarsest_solve_level >= 0)
+                        while (bottom > 0 and geo(bottom).lfine < _coarsest_solve_level)
+                            bottom--;
+                    return bottom;
+                }
                 /// For equations with L(f + const) = L(f) on a periodic grid (Poisson-like, DGP): a discretized
                 /// non-linear term does not have exactly zero mean, so there is no exact solution. With this we solve
                 /// L(f) = c instead, c the volume weighted mean of L - S on each level (as in MultiGridSolver)
@@ -468,6 +494,11 @@ namespace FML {
                 /// V-cycles reducing the residual by less than 0.8) without converging; do a full solve in that case.
                 /// (A coarse operator that knows where the boundary is, Guillet & Teyssier 2011, would fix this)
                 SolveResult solve(const AMREquation<NDIM> & equation, int min_active_level);
+                /// Partial solve with any set of unknown leaves (unknown[i] != 0 for local leaf i; the others keep their
+                /// values and act as Dirichlet values, as in solve(eq, min_active_level)), e.g. to leave out the leaves
+                /// of screened regions (Barreira, Bose & Li 2015, arXiv:1511.08200; AMRFofrSolver.h). The set is built
+                /// for this call (collective; not cached). All leaves unknown: a full solve
+                SolveResult solve(const AMREquation<NDIM> & equation, const std::vector<char> & unknown);
                 SolveResult get_solve_result() const { return _last_result; }
 
                 /// The solution on the grid (per local leaf, same indices as the grid given to the constructor)
@@ -901,7 +932,18 @@ namespace FML {
                 auto it = _active_sets.find(min_active_level);
                 if (it != _active_sets.end())
                     return it->second;
-                // Level 0: the leaves at or above min_active_level. Coarser levels: the cells made only of them (the
+                std::vector<char> unknown(_levels[0].grid.get_n_local());
+                for (IndexInt i = 0; i < IndexInt(unknown.size()); i++)
+                    unknown[i] = _levels[0].grid.get_cell(i).level >= min_active_level;
+                return _active_sets.emplace(min_active_level, make_active_set(unknown)).first->second;
+            }
+
+            template <int NDIM>
+            typename AMRMultiGridHierarchy<NDIM>::ActiveSet
+            AMRMultiGridHierarchy<NDIM>::make_active_set(const std::vector<char> & unknown) const {
+                assert_mpi(unknown.size() == size_t(_levels[0].grid.get_n_local()),
+                           "AMRMultiGridHierarchy::make_active_set: unknown has the wrong size");
+                // Level 0: the unknown leaves. Coarser levels: the cells made only of them (the
                 // volume average of the indicator is 1). A coarse cell that also contains fixed leaves is fixed too:
                 // relaxing it would treat the whole cell as free with its boundary a coarse cell away, while the
                 // fixed values are inside it, which over-corrects thin unknown regions (and can diverge)
@@ -918,7 +960,7 @@ namespace FML {
                 A.lpairs.resize(nl);
                 std::vector<double> ind(_levels[0].grid.get_n_local()), indc;
                 for (IndexInt i = 0; i < IndexInt(ind.size()); i++)
-                    ind[i] = _levels[0].grid.get_cell(i).level >= min_active_level ? 1.0 : 0.0;
+                    ind[i] = unknown[i] ? 1.0 : 0.0;
                 const std::vector<double> ind0 = ind;
                 std::vector<long long> nact(nl, 0);
                 for (size_t l = 0; l < nl; l++) {
@@ -983,7 +1025,7 @@ namespace FML {
                 for (size_t l = 0; l < nl; l++)
                     if (nact[l] > 0)
                         A.top = int(l);
-                return _active_sets.emplace(min_active_level, std::move(A)).first->second;
+                return A;
             }
 
             template <int NDIM>
@@ -1552,6 +1594,11 @@ namespace FML {
 
             template <int NDIM>
             void AMRMultiGridSolver<NDIM>::gauss_seidel(int level, int nsweeps) {
+                gauss_seidel(level, nsweeps, nullptr);
+            }
+
+            template <int NDIM>
+            void AMRMultiGridSolver<NDIM>::gauss_seidel(int level, int nsweeps, const RelaxLists * cells) {
                 // Red-black Newton-Gauss-Seidel over the relaxed cells. The ghost exchange after each color is
                 // overlapped with the interior cells. Assumes (and leaves) the ghosts of f up to date.
                 const auto & L = geo(level);
@@ -1559,8 +1606,10 @@ namespace FML {
                 for (int sweep = 0; sweep < nsweeps; sweep++) {
                     update_gradients(level);
                     for (int color = 0; color < 2; color++) {
-                        const auto & boundary = _as ? _as->relax[level][color][0] : L.relax[color][0];
-                        const auto & interior = _as ? _as->relax[level][color][1] : L.relax[color][1];
+                        const auto & boundary =
+                            cells ? (*cells)[color][0] : (_as ? _as->relax[level][color][0] : L.relax[color][0]);
+                        const auto & interior =
+                            cells ? (*cells)[color][1] : (_as ? _as->relax[level][color][1] : L.relax[color][1]);
                         for (auto i : boundary)
                             newton_update(level, i);
                         auto h = L.grid.begin_communicate_ghosts(Fl.f, Fl.fghost);
@@ -1629,9 +1678,35 @@ namespace FML {
                 const double r0 = compute_residual(level, res);
                 if (r0 == 0.0)
                     return;
+                // A level above the coarsest of the hierarchy (set_coarsest_solve_level) relaxes only its finest cells
+                // in a V-cycle (the others are relaxed on the coarser levels): here it is the bottom, so relax all its
+                // cells (the unknowns in a partial solve)
+                RelaxLists all;
+                const bool bottom_above_coarsest = level < (_as ? _as->top : get_n_levels() - 1);
+                if (bottom_above_coarsest) {
+                    const auto & g = geo(level).grid;
+                    std::vector<char> is_boundary(g.get_n_local(), 0);
+                    for (auto i : g.get_boundary_cells())
+                        is_boundary[i] = 1;
+                    auto add = [&](IndexInt i) {
+                        // The red-black colour of the cell (as in the hierarchy)
+                        const auto & c = g.get_cell(i);
+                        int color = 0;
+                        for (int d = 0; d < NDIM; d++)
+                            color += int(c.anchor[d] >> (Grid::LMAX - c.level));
+                        all[color & 1][is_boundary[i] ? 0 : 1].push_back(typename Hierarchy::LocalIndex(i));
+                    };
+                    if (_as) {
+                        for (auto i : _as->act_list[level])
+                            add(i);
+                    } else {
+                        for (IndexInt i = 0; i < g.get_n_local(); i++)
+                            add(i);
+                    }
+                }
                 const int check_every = 5;
                 for (int sweep = 0; sweep < _ngs_coarsest_max; sweep += check_every) {
-                    gauss_seidel(level, check_every);
+                    gauss_seidel(level, check_every, bottom_above_coarsest ? &all : nullptr);
                     const double r = compute_residual(level, res);
                     if (r < _coarsest_reduction * r0 or not std::isfinite(r))
                         break;
@@ -1726,7 +1801,7 @@ namespace FML {
 
             template <int NDIM>
             void AMRMultiGridSolver<NDIM>::vcycle(int level) {
-                if (level == (_as ? _as->top : get_n_levels() - 1)) {
+                if (level == std::min(_as ? _as->top : get_n_levels() - 1, get_coarsest_vcycle_level())) {
                     solve_coarsest(level);
                     return;
                 }
@@ -1828,6 +1903,29 @@ namespace FML {
                     refresh_coarse_levels(true);
                 }
                 _as = &A;
+                auto result = solve_impl(equation);
+                refresh_coarse_levels(false);
+                return result;
+            }
+
+            template <int NDIM>
+            SolveResult AMRMultiGridSolver<NDIM>::solve(const AMREquation<NDIM> & equation,
+                                                        const std::vector<char> & unknown) {
+                const IndexInt n = geo(0).grid.get_n_local();
+                assert_mpi(unknown.size() == size_t(n), "AMRMultiGridSolver::solve: unknown has the wrong size");
+                long long nfixed = 0;
+                for (IndexInt i = 0; i < n; i++)
+                    nfixed += unknown[i] ? 0 : 1;
+                FML::SumOverTasks(&nfixed);
+                if (nfixed == 0)
+                    return solve(equation);
+                _as = nullptr;
+                _mask_as = std::make_unique<ActiveSet>(_h->make_active_set(unknown));
+                if (not _coarse_consistent) {
+                    geo(0).grid.communicate_ghosts(_fields[0].f, _fields[0].fghost);
+                    refresh_coarse_levels(true);
+                }
+                _as = _mask_as.get();
                 auto result = solve_impl(equation);
                 refresh_coarse_levels(false);
                 return result;

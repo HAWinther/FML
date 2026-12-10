@@ -30,7 +30,7 @@
 /// with prefac = 0.5 a^4 R(a) c^2 / (3 H0^2) (LCDM: 0.5 OmegaM a^4 (a^-3 + 4 OmegaL / OmegaM)). Two field variables
 /// (set_method):
 ///
-///  "sqrt" (fiducial): PhiF = u^2 (Bose, Hellwing & Li 2017) with D^2 PhiF the standard Laplacian of PhiF. For n = 1
+///  "sqrt" (fiducial): PhiF = u^2 (Bose, Li, Barreira et al. 2017, arXiv:1611.09375) with D^2 PhiF the standard Laplacian of PhiF. For n = 1
 ///         the equation in a cell (neighbors fixed) is a cubic u^3 + p u + q = 0 with q < 0 which has exactly one
 ///         positive root, so the Gauss-Seidel update solves it exactly and PhiF > 0 on every level. For n != 1 the
 ///         equation in a cell is monotone in u and is solved exactly with a safeguarded Newton-bisection.

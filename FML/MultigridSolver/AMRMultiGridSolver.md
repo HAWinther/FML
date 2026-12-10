@@ -238,6 +238,55 @@ the result depended on the number of tasks (the starting value of the cell diffe
 cell solve for the inputs of such a cell. A cell without a root in the bracket now keeps its value instead of going to
 the bound. The checksums of the other tests and test_multigrid are unchanged.
 
+## f(R) (AMRFofrSolver.h)
+
+`AMRFofrSolverCosmology<NDIM>` is the AMR version of `FofrSolverCosmology` (`FofrSolver.h`, Hu & Sawicki 2007): the
+same parameters (`OmegaM`, `n`, `|f_R0|`, `H0Box`), background R(a) (`set_background_ricci`), units and returned
+potential `PhiF = a^2 |f_R| / (2 (H0 Box)^2)`. The unknown is `w = |f_R| / |f_R_bar|(a)` (1 in the background, so the
+field carries over between time steps), with `D^2 w = K delta - Q (w^(-1/(n+1)) - 1)`, which is FofrSolverCosmology's
+equation divided by `PhiF_bar`: on a uniform grid the same discrete equation and solution (to 1e-11). The cell update is
+that of Bose, Li, Barreira et al. 2017 (arXiv:1611.09375): the equation in a cell is solved exactly for `u = sqrt(w)`, for
+`n = 1` the cubic `u^3 + c (Q + r - A) u - c Q = 0` with one positive root (`FofrSolverCosmology::positive_cubic_root`),
+otherwise a monotone equation (`solve_cell_general_n`); `w > 0` on every level. Limited coarse/fine ghosts (default on).
+
+```cpp
+#include <FML/MultigridSolver/AMRFofrSolver.h>
+AMRFofrSolverCosmology<3> fofr(OmegaM, /*n*/ 1.0, /*fR0*/ 1e-5, H0Box, verbose);
+fofr.set_epsilon(1e-6);
+fofr.set_relative_criterion(true);
+std::vector<double> phi;
+std::vector<std::array<double, 3>> force;
+fofr.solve(a, grid, delta, phi, &force);   // PhiF and D(PhiF) per leaf; fofr.get_field() is w
+fofr.set_screened_cutoff(1e-2);            // optional, see below
+```
+
+**Compton wavelength below the cell size.** With `|f_R0| = 1e-6` at `a = 0.3` (Compton wavelength 0.84 Mpc/h in a
+100 Mpc/h box) and a dense halo (`|f_R| / |f_R_bar|` down to 1e-6) the V-cycles stall (the residual flips between two
+values after a 10x reduction), on a refined grid and on a uniform one, and so does `FofrSolverCosmology` (not changed
+here). On grids with cells much larger than the Compton wavelength the equation is dominated by the mass term, the
+sweeps damp the error there anyway, and their coarse corrections cannot represent the deep wells. The V-cycles therefore
+stop at the coarsest grid with cells no larger than 2 Compton wavelengths (`set_coarsest_cell_over_compton`, default 2;
+it stalls at 3.7, converges at 1.85: 28 V-cycles, 0.53 per V-cycle), through the new
+`AMRMultiGridSolver::set_coarsest_solve_level(refinement level)`: the V-cycle treats that level as the coarsest and
+relaxes all its cells there (on a level above the coarsest of the hierarchy only the finest cells are relaxed in a
+V-cycle, so stopping there without that leaves the coarser leaves unrelaxed). It needs no new hierarchy, so solvers that
+share one (AMRCode) can use it. A multiplicative coarse correction (`f *= P(f_c / Rf)`) was tried and did not help.
+
+**Screened cutoff** (`set_screened_cutoff(w_threshold)`, default off): Barreira, Bose & Li 2015 (arXiv:1511.08200)
+proposed, for chameleons, to iterate a fine cell only where the fifth force is not small. Here the leaves above the base
+level with `w` below the threshold in the field to start from (the previous solution) keep that value as Dirichlet
+values (`AMRMultiGridSolver::solve(eq, unknown)`, a partial solve with any set of unknown leaves:
+`AMRMultiGridHierarchy::make_active_set`); a full solve follows if it does not converge. Deep inside a screened halo `w`
+and its gradient are tiny. From the solution at a slightly earlier `a`: F6 at `a = 0.3` (cutoff 1e-3 to 1e-1: the 136
+leaves with `w < 1e-3` fixed) 11 V-cycles and 0.57 s against 26 and 1.65 s, fifth force unchanged to 2e-8 of its peak;
+F5 at `a = 1` (`w >= 0.01`, little is screened) no gain, rms change 6e-4 (cutoff 0.1) / 7e-5 (0.01) of the peak force.
+
+Tests (`examples/AMRFofrExample.cpp`, `./amrfofr [Nref]`, 5-15 s on 2 cores): `n = 1` and `n = 2` on a uniform 32^3 grid
+equal `FofrSolverCosmology` (1e-11); a compensated halo in a 100 Mpc/h box (F5, `a = 1`, screened core `w = 0.0098`)
+against a uniform 128^3 FofrSolverCosmology solve: fifth-force error 7.3% (levels 3-5), 0.74% (4-6), 30% for the uniform
+level 4; the deep F6 cases converge (`n = 1`: 28 V-cycles, `w` min 1.3e-6; `n = 2`: 3 V-cycles); the screened cutoff
+as above. The same on 1, 2 and 4 tasks.
+
 ## Tests (examples/AMRPoissonExample.cpp)
 
 `D^2 phi = delta` for a Gaussian `phi` (periodic) and `D^2 u - 500 u^3 = s` (Dirichlet, `u = u_exact` on the faces),

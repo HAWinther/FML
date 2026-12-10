@@ -30,6 +30,10 @@
 // Dilaton gravity (gravity_model = Dilaton): the same for w = phi / phi_bar(a) of the (generalised) dilaton
 // (AMRDilatonSolver.h, Brax et al. 2012), with PhiF = PhiF_bar(a) w^2, from dilaton_start_redshift on (LCDM before)
 //
+// f(R) gravity (gravity_model = f(R)): Hu-Sawicki f(R) (AMRFofrSolver.h), solved for w = |f_R| / |f_R_bar|(a) with
+// the cell solve of Bose et al. 2017 (the positive root of a cubic for n = 1), with PhiF = PhiF_bar(a) w, full and
+// partial solves as the potential, from fofr_start_redshift on (default: at all times; LCDM before)
+//
 // Coupled quintessence / the Fading Dark Sector (gravity_model = CoupledQuintessence / FadingDarkSector, Obied, Vafa &
 // Wu, arXiv:2611.17422): no field solve (the field is light: unscreened, scale independent). The background is FML's
 // coupled quintessence and the CDM+baryon particles (one fluid) feel (3/2) OmegaM P(a) / (a E) in place of
@@ -51,6 +55,7 @@
 #include <FML/MPIParticles/MPIParticles.h>
 #include <FML/MultigridSolver/AMRMultiGridSolver.h>
 #include <FML/MultigridSolver/AMRDilatonSolver.h>
+#include <FML/MultigridSolver/AMRFofrSolver.h>
 #include <FML/MultigridSolver/AMRSymmetronSolver.h>
 #include <FML/Cosmology/Background/BackgroundModel_CoupledQuintessence.h>
 #include <FML/Cosmology/Background/BackgroundModel_DarkScattering.h>
@@ -868,6 +873,15 @@ namespace FML {
                 double dilaton_xi{1e-3};
                 double dilaton_epsilon{1e-6}; // Residual < this * rms(linear source) on the unknown leaves
                 double dilaton_start_redshift{4.0};
+                // f(R) (gravity_model = "f(R)", FofrSolver.h): Hu-Sawicki with |f_R0| and n, the background of flat
+                // LCDM. The field is solved from fofr_start_redshift on (< 0: at all times; before: LCDM)
+                double fofr_fR0{1e-5};
+                double fofr_n{1.0};
+                double fofr_epsilon{1e-6}; // Residual < this * rms(linear source) on the unknown leaves
+                double fofr_start_redshift{-1.0};
+                // Screened cutoff (0: off; AMRFofrSolverCosmology::set_screened_cutoff): the refined leaves with
+                // |f_R| / |f_R_bar| below this in the last field are not solved for (they keep that value)
+                double fofr_screened_cutoff{0.0};
                 // Coupled quintessence (gravity_model = "CoupledQuintessence"): V ~ exp(-cq_lambda phi), m_DM ~
                 // exp(-cq_beta phi). The Fading Dark Sector (gravity_model = "FadingDarkSector", Obied, Vafa & Wu,
                 // arXiv:2611.17422): V ~ exp(-c phi), m_DM ~ exp(-c' phi), the same model with lambda = fds_c, beta =
@@ -889,6 +903,7 @@ namespace FML {
                 double boxsize{100.0};
                 bool symmetron() const { return gravity_model == "Symmetron"; }
                 bool dilaton() const { return gravity_model == "Dilaton"; }
+                bool fofr() const { return gravity_model == "f(R)"; }
                 bool coupled_quintessence() const {
                     return gravity_model == "CoupledQuintessence" or gravity_model == "FadingDarkSector";
                 }
@@ -923,8 +938,10 @@ namespace FML {
                 long long vcycles_full{0};
                 int nsolve_fallback{0};                      // Partial solves redone as full solves
                 int refine_passes{0};
-                // The scalar field (symmetron chi, or dilaton ln w with scalar_background = beta(a))
+                // The scalar field (symmetron chi, dilaton ln w with scalar_background = beta(a), f(R) |f_R| / |f_R_bar|
+                // with scalar_background = |f_R_bar|(a))
                 int nscalar_full{0}, nscalar_partial{0}, nscalar_fallback{0}, nscalar_notconverged{0};
+                long long scalar_fixed_leaves{0}; // f(R) with fofr_screened_cutoff: leaves held fixed (summed over solves)
                 long long scalar_vcycles{0};
                 double time_scalar{0};
                 double scalar_min{0}, scalar_mean{0}, scalar_max{0}, scalar_background{0};
@@ -947,7 +964,7 @@ namespace FML {
                 struct CellData {
                     double phi;
                     double count;
-                    double scalar; // The scalar field (gravity_model = Symmetron: chi, Dilaton: w = phi / phi_bar)
+                    double scalar; // The scalar field (Symmetron: chi, Dilaton: w = phi / phi_bar, f(R): |f_R| / |f_R_bar|)
                     double phi_c;  // The potential of the CDM density (coupled quintessence with CDM and baryon particles)
                 };
                 using Grid = FML::GRID::AdaptiveMPIGrid<NDIM, CellData>;
@@ -984,9 +1001,15 @@ namespace FML {
                                                             p.dilaton_xi,
                                                             p.boxsize / FML::UTILS::SI::c_over_H0_mpch,
                                                             false);
+                    else if (p.fofr())
+                        fofr = std::make_unique<Fofr>(p.OmegaM,
+                                                      p.fofr_n,
+                                                      p.fofr_fR0,
+                                                      p.boxsize / FML::UTILS::SI::c_over_H0_mpch,
+                                                      false);
                     else
                         assert_mpi(p.gravity_model == "LCDM" or p.coupled_quintessence() or p.covariant_dark_scattering(),
-                                   "AMRNBody: gravity_model must be LCDM, Symmetron, Dilaton, CoupledQuintessence, "
+                                   "AMRNBody: gravity_model must be LCDM, Symmetron, Dilaton, f(R), CoupledQuintessence, "
                                    "FadingDarkSector or CovariantDarkScattering");
                     npart_total = (long long)part.get_npart_total();
                     npart_species = p.baryons ? npart_total / 2 : npart_total;
@@ -1037,12 +1060,15 @@ namespace FML {
               private:
                 using Symmetron = AMRSymmetronSolverCosmology<NDIM>;
                 using Dilaton = AMRDilatonSolverCosmology<NDIM>;
+                using Fofr = AMRFofrSolverCosmology<NDIM>;
                 std::unique_ptr<Solver> solver;
                 int ext_id{-1};
                 // Symmetron / dilaton: the parameters and units (AMRSymmetronSolverCosmology / AMRDilatonSolverCosmology,
                 // at most one of them), the solver of the scalar field (chi / w) on the grid
                 std::unique_ptr<Symmetron> symmetron;
                 std::unique_ptr<Dilaton> dilaton;
+                std::unique_ptr<Fofr> fofr;
+                long long total_fofr_solves{0}; // f(R) solves so far (the screened cutoff needs a field to start from)
                 std::unique_ptr<Solver> solver_scalar;
                 int ext_id_scalar{-1};
                 // Coupled quintessence with CDM and baryon particles: the potential of the CDM density (D^2 phi_c =
@@ -1117,15 +1143,21 @@ namespace FML {
                 bool add_symmetron_force(const std::vector<double> & delta, int min_level, bool full, double a_now);
                 // The same for the dilaton (w)
                 bool add_dilaton_force(const std::vector<double> & delta, int min_level, bool full, double a_now);
+                // The same for f(R) (w = |f_R| / |f_R_bar|)
+                bool add_fofr_force(const std::vector<double> & delta, int min_level, bool full, double a_now);
                 // The scalar field is solved for at a_now (symmetron after symmetry breaking, dilaton after the start)
                 bool scalar_active(double a_now) const {
                     if (symmetron)
                         return a_now > p.symmetron_assb * (1.0 + 1e-8);
                     if (dilaton)
                         return 1.0 / a_now - 1.0 <= p.dilaton_start_redshift;
+                    if (fofr)
+                        return p.fofr_start_redshift < 0.0 or 1.0 / a_now - 1.0 <= p.fofr_start_redshift;
                     return false;
                 }
                 bool add_scalar_force(const std::vector<double> & delta, int min_level, bool full, double a_now) {
+                    if (fofr)
+                        return add_fofr_force(delta, min_level, full, a_now);
                     return symmetron ? add_symmetron_force(delta, min_level, full, a_now)
                                      : add_dilaton_force(delta, min_level, full, a_now);
                 }
@@ -1259,15 +1291,16 @@ namespace FML {
                         guess[i] = grid.get_data(i).phi;
                     solver->set_initial_guess(guess);
                 }
-                if (symmetron or dilaton) {
+                if (symmetron or dilaton or fofr) {
                     // The same multigrid on the same leaves for chi / w, started from the last field (carried with the
                     // leaves like phi) once the field exists
                     solver_scalar = std::make_unique<Solver>(hierarchy, false);
                     solver_scalar->set_convergence_criterion_residual(true);
                     solver_scalar->set_maxsteps(p.mg_maxsteps);
                     ext_id_scalar = solver_scalar->add_external_field(std::vector<double>(grid.get_n_local(), 0.0));
-                    // The dilaton's cell solve needs positive ghost values (AMRDilatonSolver.h)
-                    solver_scalar->set_coarse_fine_limiter(bool(dilaton));
+                    // The dilaton's cell solve needs positive ghost values (AMRDilatonSolver.h); for f(R) they keep the
+                    // ghosts next to screened halos positive (AMRFofrSolver.h)
+                    solver_scalar->set_coarse_fine_limiter(dilaton or fofr);
                     if (scalar_started) {
                         std::vector<double> guess(grid.get_n_local());
                         for (IndexInt i = 0; i < grid.get_n_local(); i++)
@@ -1751,6 +1784,149 @@ namespace FML {
                 return true;
             }
 
+            inline bool AMRNBodySimulation::add_fofr_force(const std::vector<double> & delta,
+                                                           int min_level,
+                                                           bool full,
+                                                           double a_now) {
+                const auto & F = *fofr;
+                // The first solve starts from the background w = 1 everywhere (a full solve, see compute_forces); after
+                // that from the last field (w is |f_R| / |f_R_bar|(a), so it carries over between steps as it is)
+                if (not scalar_started) {
+                    solver_scalar->set_initial_guess(1.0);
+                    scalar_started = true;
+                }
+                // The field to start from must be positive and finite: replace any other value by the background
+                // (should not happen; reported, and then a full solve)
+                {
+                    std::vector<double> wstart = solver_scalar->get_solution();
+                    long long nfix = 0;
+                    for (auto & x : wstart)
+                        if (not(x > 0.0 and std::isfinite(x))) {
+                            x = 1.0;
+                            nfix++;
+                        }
+                    FML::SumOverTasks(&nfix);
+                    if (nfix > 0) {
+                        if (FML::ThisTask == 0)
+                            std::cout << "AMRNBody: warning, the f(R) field to start from was not positive and finite in "
+                                      << nfix << " leaves (a = " << a_now << "): set to 1 there, full solve\n";
+                        solver_scalar->set_initial_guess(wstart);
+                        if (not full)
+                            return false;
+                    }
+                }
+                solver_scalar->set_external_field(ext_id_scalar, delta);
+                // Converged when the residual < fofr_epsilon * rms of the linear source K delta (on the unknown leaves)
+                double rms = 0.0;
+                for (IndexInt i = 0; i < grid.get_n_local(); i++) {
+                    const auto & c = grid.get_cell(i);
+                    if (c.level >= min_level)
+                        rms += delta[i] * delta[i] * std::ldexp(1.0, -NDIM * c.level);
+                }
+                FML::SumOverTasks(&rms);
+                rms = F.get_K(a_now) * std::sqrt(rms);
+                solver_scalar->set_epsilon(p.fofr_epsilon * std::max(rms, 1e-10));
+                solver_scalar->set_subtract_mean_residual(false);
+                // D^2 w = K delta - Q (w^(-1/(n+1)) - 1), Gauss-Seidel by solving for sqrt(w) in the cell (Bose et al.)
+                solver_scalar->set_custom_update(F.get_update(a_now, ext_id_scalar));
+                // The V-cycles stop at cells of ~4 Compton wavelengths (AMRFofrSolver.h); reset for the next solver use
+                solver_scalar->set_coarsest_solve_level(F.get_coarsest_solve_level(a_now));
+                const auto eq = F.get_equation(a_now, ext_id_scalar);
+                const std::vector<double> wbefore = solver_scalar->get_solution();
+                FML::SOLVERS::AMRMULTIGRIDSOLVER::SolveResult res;
+                bool solved = false;
+                if (p.fofr_screened_cutoff > 0.0 and not full and total_fofr_solves > 0) {
+                    // The screened cutoff, in the partial solves of the sub-steps only (the full solve of every coarse
+                    // step updates all the leaves, else a screened leaf would keep its value as long as it stays
+                    // screened): the unknowns are the leaves at levels >= min_level that are not deeply screened in the
+                    // field to start from. If that solve does not converge: the normal partial solve
+                    auto unknown = Fofr::unscreened_leaves(grid, wbefore, p.fofr_screened_cutoff);
+                    long long nfixed = 0;
+                    for (IndexInt i = 0; i < grid.get_n_local(); i++) {
+                        if (not full and grid.get_cell(i).level < min_level)
+                            unknown[i] = 0;
+                        else if (not unknown[i])
+                            nfixed++;
+                    }
+                    FML::SumOverTasks(&nfixed);
+                    res = solver_scalar->solve(eq, unknown);
+                    solved = res.converged();
+                    if (solved)
+                        last.scalar_fixed_leaves += nfixed;
+                    else
+                        solver_scalar->set_initial_guess(wbefore);
+                }
+                if (not solved)
+                    res = full ? solver_scalar->solve(eq) : solver_scalar->solve(eq, min_level);
+                total_fofr_solves++;
+                // The cell solve keeps w > 0; a field that is not positive and finite anyway: a partial solve returns to
+                // compute_forces (a full solve follows), a full one is redone from the field before, then from w = 1
+                for (int attempt = 0;; attempt++) {
+                    const auto & wn = solver_scalar->get_solution();
+                    long long nbad = 0;
+                    for (IndexInt i = 0; i < grid.get_n_local(); i++)
+                        nbad += not(wn[i] > 0.0 and std::isfinite(wn[i]));
+                    FML::SumOverTasks(&nbad);
+                    if (nbad == 0 and res.status != FML::SOLVERS::AMRMULTIGRIDSOLVER::SolveStatus::NonFinite)
+                        break;
+                    if (FML::ThisTask == 0)
+                        std::cout << "AMRNBody: the f(R) solve (" << (full ? "full" : "partial from level " + std::to_string(min_level))
+                                  << ", a = " << a_now << ") gave a field that is not positive and finite in " << nbad
+                                  << " leaves: status " << int(res.status) << ", " << res.iterations << " V-cycles\n"
+                                  << std::flush;
+                    if (not full) {
+                        solver_scalar->set_initial_guess(wbefore);
+                        return false;
+                    }
+                    assert_mpi(attempt < 2, "AMRNBody: the f(R) field |f_R| / |f_R_bar| is not finite or not positive");
+                    std::vector<double> guess(grid.get_n_local(), 1.0);
+                    if (attempt == 0)
+                        for (IndexInt i = 0; i < grid.get_n_local(); i++)
+                            if (wbefore[i] > 0.0 and std::isfinite(wbefore[i]))
+                                guess[i] = wbefore[i];
+                    if (attempt == 1)
+                        solver_scalar->set_ngs_sweeps(6, 6, 10);
+                    solver_scalar->set_initial_guess(guess);
+                    res = solver_scalar->solve(eq);
+                    last.nscalar_fallback++;
+                }
+                solver_scalar->set_ngs_sweeps(2, 2, 0);
+                last.scalar_vcycles += res.iterations;
+                (full ? last.nscalar_full : last.nscalar_partial)++;
+                if (not res.converged()) {
+                    if (not full)
+                        return false;
+                    last.nscalar_notconverged++;
+                }
+
+                // The fifth force -D(PhiF) = -PhiF_bar D(w) in the units of the force field (-D phi with D^2 phi = delta):
+                // dv/dtau = -D(PhiF) / (a^2 E) = -(3/2) OmegaM / (a E) D(PhiF) / ((3/2) OmegaM a)
+                std::vector<std::array<double, NDIM>> fw;
+                compute_force_field(*solver_scalar, min_level, p.gradient_order, fw);
+                const auto & w = solver_scalar->get_solution();
+                const double unit = F.get_phif_background(a_now) / (1.5 * p.OmegaM * a_now);
+                double lmin = 1e300, lmax = -1e300, lmean = 0.0;
+                for (IndexInt i = 0; i < grid.get_n_local(); i++) {
+                    const auto & c = grid.get_cell(i);
+                    const double u = std::log(w[i]);
+                    lmin = std::min(lmin, u);
+                    lmax = std::max(lmax, u);
+                    lmean += u * std::ldexp(1.0, -NDIM * c.level);
+                    if (c.level < min_level)
+                        continue;
+                    for (int d = 0; d < NDIM; d++)
+                        force[i][d] += unit * fw[i][d];
+                }
+                FML::MinOverTasks(&lmin);
+                FML::MaxOverTasks(&lmax);
+                FML::SumOverTasks(&lmean);
+                last.scalar_min = lmin;
+                last.scalar_max = lmax;
+                last.scalar_mean = lmean;
+                last.scalar_background = F.get_fofr_background(a_now);
+                return true;
+            }
+
             inline double AMRNBodySimulation::ramses_timestep(double courant, double max_da_over_a, std::string * limit) {
                 const int lmin = grid.get_levelmin(), nlev = p.levelmax - lmin + 1;
                 // The largest speed (dx/dtau) of the particles in the leaves of each level and the largest density
@@ -1971,8 +2147,8 @@ namespace FML {
                    << "  time [s]: grid " << last.time_grid << " (refine " << last.time_refine << " in " << last.refine_passes
                    << " passes, solver setup " << last.time_solver_setup << ")  density " << last.time_density << "  solve "
                    << last.time_solve << " (full " << last.time_solve_full << ")  force " << last.time_force << "  move " << last.time_move;
-                const std::string model = symmetron ? "symmetron" : "dilaton";
-                if (symmetron or dilaton)
+                const std::string model = symmetron ? "symmetron" : (fofr ? "f(R)" : "dilaton");
+                if (symmetron or dilaton or fofr)
                     os << "  " << model << " " << last.time_scalar;
                 if (cdm_fifth)
                     os << "  CDM fifth force " << last.time_cdm;
@@ -1988,13 +2164,17 @@ namespace FML {
                     os << "  CDM potential (fifth force): " << last.ncdm_full << " full + " << last.ncdm_partial
                        << " partial solves (" << last.ncdm_fallback << " redone as full; " << last.cdm_vcycles
                        << " V-cycles)\n";
-                if ((symmetron or dilaton) and (last.nscalar_full + last.nscalar_partial) > 0) {
+                if ((symmetron or dilaton or fofr) and (last.nscalar_full + last.nscalar_partial) > 0) {
                     os << "  " << model << ": " << last.nscalar_full << " full + " << last.nscalar_partial << " partial solves ("
                        << last.nscalar_fallback << " redone as full, " << last.nscalar_notconverged << " not converged; "
                        << last.scalar_vcycles << " V-cycles), ";
                     if (symmetron)
                         os << "chi/chi_* min " << last.scalar_min << " mean " << last.scalar_mean << " max " << last.scalar_max
                            << " (background " << last.scalar_background << ")\n";
+                    else if (fofr)
+                        os << (p.fofr_screened_cutoff > 0.0 ? "screened leaves held fixed " + std::to_string(last.scalar_fixed_leaves) + ", " : std::string())
+                           << "ln(f_R/f_R_bar) min " << last.scalar_min << " mean " << last.scalar_mean << " max "
+                           << last.scalar_max << ", |f_R_bar|(a) = " << last.scalar_background << "\n";
                     else
                         os << "ln(phi/phi_bar) min " << last.scalar_min << " mean " << last.scalar_mean << " max "
                            << last.scalar_max << ", beta(a) = " << last.scalar_background << "\n";

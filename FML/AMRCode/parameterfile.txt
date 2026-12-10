@@ -41,7 +41,7 @@ pofk_ngrid       = 64
 output_gadget    = false
 output_images    = false # A PNG of the particles in a slab through the middle of the box at the outputs
 
-# Gravity: LCDM, Symmetron or Dilaton (the fifth force of the scalar field, solved on the AMR grid), or
+# Gravity: LCDM, Symmetron, Dilaton or f(R) (the fifth force of the scalar field, solved on the AMR grid), or
 # FadingDarkSector / CoupledQuintessence (background, G_eff and friction; no field solve), or CovariantDarkScattering
 # (wCDM and the CDM drag)
 gravity_model    = LCDM
@@ -55,6 +55,10 @@ gravity_model    = LCDM
 # dilaton_r        = 1.0   # Mass m(a) = m0 a^-r (r <= 3/2; 3/2 is the original dilaton)
 # dilaton_xi       = 1e-3  # H0 / m0 (range today c/H0 xi = 3 Mpc/h)
 # dilaton_start_redshift = 4 # Solve for the field from here on (LCDM before)
+# fofr_fR0         = 1e-5  # f(R) (Hu-Sawicki): |f_R0|
+# fofr_n           = 1     # The index n
+# fofr_start_redshift = -1 # Solve for the field from here on (LCDM before; < 0: at all times)
+# fofr_screened_cutoff = 0 # The sub-step solves leave out refined leaves with |f_R|/|f_R_bar| below this (0: off)
 # fds_c            = -0.85 # FadingDarkSector: V ~ exp(-c phi) (the paper's best fit)
 # fds_cprime       = 0.05  # m_DM ~ exp(-c' phi): the CDM feels G (1 + 2 c'^2)
 # cq_lambda        = 0.5   # CoupledQuintessence: V ~ exp(-lambda phi) (FDS: lambda = c, beta = c')

@@ -12,7 +12,7 @@ second solver on adaptively refined grids. In \file{SimulationCode} they give th
 \file{FofrSolver.h} (\cls{FofrSolverCosmology}), \file{DGPSolver.h} (\cls{DGPSolverCosmology}), \file{SymmetronSolver.h},
 \file{DilatonSolver.h}; the grids in \file{MPIGrid/MPIGrid.h} and \file{MPIGrid/MPIMultiGrid.h}.\par
 \nsp{FML::SOLVERS::AMRMULTIGRIDSOLVER}: \file{AMRMultiGridSolver.h} (\cls{AMRMultiGridSolver}), \file{AMRDGPSolver.h}
-(\cls{AMRDGPSolverCosmology}), \file{AMRSymmetronSolver.h}, \file{AMRDilatonSolver.h} (\cls{AMRDilatonSolverCosmology}); the grid in \file{AdaptiveMPIGrid/AdaptiveMPIGrid.h} (\cls{AdaptiveMPIGrid},
+(\cls{AMRDGPSolverCosmology}), \file{AMRFofrSolver.h} (\cls{AMRFofrSolverCosmology}), \file{AMRSymmetronSolver.h}, \file{AMRDilatonSolver.h} (\cls{AMRDilatonSolverCosmology}); the grid in \file{AdaptiveMPIGrid/AdaptiveMPIGrid.h} (\cls{AdaptiveMPIGrid},
 \cls{AdaptiveMPIGridTransfer}).\par
 Documentation: \file{MultigridSolver/TerminationStatus.md}, \file{MultigridSolver/AMRMultiGridSolver.md},
 \file{AdaptiveMPIGrid/README.md}. Examples: \file{MultigridSolver/examples} (Poisson, f(R), symmetron, DGP, AMR Poisson,
@@ -272,7 +272,30 @@ $\Phi_F=\bar\Phi_F(a)w^2$ of \cls{DilatonSolverCosmology} (\cref{sec:mg-models})
 positive sum over the neighbours, so the coarse/fine ghosts use the minmod-limited coarse gradient (\code{set_coarse_fine_limiter};
 with the unlimited gradient a ghost next to a screened halo in an $N$-body run went negative and the solve stalled); both options are
 off by default. \code{get_equation} and \code{get_update} give the equation and the update to a code with its own solver
-(\file{AMRCode}, partial solves). A \emph{partial solve} (\code{solve(eq, min_level)}) treats only the leaves at levels
+(\file{AMRCode}, partial solves).
+
+\cls{AMRFofrSolverCosmology} (\file{AMRFofrSolver.h}) is the Hu--Sawicki $f(R)$ solver on these grids, with the parameters,
+background, units and potential of \cls{FofrSolverCosmology}. Its unknown is $w=|f_R|/|\bar f_R|(a)$, so that
+\begin{equation}
+\nabla^2w=K\delta-Q\left(w^{-1/(n+1)}-1\right),\qquad K=\frac{\Om a}{2\bar\Phi_F},\qquad Q=\frac{a^4R(a)c^2/3H_0^2}{2\bar\Phi_F},
+\end{equation}
+the uniform solver's equation divided by $\bar\Phi_F$ (on a uniform grid the solutions agree to $10^{-11}$), and $w$ carries over
+between time steps. The cell update is that of Bose et al.\ \cite{Bose2017}: with $D^2w'=A+\partial_wL\,w'$ ($A$ the rest of the
+Laplacian), $c=-1/\partial_wL$ and $r$ the rest of the source, $u=\sqrt{w'}$ solves $u^3+c(Q+r-A)u-cQ=0$ for $n=1$, which has
+exactly one positive root, and a monotone equation otherwise; $w>0$ on every level. When the Compton wavelength $\lambda_C=\sqrt{(n+1)/Q}$
+is below the cell size and the field has deep wells ($|f_R|/|\bar f_R|\sim10^{-6}$ in a halo, $|f_{R0}|=10^{-6}$ at $a=0.3$) the
+V-cycles stall, on refined and uniform grids alike (also with \cls{FofrSolverCosmology}): on grids with cells $\gg\lambda_C$ the
+equation is dominated by the mass term, the sweeps damp the error anyway, and the coarse corrections cannot represent the
+wells. The V-cycles therefore stop at the coarsest grid with cells $\leq2\lambda_C$
+(\code{AMRMultiGridSolver::set_coarsest_solve_level}, which relaxes all the cells of that level; stopping at $3.7\lambda_C$
+stalls, at $1.85\lambda_C$ it converges by 0.53 per V-cycle). A \emph{screened cutoff} (\code{set_screened_cutoff}), the
+proposal of Barreira et al.\ \cite{BarreiraBoseLi2015} for chameleons, holds the refined leaves with $w$ below a threshold in
+the previous solution fixed (a partial solve with any set of unknown leaves, \code{solve(eq, unknown)}): for $|f_{R0}|=10^{-6}$
+at $a=0.3$ it is three times faster with the force unchanged to $2\times10^{-8}$ of its peak. Against a uniform $128^3$ solve
+of a screened halo the fifth force converges with the refinement (error 7.3\% with levels 3--5, 0.74\% with 4--6, 30\% on the
+uniform level 4); tests in \file{examples/AMRFofrExample.cpp}.
+
+A \emph{partial solve} (\code{solve(eq, min_level)}) treats only the leaves at levels
 $\geq$ \code{min_level} (and the coarser cells made of them) as unknowns and the rest as Dirichlet values, with V-cycles
 that touch only the unknowns; it is what the adaptive $N$-body code \file{AMRCode} uses at its fine sub-steps
 (\cref{sec:sr-amr}). The levels, faces and transfers (\cls{AMRMultiGridHierarchy}, most of the memory and of the setup time) depend only on the

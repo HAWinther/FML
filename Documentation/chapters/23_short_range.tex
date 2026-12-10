@@ -154,7 +154,7 @@ Documentation: \file{AMRCode/README.md}. Tests: \file{AMRCode/tests} (\file{Test
 \file{TestPartialSolve.cpp}).
 \end{modulebox}
 
-\file{AMRCode} is a simple adaptive mesh refinement $N$-body code for $\Lambda$CDM, the symmetron and the dilaton, in the spirit of
+\file{AMRCode} is a simple adaptive mesh refinement $N$-body code for $\Lambda$CDM, the symmetron, the dilaton and $f(R)$, in the spirit of
 RAMSES \cite{Teyssier2002}. Positions are in box units, $\tau=\ln a$ is the time variable and the velocities are
 \fml{}'s $v=a^2\dot x/(H_0B)$:
 \begin{equation}
@@ -189,6 +189,15 @@ RAMSES \cite{Teyssier2002}. Positions are in box units, $\tau=\ln a$ is the time
       \param{dilaton_start_redshift} (default 4) the run is $\Lambda$CDM: there $\beta(a)$ is small and the field contrasts on the
       particle lattice are too large. The field is first solved at a full solve, and a non-finite solve is reported and retried
       before the run aborts.
+\item \emph{$f(R)$} (\param{gravity_model} \code{= "f(R)"}; \param{fofr_fR0}, \param{fofr_n}, \param{fofr_epsilon},
+      \param{fofr_start_redshift}, \param{fofr_screened_cutoff}): Hu--Sawicki $f(R)$ with \cls{AMRFofrSolverCosmology}
+      (\cref{sec:mg-amr}), $w=|f_R|/|\bar f_R|$ solved on the leaves as the dilaton, with the cell solve of Bose et al.\ \cite{Bose2017}
+      and the V-cycles stopped at cells of $\sim2$ Compton wavelengths. The fifth force is $-\nabla\Phi_F/(a^2E)$,
+      $\Phi_F=\bar\Phi_F(a)w$. For F5 ($64^3$ in $128\Mpch$) $P_{f(R)}/P_{\Lambda\rm CDM}$ at $z=0$ agrees with SimulationCode's exact
+      PM solver from the same initial amplitude to 0.3--0.8\% up to $k\sim2\hMpc$ (1.214 against 1.206 at $k=0.79$), and is lower
+      at $z=1$ above $k\sim1$, where the refinement resolves the screened halos; it costs 70\% more time than $\Lambda$CDM. The
+      screened cutoff leaves out of the sub-step solves the refined leaves with $|f_R|/|\bar f_R|$ below it (the full solve of
+      each coarse step updates them all: held for the whole run they moved $P(k)$ by up to 2\%).
 \item \emph{Coupled dark sectors and two species}: coupled quintessence and the Fading Dark Sector
       (\param{gravity_model} \code{= "CoupledQuintessence"} or \code{"FadingDarkSector"}), covariantised dark scattering
       (\code{"CovariantDarkScattering"}), and CDM and baryons as two sets of particles from transfer functions

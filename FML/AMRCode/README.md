@@ -1,6 +1,6 @@
 # AMRCode
 
-A simple adaptive mesh refinement (AMR) N-body code for LCDM (and symmetron, dilaton, coupled quintessence / the Fading Dark Sector, covariant dark scattering), in the spirit of RAMSES, built on
+A simple adaptive mesh refinement (AMR) N-body code for LCDM (and symmetron, dilaton, f(R), coupled quintessence / the Fading Dark Sector, covariant dark scattering), in the spirit of RAMSES, built on
 `AdaptiveMPIGrid` (Hilbert-ordered linear octree, MPI) and `AMRMultiGridSolver` (FAS multigrid on the leaves).
 
 ```
@@ -89,7 +89,31 @@ Units: positions in [0,1), velocities `v = a^2 dx/dt / (H0 B)` (FML's convention
    redone. The dilaton costs about 70% more time (2m05s against 1m14s on 2 cores; SimulationCode's exact solver ~8 min
    against 4 s for GR).
 
-7. **Coupled quintessence / the Fading Dark Sector** (`gravity_model = FadingDarkSector`, parameters `fds_c`,
+7. **f(R) gravity** (`gravity_model = f(R)`, parameters `fofr_fR0` (|f_R0|), `fofr_n`, `fofr_epsilon`,
+   `fofr_start_redshift` (default -1: at all times; LCDM before), `fofr_screened_cutoff` (default 0: off)): Hu-Sawicki
+   f(R) with `MultigridSolver/AMRFofrSolver.h`, solved for `w = |f_R| / |f_R_bar|(a)` on the same leaves as the potential
+   (full and partial solves, the field carried through refinement and from step to step) with the cell solve of Bose
+   et al. 2017 (the positive root of a cubic for n = 1), limited coarse/fine ghosts and the V-cycles stopped at cells of
+   about 2 Compton wavelengths (see AMRMultiGridSolver.md). The fifth force is `-D(PhiF) / (a^2 E)`,
+   `PhiF = PhiF_bar(a) w`. Check (F5, n = 1, 64^3 in 128 Mpc/h, levels 6-9, 20 steps from z = 49, fixed amplitude)
+   against SimulationCode (PM, 128^3 grid, the exact multigrid solver, 40 steps, the same initial amplitude with
+   `ic_use_gravity_model_GR`), P_f(R) / P_LCDM:
+
+   | k [h/Mpc] | 0.063 | 0.20 | 0.39 | 0.79 | 1.57 | 2.36 | 3.0 |
+   |---|---|---|---|---|---|---|---|
+   | z = 0, SimulationCode exact | 1.019 | 1.092 | 1.139 | 1.206 | 1.232 | 1.227 | 1.180 |
+   | z = 0, AMRCode | 1.017 | 1.091 | 1.146 | 1.214 | 1.244 | 1.233 | 1.215 |
+   | z = 1, SimulationCode exact | 1.004 | 1.028 | 1.052 | 1.077 | 1.109 | 1.106 | 1.092 |
+   | z = 1, AMRCode | 1.004 | 1.030 | 1.057 | 1.081 | 1.092 | 1.059 | 1.032 |
+
+   The same to 0.3-0.8% up to k ~ 2 h/Mpc at z = 0; at z = 1 lower above k ~ 1, where AMR resolves the screened halos.
+   All solves converged. f(R) costs about 70% more time (60 s against 35 s on 2 cores). `fofr_screened_cutoff`: the
+   partial solves of the sub-steps leave out the refined leaves with |f_R| / |f_R_bar| below it (the full solve of each
+   coarse step updates all leaves: holding them for the whole run moved P(k) by up to 2% at z = 0). With 0.01 in this
+   run: P(k) the same to 0.005% (z = 1) and 0.2% / 0.55% (z = 0, k < 1 / 3), f(R) time 20.9 s against 22.3 s; the gain
+   is for deep screening at high resolution (3x for one solve of F6 at a = 0.3).
+
+8. **Coupled quintessence / the Fading Dark Sector** (`gravity_model = FadingDarkSector`, parameters `fds_c`,
    `fds_cprime`, default the paper's best fit -0.85, 0.05; or `gravity_model = CoupledQuintessence` with `cq_lambda`,
    `cq_beta`): the Fading Dark Sector of Obied, Vafa & Wu (arXiv:2611.17422), V ~ exp(-c phi), m_DM ~ exp(-c' phi),
    is coupled quintessence with lambda = c, beta = c' (as in SimulationCode and the Einstein-Boltzmann solver). The
@@ -109,7 +133,7 @@ Units: positions in [0,1), velocities `v = a^2 dx/dt / (H0 B)` (FML's convention
    (1.0121, 0.9948); at z = 0 0.983 at k = 0.5, 0.996 at 1 and 1.009 at 3 h/Mpc. No extra cost (3m45s against 3m41s
    on 2 cores).
 
-8. **CDM and baryons as two sets of particles** (`particle_baryons = true`, `transfer_source`, `transfer_file`,
+9. **CDM and baryons as two sets of particles** (`particle_baryons = true`, `transfer_source`, `transfer_file`,
    `baryon_lattice`): `Npart_1D^3` CDM (`species = 0`) and baryon (`species = 1`) particles on the same lattice
    (`baryon_lattice = offset`: the baryons half a spacing off), with the initial conditions of SimulationCode's
    `particle_baryons` (relative mode in the displacements): one Gaussian field delta_cb(k, zini) with the CDM+baryon
@@ -144,7 +168,7 @@ Units: positions in [0,1), velocities `v = a^2 dx/dt / (H0 B)` (FML's convention
    - Cost (2 cores, CQ): 5m07s against 2m10s with one species (twice the particles and the second Poisson solve);
      LCDM 2m06s against 1m20s.
 
-9. **Covariantised dark Thomson-like scattering** (`gravity_model = CovariantDarkScattering`, parameters `ds_w`,
+10. **Covariantised dark Thomson-like scattering** (`gravity_model = CovariantDarkScattering`, parameters `ds_w`,
    `cds_alpha`; Beltran Jimenez et al. 2020, N-body: arXiv:2510.12551; SimulationCode's `CovariantDarkScattering`):
    Q^mu = alpha_bar (u_DE^mu - u_c^mu) exchanges momentum only, so the background is wCDM (FML's
    `make_dark_scattering`), and the CDM has the drag `Gamma = alpha a^3 / (Omega_c0 E)` per ln a
@@ -244,7 +268,7 @@ first version). At z = 0 a coarse step costs: refinement 0.8 s, solver setup 1.1
   The full solve, the solver setup (truncated grids, faces, transfers) and the refinement are O(leaves) per coarse
   step and now dominate.
 - With the base level equal to the particle grid, intermediate scales lose a few % of growth (see Tests).
-- No OpenMP. Flat LCDM, the symmetron and the dilaton (no massive neutrinos; the solver also has DGP).
+- No OpenMP. Flat LCDM, the symmetron, the dilaton and f(R) (no massive neutrinos; the solver also has DGP).
 - **Memory**: about 1.0 kB per particle for LCDM and 1.15 kB with the symmetron or the dilaton (peak, 64^3 in
   128 Mpc/h, levels 6-12: 0.26 and 0.30 GB; a 256^3 run with levels 8-14 should need some 16-18 GB). Measured in the
   64^3 LCDM run: the multigrid solver 0.54 kB per particle (the log gives it by part at every output, "solver

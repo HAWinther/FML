@@ -5,6 +5,29 @@ The entries below are relative to upstream commit `f9f666a` (April 2026).
 
 ## [Unreleased]
 
+### AMR f(R): AMRFofrSolverCosmology (Bose et al. 2017 cell solve), f(R) in AMRCode, screened cutoff
+- `MultigridSolver/AMRFofrSolver.h`: Hu-Sawicki f(R) on an AdaptiveMPIGrid, the AMR version of FofrSolverCosmology
+  (same parameters, background, units and PhiF). Unknown w = |f_R| / |f_R_bar|(a); the cell update solves exactly for
+  sqrt(w) (Bose, Li, Barreira et al. 2017, arXiv:1611.09375: the positive root of a cubic for n = 1, a monotone equation
+  otherwise), so w > 0 on every level. On a uniform grid = FofrSolverCosmology to 1e-11.
+- With the Compton wavelength below the cell size and deep wells (|f_R0| = 1e-6, a = 0.3) the V-cycles stalled (also
+  with FofrSolverCosmology on a uniform grid; not changed). `AMRMultiGridSolver::set_coarsest_solve_level`: the V-cycles
+  stop at a given refinement level and relax all its cells there; AMRFofrSolver stops at cells of <= 2 Compton
+  wavelengths (`set_coarsest_cell_over_compton`): converges (28 V-cycles; stalled stopping at 3.7 Compton wavelengths).
+- Screened cutoff (Barreira, Bose & Li 2015, arXiv:1511.08200, their proposal for chameleons):
+  `AMRMultiGridSolver::solve(eq, unknown)` (a partial solve with any set of unknown leaves;
+  `AMRMultiGridHierarchy::make_active_set`), `AMRFofrSolverCosmology::set_screened_cutoff(w)`: refined leaves with w below
+  it in the previous solution are held fixed. F6 at a = 0.3: 3x faster, force unchanged to 2e-8 of its peak.
+- AMRCode: `gravity_model = f(R)` (`fofr_fR0`, `fofr_n`, `fofr_epsilon`, `fofr_start_redshift`,
+  `fofr_screened_cutoff`). F5, 64^3 in 128 Mpc/h: P_f(R)/P_LCDM at z = 0 within 0.3-0.8% of SimulationCode's exact PM
+  solver (same initial amplitude) up to k ~ 2 h/Mpc, lower at z = 1 above k ~ 1 (resolved screening); +70% time. The
+  cutoff in the sub-step solves only (held through the whole run it moved P(k) by up to 2%): 0.2% / 0.55% at z = 0.
+- `examples/AMRFofrExample.cpp` (uniform = FofrSolverCosmology, refinement convergence against a uniform 128^3 solve,
+  deep screening, screened cutoff; the same on 1, 2 and 4 tasks). Docs: book (Multigrid, AMR code), website (AMR page),
+  AMRMultiGridSolver.md, AMRCode README and parameterfile.txt. Bose2017 reference: the authors corrected.
+- Known: `AMRDilatonExample`'s convergence-order checks of w fail (order 1.36 < the expected ~1.9), also before
+  ce24cc12; not investigated.
+
 ### DGP multigrid: plaquette stencil for the mixed derivatives (removes the large-scale nDGP P(k) offset)
 - `DGPSolverCosmology::set_cross_stencil("plaquette")` (default `"standard"`; the environment variable
   `FML_DGP_CROSS_STENCIL=plaquette` changes the default): in the nonlinear term each phi_ij^2 (i != j) is the mean of the
