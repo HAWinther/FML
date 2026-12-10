@@ -1,5 +1,6 @@
 #include <FML/AdaptiveMPIGrid/AdaptiveMPIGrid.h>
 #include <FML/Global/Global.h>
+#include <FML/MultigridSolver/AMRDGPSolver.h>
 #include <FML/MultigridSolver/AMRMultiGridSolver.h>
 
 #include <cmath>
@@ -17,6 +18,9 @@
 //  5. A compact hierarchy (only the cells near the refinement on the levels above the base level) gives
 //     the same solutions as a full one in a sequence of full and partial solves with changing sources
 //     (full solves to the last bit, partial ones up to round-off) and uses less memory.
+//  6. The same with set_subtract_mean_residual (Poisson) and with the DGP equation (gradient field: the
+//     Hessian, standard and plaquette cross stencil) on compact hierarchies built for its stencil: the
+//     solutions agree with those on a full hierarchy (up to a constant) to the convergence tolerance.
 // Run: mpirun -np N ./testpartial   (the checksums must not depend on N)
 //==========================================================================================
 
@@ -213,6 +217,108 @@ int main() {
         nfail += not ok;
         if (FML::ThisTask == 0)
             std::cout << "Compact hierarchy: memory " << mc / mf << " of the full one" << (ok ? "  OK" : "  FAIL") << "\n";
+    }
+
+    // 6. Compact hierarchies with set_subtract_mean_residual and the gradient field (DGP)
+    {
+        // DGP in the units of AMRDGPSolverCosmology at a = 1 (Omega_M = 0.3, rcH0 = 1, normal branch); a source with
+        // a peak of delta ~ 300 (much stronger sources stall the solve on either hierarchy: no solution where the
+        // discriminant is clamped)
+        const double OmegaM = 0.3, rcH0 = 1.0, a = 1.0, H0Box = 128.0 / 2997.92458;
+        const double E = 1.0, dlnE = -1.5 * OmegaM;
+        const double beta = 1.0 + 2.0 * rcH0 * E * (1.0 + dlnE / 3.0);
+        struct Case {
+            std::string name;
+            int radius;
+            std::string stencil; // "" : Poisson
+        };
+        for (const Case & cs : {Case{"Poisson, mean residual subtracted", 1, ""},
+                                Case{"DGP, standard cross stencil", 3, "standard"},
+                                Case{"DGP, plaquette cross stencil", 4, "plaquette"}}) {
+            const bool isdgp = not cs.stencil.empty();
+            auto hfull = std::make_shared<const AMRMultiGridHierarchy<NDIM>>(grid, -1, false);
+            auto hcompact = std::make_shared<const AMRMultiGridHierarchy<NDIM>>(grid, -1, true, cs.radius);
+            AMRMultiGridSolver<NDIM> sf(hfull, false), sc(hcompact, false);
+            AMRDGPSolverCosmology<NDIM> D(OmegaM, rcH0, beta, H0Box, false);
+            if (isdgp)
+                D.set_cross_stencil(cs.stencil);
+            const int idf = sf.add_external_field(delta), idc = sc.add_external_field(delta);
+            for (auto * s : {&sf, &sc}) {
+                s->set_convergence_criterion_residual(true);
+                s->set_maxsteps(60);
+                s->set_subtract_mean_residual(true);
+                if (isdgp) {
+                    s->set_gradient_field(true);
+                    s->set_face_difference_field(cs.stencil == "plaquette");
+                }
+                s->set_initial_guess(0.0);
+            }
+            auto equation = [&](int sid) {
+                if (isdgp)
+                    return D.get_equation(a, sid);
+                return AMREquation<NDIM>([sid](const AMRMultiGridSolver<NDIM> & sol, int level, IndexInt i) {
+                    auto [lap, dlap] = sol.get_laplacian(level, i);
+                    return std::pair<double, double>{lap - sol.get_external_field(sid, level, i), dlap};
+                });
+            };
+            bool ok = true;
+            double worst = 0.0;
+            int step = 0, itf = 0, itc = 0;
+            for (int L : {0, levelmax, levelmax - 1, levelmin + 1, 0, levelmax}) {
+                // A changing source; for DGP with a non-zero mean (the mean residual takes it out)
+                std::vector<double> d(n);
+                for (IndexInt i = 0; i < n; i++)
+                    d[i] = (isdgp ? 100.0 : 1.0) * delta[i] * (1.0 + 0.1 * step + 0.05 * std::sin(3.0 * i + step)) +
+                           (isdgp ? 0.2 : 0.0);
+                sf.set_external_field(idf, d);
+                sc.set_external_field(idc, d);
+                double rms = 0.0;
+                for (IndexInt i = 0; i < n; i++)
+                    rms += d[i] * d[i] * std::ldexp(1.0, -NDIM * grid.get_cell(i).level);
+                FML::SumOverTasks(&rms);
+                const double eps = 1e-11 * (isdgp ? OmegaM * a / beta : 1.0) * std::sqrt(rms);
+                sf.set_epsilon(eps);
+                sc.set_epsilon(eps);
+                const auto rf = L > 0 ? sf.solve(equation(idf), L) : sf.solve(equation(idf));
+                const auto rc = L > 0 ? sc.solve(equation(idc), L) : sc.solve(equation(idc));
+                itf += rf.iterations;
+                itc += rc.iterations;
+                // Up to a constant
+                double mf = 0.0, mc = 0.0;
+                for (IndexInt i = 0; i < n; i++) {
+                    const double v = std::ldexp(1.0, -NDIM * grid.get_cell(i).level);
+                    mf += sf.get_solution()[i] * v;
+                    mc += sc.get_solution()[i] * v;
+                }
+                FML::SumOverTasks(&mf);
+                FML::SumOverTasks(&mc);
+                double maxdiff = 0.0, maxphi = 0.0;
+                for (IndexInt i = 0; i < n; i++) {
+                    maxdiff = std::max(maxdiff, std::abs(sf.get_solution()[i] - mf - sc.get_solution()[i] + mc));
+                    maxphi = std::max(maxphi, std::abs(sf.get_solution()[i] - mf));
+                }
+                FML::MaxOverTasks(&maxdiff);
+                FML::MaxOverTasks(&maxphi);
+                const bool good = rf.converged() and rc.converged() and maxdiff <= 1e-9 * maxphi;
+                worst = std::max(worst, maxdiff / maxphi);
+                ok = ok and good;
+                if (FML::ThisTask == 0)
+                    std::cout << "Compact hierarchy, " << cs.name << ", "
+                              << (L > 0 ? "partial solve L = " + std::to_string(L) : std::string("full solve")) << ": "
+                              << rc.iterations << " V-cycles (full hierarchy " << rf.iterations << "), residual "
+                              << rc.residual / eps << " eps (initial " << rc.initial_residual / eps << ", full hierarchy "
+                              << rf.residual / eps << "), max|phi - phi_full| / max|phi| = " << maxdiff / maxphi
+                              << (good ? "  OK" : "  FAIL") << "\n";
+                step++;
+            }
+            const double mc = sc.memory_usage()["total"], mf = sf.memory_usage()["total"];
+            ok = ok and mc < mf and itc <= itf + 6;
+            nfail += not ok;
+            if (FML::ThisTask == 0)
+                std::cout << "Compact hierarchy, " << cs.name << ": memory " << mc / mf << " of the full one, " << itc
+                          << " V-cycles in all (full hierarchy " << itf << "), worst difference " << worst
+                          << (ok ? "  OK" : "  FAIL") << "\n";
+        }
     }
 
     double checksum = 0.0;

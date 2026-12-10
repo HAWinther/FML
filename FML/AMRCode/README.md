@@ -1,6 +1,6 @@
 # AMRCode
 
-A simple adaptive mesh refinement (AMR) N-body code for LCDM (and symmetron, dilaton, f(R), coupled quintessence / the Fading Dark Sector, covariant dark scattering), in the spirit of RAMSES, built on
+A simple adaptive mesh refinement (AMR) N-body code for LCDM (and symmetron, dilaton, f(R), nDGP, coupled quintessence / the Fading Dark Sector, covariant dark scattering), in the spirit of RAMSES, built on
 `AdaptiveMPIGrid` (Hilbert-ordered linear octree, MPI) and `AMRMultiGridSolver` (FAS multigrid on the leaves).
 
 ```
@@ -186,6 +186,33 @@ Units: positions in [0,1), velocities `v = a^2 dx/dt / (H0 B)` (FML's convention
      The EBS has -6.8% for the CDM at k = 0.008 and -9.2% at 0.025 (the moving dark energy). One set of particles
      suppresses P_cb by 0.48% more (the momentum-weighted one-fluid approximation, as in SimulationCode).
 
+11. **DGP gravity** (`gravity_model = DGP`, parameters `dgp_rcH0` (r_c H0, normal branch), `dgp_cross_stencil`
+   (`standard` or `plaquette`), `dgp_epsilon`): the brane-bending mode of `MultigridSolver/AMRDGPSolver.h`,
+   D^2 phi + [(D^2 phi)^2 - (D_i D_j phi)^2] / alpha = Omega_M a delta / beta(a), alpha = 3 beta a^4 / (r_c H0)^2,
+   beta = 1 + 2 r_c H0 E (1 + dlnE/dlna / 3), on the LCDM background (as SimulationCode's `DGP`). It is solved on the
+   same leaves with full and partial solves as the potential (the Hessian from the gradient field, the mean of the
+   residual subtracted), started from the last field; the fifth force is -D(PhiF) / (a^2 E), PhiF = phi / 2. The
+   `plaquette` cross stencil removes the spurious k^0 offset of the standard one (about 0.3% in P_DGP / P_LCDM here;
+   see the note on the stencil artefact) at 30-45% more time. Check (64^3 in 128 Mpc/h, levels 6-10, r_c H0 = 1,
+   against SimulationCode PM with the exact DGP solver on a 128^3 grid, the same initial amplitude), P_DGP / P_LCDM:
+
+   | z | k [h/Mpc] | 0.06 | 0.1 | 0.3 | 0.5 | 1 | 1.5 | 2 | 3 |
+   |---|---|---|---|---|---|---|---|---|---|
+   | 1 | linear theory 1.078 | | | | | | | | |
+   | 1 | SimulationCode | 1.072 | 1.077 | 1.088 | 1.098 | 1.131 | 1.157 | 1.130 | 1.098 |
+   | 1 | AMRCode | 1.073 | 1.078 | 1.088 | 1.101 | 1.150 | 1.184 | 1.168 | 1.114 |
+   | 0 | linear theory 1.139 | | | | | | | | |
+   | 0 | SimulationCode | 1.124 | 1.133 | 1.143 | 1.177 | 1.184 | 1.173 | 1.149 | 1.131 |
+   | 0 | AMRCode | 1.126 | 1.135 | 1.147 | 1.188 | 1.223 | 1.199 | 1.186 | 1.146 |
+   | 0 | SimulationCode, plaquette | 1.130 | 1.140 | 1.149 | 1.184 | 1.190 | 1.178 | 1.151 | 1.131 |
+   | 0 | AMRCode, plaquette | 1.130 | 1.138 | 1.153 | 1.192 | 1.234 | 1.209 | 1.196 | 1.158 |
+
+   The same to 0.4% up to k = 0.3 h/Mpc at all redshifts (z = 0.5 too). For k >= 0.5 AMRCode has 1-3% more of the
+   enhancement, not less as for the symmetron and the dilaton: the Vainshtein screening is not stronger at the AMR
+   resolution here (not understood in detail; the PM grid smooths the halos that source the boost). All 440 solves
+   converged, none redone as full, no negative discriminant. On 2 and 8 tasks P(k) agrees to 0.16% for k < 1 (0.7% at
+   k = 3, z = 0). Cost: 102 s against 44 s for LCDM on 8 cores (plaquette 146 s).
+
 Outputs: `pofk_<label>_z<z>.txt` (k, P(k) without shot-noise subtraction, linear P(k)) and optionally GADGET
 snapshots and a PNG of the particles in a slab through the middle of the box (`output_images`, `images_npix`,
 `images_slab_thickness`), at `output_redshifts`. The parameter file can `include = file` another (shared
@@ -225,7 +252,9 @@ The library parts (partial solves in `MultigridSolver/AMRMultiGridSolver.h`, the
   model's Zel'dovich solution and not LCDM's. Covariant dark scattering: alpha = 0, w = -1 is LCDM; the two-fluid
   linear growth is SimulationCode's (to 0.02%); the plane wave (alpha = 1, w = -0.98) follows the model's growth.
 - **Partial solves:** recover the full solution to 1e-10 with the fixed cells unchanged (bitwise), 0.05-0.1
-  residual reduction per V-cycle.
+  residual reduction per V-cycle. Compact hierarchies give the solutions of full ones: Poisson to the last bit, with
+  the mean residual subtracted and DGP (standard and plaquette stencils, full and partial solves) to 3e-16-6e-16 with
+  the same V-cycles, on 1, 2 and 4 tasks.
 - **LCDM 64^3, 100 Mpc/h, levels 6-10, z = 49 -> 0:** large-scale growth follows linear theory (the growth factor
   agrees with CAMB to 5e-4); P(k) on 1 and 2 tasks agrees to 0.4% at all k; refinement adds the small-scale power
   missing from the uniform base grid (x1.35 at k = 1, x3.3 at k = 3 h/Mpc). With the base grid equal to the
@@ -268,7 +297,7 @@ first version). At z = 0 a coarse step costs: refinement 0.8 s, solver setup 1.1
   The full solve, the solver setup (truncated grids, faces, transfers) and the refinement are O(leaves) per coarse
   step and now dominate.
 - With the base level equal to the particle grid, intermediate scales lose a few % of growth (see Tests).
-- No OpenMP. Flat LCDM, the symmetron, the dilaton and f(R) (no massive neutrinos; the solver also has DGP).
+- No OpenMP. Flat LCDM backgrounds (no massive neutrinos).
 - **Memory**: about 1.0 kB per particle for LCDM and 1.15 kB with the symmetron or the dilaton (peak, 64^3 in
   128 Mpc/h, levels 6-12: 0.26 and 0.30 GB; a 256^3 run with levels 8-14 should need some 16-18 GB). Measured in the
   64^3 LCDM run: the multigrid solver 0.54 kB per particle (the log gives it by part at every output, "solver
@@ -286,3 +315,9 @@ first version). At z = 0 a coarse step costs: refinement 0.8 s, solver setup 1.1
   are faster (64^3 on one task: LCDM 102 -> 94 s, symmetron 140 -> 103 s; the solves take 25% less time, the solver
   setup at a regrid 10% more). Before that, freeing the old solver before building the new one at a regrid and 32
   bit face indices had brought it down from 5.8 kB.
+  DGP: the Hessian needs the gradients of the neighbours, so on the compact levels 3 rings of cells are kept around
+  the refined regions (4 with the plaquette stencil), a cell has the same equation on the next level only if no cell
+  within 2 face hops is merged, and the mean of the residual on a compact level adds the level-0 residuals of the
+  leaves that are the same cell there (`AMRMultiGridHierarchy` stencil_radius, `leaf_same`). Solver memory per
+  particle (64^3 in 128 Mpc/h, levels 6-10, peak): LCDM 0.55 kB, DGP 0.98 kB (1.27 kB on a full hierarchy), with the
+  plaquette stencil 1.33 kB (1.64 kB); P(k) identical to the full-hierarchy runs.

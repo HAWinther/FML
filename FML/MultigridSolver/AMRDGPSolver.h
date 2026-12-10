@@ -39,6 +39,11 @@
 ///   dgp.solve(a, grid, delta, phi);                   // delta per local leaf of the grid
 ///   dgp.solve(a, grid, delta, phi, &force);           // also the fifth force D(phi) per leaf
 ///
+/// For a code that keeps its own AMRMultiGridSolver (e.g. AMRCode) the equation is available as get_equation (the
+/// density as an external field of that solver, which needs set_gradient_field(true), with the plaquette stencil
+/// set_face_difference_field(true), and on a periodic grid set_subtract_mean_residual(true)); the returned potential
+/// is get_forcenorm() times its solution.
+///
 //======================================================================
 template <int NDIM>
 class AMRDGPSolverCosmology {
@@ -119,6 +124,43 @@ class AMRDGPSolverCosmology {
     /// Start the next solve from a previous solution (the returned potential on the same grid, same leaves)
     void set_previous_solution(const std::vector<double> & phi) { previous_solution = phi; }
 
+    /// The returned fifth-force potential is get_forcenorm() times the field the equation is solved for
+    static constexpr double get_forcenorm() { return forcenorm; }
+
+    /// The equation at a for an AMRMultiGridSolver with the density contrast as its external field id_delta (see the
+    /// class description for the settings that solver needs). A negative discriminant is set to zero; if n_negative is
+    /// given it is incremented in every such cell evaluation
+    Equation get_equation(double a, int id_delta, long long * n_negative = nullptr) const {
+        const double alpha = 3.0 * beta_DGP * (a * a * a * a) / (rcH0_DGP * rcH0_DGP);
+        const double source_factor = OmegaM * a * alpha / beta_DGP;
+        const bool plaquette = plaquette_cross;
+        return [=](const Solver & s, int level, IndexInt i) {
+            double dlap = 0.0;
+            const auto H = s.get_hessian(level, i, &dlap);
+            const double w = 1.0 / 3.0;
+            double laplacian = 0.0, cross = 0.0;
+            for (int p = 0; p < NDIM; p++) {
+                laplacian += H[p][p];
+                if (plaquette)
+                    cross += H[p][p] * H[p][p];
+                else
+                    for (int q = 0; q < NDIM; q++)
+                        cross += H[p][q] * H[p][q];
+            }
+            if (plaquette)
+                cross += s.get_plaquette_squares(level, i);
+            const double sigma = cross + source_factor * s.get_external_field(id_delta, level, i) - w * laplacian * laplacian;
+            double disc = 1.0 + 4.0 * (1.0 - w) * sigma / (alpha * alpha);
+            if (disc < 0.0) {
+                if (n_negative)
+                    (*n_negative)++;
+                disc = 0.0;
+            }
+            const double eq = laplacian - 0.5 * alpha * (std::sqrt(disc) - 1.0) / (1.0 - w);
+            return std::pair<double, double>{eq, dlap};
+        };
+    }
+
     /// Solve for the fifth-force potential phi (per local leaf of grid) given the overdensity delta (per local leaf).
     /// If force is given it gets the fifth force D(phi) (box units) in every leaf
     template <class T>
@@ -186,44 +228,14 @@ AMRDGPSolverCosmology<NDIM>::solve(double a,
     }
 
     // The equation (as in DGPSolverCosmology)
-    const double alpha = 3.0 * beta_DGP * (a * a * a * a) / (rcH0_DGP * rcH0_DGP);
-    const double source_factor = OmegaM * a * alpha / beta_DGP;
-    bool count_negative = false;
-    long long n_negative = 0;
-    Equation equation = [&](const Solver & s, int level, IndexInt i) {
-        double dlap = 0.0;
-        const auto H = s.get_hessian(level, i, &dlap);
-        const double w = 1.0 / 3.0;
-        double laplacian = 0.0, cross = 0.0;
-        for (int p = 0; p < NDIM; p++) {
-            laplacian += H[p][p];
-            if (plaquette_cross)
-                cross += H[p][p] * H[p][p];
-            else
-                for (int q = 0; q < NDIM; q++)
-                    cross += H[p][q] * H[p][q];
-        }
-        if (plaquette_cross)
-            cross += s.get_plaquette_squares(level, i);
-        const double sigma = cross + source_factor * s.get_external_field(id_delta, level, i) - w * laplacian * laplacian;
-        double disc = 1.0 + 4.0 * (1.0 - w) * sigma / (alpha * alpha);
-        if (disc < 0.0) {
-            if (count_negative)
-                n_negative++;
-            disc = 0.0;
-        }
-        const double eq = laplacian - 0.5 * alpha * (std::sqrt(disc) - 1.0) / (1.0 - w);
-        return std::pair<double, double>{eq, dlap};
-    };
-
-    last_result = sol.solve(equation);
+    last_result = sol.solve(get_equation(a, id_delta));
 
     // The solution is only real if the discriminant is non-negative everywhere on the grid
     sol.get_residual(); // updates the gradient field
-    count_negative = true;
+    long long n_negative = 0;
+    const auto counting = get_equation(a, id_delta, &n_negative);
     for (IndexInt i = 0; i < n; i++)
-        equation(sol, 0, i);
-    count_negative = false;
+        counting(sol, 0, i);
     FML::SumOverTasks(&n_negative);
     last_n_negative_discriminant = n_negative;
     if (n_negative > 0 and not allow_negative_discriminant) {
