@@ -208,17 +208,23 @@ give the equation and the update. Fiducial 4 + 4 sweeps.
 Tests (`examples/AMRDilatonExample.cpp`, `make amrdilaton`, `mpirun -np 4 ./amrdilaton [quick]`): the compensated
 spherical overdensity `delta = A exp(-r^2/2s^2)(3 - r^2/s^2)` (A = 6, s = 0.05) in a 100 Mpc/h box, A2 = 5e5,
 xi = 1e-3 (range 0.03 box), a = 1: the centre is screened (w = 0.28 for r = 3/2, 0.16 for r = 1). Reference: the radial
-equation with Newton on 20000 cells. Errors within 4s ("quick", levels to 7), r = 1:
+equation with Newton on 20000 cells. Errors within 4s (= 0.2), refined within 0.25, r = 1:
 
 | | leaves | w rms error | radial force rms error (of the peak) | V-cycles |
 |---|---|---|---|---|
 | uniform level 4 | 4096 | 5.1e-2 | 8.1e-2 | 2 |
-| uniform level 6 | 262144 | 1.8e-3 | 1.1e-2 | 5 |
-| AMR levels 4-6 (refined within 0.2) | 13224 | 1.9e-3 | 1.2e-2 | 7 |
-| AMR levels 5-7 | 103440 | 5.0e-4 | 3.6e-3 | 7 |
+| uniform level 7 | 2097152 | 4.5e-4 | 2.9e-3 | 6 |
+| AMR levels 4-7 | 142248 | 4.5e-4 | 2.9e-3 | 7 |
+| AMR levels 5-8 | 1119112 | 1.1e-4 | 7.3e-4 | 7 |
 
-Order 1.93 for `w`, 1.75 for the force (r = 3/2: 1.92, 1.73; the limiter changes the errors by < 5%, slightly
-smaller). Identical on 1, 2 and 4 tasks (12-digit checksums). On a uniform 32^3 grid with A2 = 5e6 at a = 0.5 (ln w
+Order 2.00 for `w`, 1.97 for the force (r = 3/2: the same); the AMR error equals that of the uniform grid at its
+finest level. The refined region must cover where the field varies: the compensated profile has an underdense ring
+with w ~ 1.04 at r = 0.2, which decays to 1 over the range (0.03 box). Refined only within 0.2 (as before Dec 10 2026)
+that transition lay on level 4-5 cells, as large as the range: the error there did not converge and leaked into the
+measured region across the interface (order 1.36 for w, 1.14 for the force with levels to 8, since the example was
+written; the "quick" run with levels to 7 gave 1.93). With single-level jumps, or a coarse side that resolves the
+range, the interface converges; the solver was not at fault. The limiter changes the errors by < 5%
+(`AMRDilatonSolverCosmology::set_coarse_fine_limiter`, default on). Identical on 1, 2 and 4 tasks (12-digit checksums). On a uniform 32^3 grid with A2 = 5e6 at a = 0.5 (ln w
 from -0.03 to 10.1) `PhiF` equals that of `DilatonSolverCosmology` to 5e-14 (relative, max over the grid).
 
 A first solve from w = 1 in a dense peak (1 + delta = 2e4) resolved at level 9 while another region goes to level 10

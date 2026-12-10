@@ -5,6 +5,17 @@ The entries below are relative to upstream commit `f9f666a` (April 2026).
 
 ## [Unreleased]
 
+### AMRDilatonExample: refine where the field varies (the convergence-order checks failed since the example was written)
+- The full run (levels to 7 and 8) gave order 1.36 for w and 1.14-1.89 for the force (the "quick" run 1.93): the same
+  results at every commit back to e36bf61d, so not a regression. The compensated profile has an underdense ring with
+  w ~ 1.04 at r = 0.2, decaying to 1 over the range of the field (0.03 box); refined only within 0.2, that transition
+  lay on level 4-5 cells, as large as the range, and its error did not converge and leaked into the measured region
+  (r < 0.2) across the coarse/fine interface. In the interior, and at interfaces whose coarse side resolves the range
+  (single-level jumps, levels 6-8), the error converges at second order.
+- Refined within 0.25: order 2.00 (w) and 1.97 (force) for r = 1 and 3/2; AMR levels 4-7 = uniform level 7 (rms w error
+  4.5e-4); 1 and 2 tasks identical.
+- `AMRDilatonSolverCosmology::set_coarse_fine_limiter` (default on, as before) to run without the limiter.
+
 ### AMR level truncation (Barreira, Bose & Li 2015)
 - `AMRMultiGridSolver::set_truncation_level(T)`: solve only on the multigrid level whose finest cells are at refinement
   level T (the truncated leaves, the external fields their volume averages; V-cycles from there, no FAS source) and
@@ -40,7 +51,7 @@ The entries below are relative to upstream commit `f9f666a` (April 2026).
   deep screening, screened cutoff; the same on 1, 2 and 4 tasks). Docs: book (Multigrid, AMR code), website (AMR page),
   AMRMultiGridSolver.md, AMRCode README and parameterfile.txt. Bose2017 reference: the authors corrected.
 - Known: `AMRDilatonExample`'s convergence-order checks of w fail (order 1.36 < the expected ~1.9), also before
-  ce24cc12; not investigated.
+  ce24cc12 (fixed below: the test, not the solver).
 
 ### DGP multigrid: plaquette stencil for the mixed derivatives (removes the large-scale nDGP P(k) offset)
 - `DGPSolverCosmology::set_cross_stencil("plaquette")` (default `"standard"`; the environment variable

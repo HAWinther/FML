@@ -362,9 +362,11 @@ $6.9\times10^{-5}$ for the uniform level 8, and converges at second order; the r
 compensated spherical overdensity with an exact force: rms force error $2.6\times10^{-3}$ of the peak force for AMR levels 4--7
 (second order, 2.35), identical on 1--4 tasks, and on a uniform $32^3$ grid equal to \cls{DGPSolverCosmology} to
 $7\times10^{-11}$. Dilaton (\file{examples/AMRDilatonExample.cpp}): the same overdensity, $A_2=5\times10^5$, $\xi=10^{-3}$, screened in
-the centre ($w=0.16$ for $r=1$), against a radial Newton solution: rms errors of $w$ and of the force (of the peak) $1.8\times10^{-3}$
-and $1.1\times10^{-2}$ on the uniform level 6, $1.9\times10^{-3}$ and $1.2\times10^{-2}$ for AMR levels 4--6 (5\% of the leaves), $5\times10^{-4}$
-and $3.6\times10^{-3}$ for levels 5--7 (order 1.93 and 1.75); on a uniform $32^3$ grid ($\ln w$ from $-0.03$ to 10.1) $\Phi_F$ equals
+the centre ($w=0.16$ for $r=1$), against a radial Newton solution: rms errors of $w$ and of the force (of the peak) $4.5\times10^{-4}$
+and $2.9\times10^{-3}$ on the uniform level 7 and the same for AMR levels 4--7 (7\% of the leaves), $1.1\times10^{-4}$
+and $7.3\times10^{-4}$ for levels 5--8 (order 2.00 and 1.97). The refinement must cover where the field varies: with the underdense
+ring of the profile ($w\approx1.04$ at the old refinement boundary) on cells as large as the range of the field the error at the
+coarse/fine interface did not converge (order 1.36); on a uniform $32^3$ grid ($\ln w$ from $-0.03$ to 10.1) $\Phi_F$ equals
 \cls{DilatonSolverCosmology} to $5\times10^{-14}$; a first solve from $w=1$ in a peak with $1+\delta=2\times10^4$ resolved one level
 below the finest converges in 4 V-cycles. Solutions are independent of the number of tasks (1--13) and clean under AddressSanitizer.
 \end{validation}

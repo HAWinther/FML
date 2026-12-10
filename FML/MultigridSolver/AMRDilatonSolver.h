@@ -90,6 +90,7 @@ class AMRDilatonSolverCosmology {
     std::vector<double> previous_field;
 
     SolveResult last_result{};
+    bool limiter{true};
 
   public:
     /// The bounds on u = ln w are widened by this (see the class description)
@@ -110,6 +111,8 @@ class AMRDilatonSolverCosmology {
     /// rms of the linear source norm a^-3 delta
     void set_relative_criterion(bool relative) { relative_criterion = relative; }
     void set_maxsteps(int steps) { maxsteps = steps; }
+    /// Limit the coarse gradient of the coarse/fine ghost values (default true; see the class description)
+    void set_coarse_fine_limiter(bool limit) { limiter = limit; }
     /// The refinement level of the coarsest multigrid level (default 2)
     void set_coarsest_level(int level) { coarsest_level = level; }
     int get_number_of_vcycles() const { return last_result.iterations; }
@@ -260,7 +263,7 @@ AMRDilatonSolverCosmology<NDIM>::solve(double a,
 
     // Ghost values between positive values: the neighbour sum of the cell solve stays positive (see the class
     // description)
-    sol.set_coarse_fine_limiter(true);
+    sol.set_coarse_fine_limiter(limiter);
     sol.set_custom_update(get_update(a, id_delta, ulo, uhi));
     last_result = sol.solve(get_equation(a, id_delta));
 

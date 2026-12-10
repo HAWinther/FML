@@ -287,7 +287,11 @@ int main(int argc, char ** argv) {
                       << "  force error rms " << r.err_force << "  V-cycles " << r.vcycles << "  checksum "
                       << std::setprecision(12) << r.checksum << std::defaultfloat << "\n";
     };
-    const double refine_radius = 0.2;
+    // The refined region covers the ring where w > 1 (the underdense ring of the compensated profile, w ~ 1.04 at r = 0.2
+    // in units of the box) and the decay to 1 over the range of the field (0.03): with the refinement boundary at r = 0.2
+    // that transition sat on the level 4-5 cells, which are as large as the range, the error there did not converge and
+    // leaked into the measured region (r < 4 s = 0.2) across the interface (order of w 1.36, force 1.14-1.89)
+    const double refine_radius = 0.25;
     const int lmin = 4, lmax = quick ? 6 : 7;
 
     if (FML::NTasks == 1) {
