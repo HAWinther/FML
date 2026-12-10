@@ -346,6 +346,8 @@ namespace FML {
                 bool _coarse_fine_gradient = true;    // Ghost value across coarse/fine faces with the coarse gradient
                 bool _limit_coarse_fine_gradient = false; // That gradient limited (minmod)
                 int _coarsest_solve_level = -1; // The V-cycles stop at the level whose finest cells are at this level
+                int _truncation_level = -1;     // Solve only up to this refinement level, interpolate the finer leaves
+                bool _truncated_current = false; // The field is that of the last truncated solve (no new guess since)
                 bool _subtract_mean = false;          // Solve L(f) = <L(f)> (equations that fix f up to a constant)
                 bool _gradient_all = false;           // Keep the gradient of f in every cell (for get_hessian)
                 bool _face_differences = false; // Keep the face differences in every cell (for get_plaquette_squares)
@@ -417,6 +419,7 @@ namespace FML {
                 void prolong_correction(int coarse_level);
                 void vcycle(int level);
                 SolveResult solve_impl(const AMREquation<NDIM> & equation);
+                SolveResult solve_truncated(const AMREquation<NDIM> & equation);
 
               public:
                 AMRMultiGridSolver() = default;
@@ -481,6 +484,28 @@ namespace FML {
                 /// the field has deep wells) can make the V-cycles stall (seen for f(R), AMRFofrSolver.h). Changing it
                 /// needs no new hierarchy (e.g. AMRCode's solvers share one)
                 void set_coarsest_solve_level(int refinement_level) { _coarsest_solve_level = refinement_level; }
+                /// Level truncation (Barreira, Bose & Li 2015, arXiv:1511.08200; default -1: off): the equation is solved only
+                /// on the multigrid level whose finest cells are at this refinement level (the composite grid of the
+                /// leaves truncated there, with the external fields restricted to it: their volume averages), with the
+                /// V-cycles starting from it, and the finer leaves get the solution by linear interpolation (the coarse
+                /// value plus its gradient times the offset, level by level, as a coarse-grid correction is prolonged).
+                /// Their fifth force is then the gradient of the interpolated field. For screened fifth forces, which
+                /// are a small correction in the dense (refined) regions: the iterations on the finest levels, most of
+                /// the cost, are skipped. A partial solve (solve(eq, min_active_level)) with all its unknowns finer than
+                /// the truncation does nothing (the coarse solution and so the interpolation do not change); otherwise,
+                /// and for solve(eq, unknown), a truncated full solve. Needs a full hierarchy (compact = false)
+                void set_truncation_level(int refinement_level) { _truncation_level = refinement_level; }
+                int get_truncation_level() const { return _truncation_level; }
+                /// The multigrid level the truncated solve starts at (0: no truncation): the finest whose finest cells
+                /// are at or below the truncation level
+                int get_truncation_vcycle_level() const {
+                    if (_truncation_level < 0)
+                        return 0;
+                    int T = 0;
+                    while (T + 1 < get_n_levels() and geo(T).lfine > _truncation_level)
+                        T++;
+                    return T;
+                }
                 /// The multigrid level the V-cycles stop at (see set_coarsest_solve_level)
                 int get_coarsest_vcycle_level() const {
                     int bottom = get_n_levels() - 1;
@@ -533,6 +558,12 @@ namespace FML {
                 std::vector<Vec> get_solution_gradient() const;
                 /// The (volume weighted rms) residual on the grid for the current solution
                 double get_residual();
+                /// The same on a multigrid level (e.g. the level of a truncated solve, get_truncation_vcycle_level); it
+                /// also updates the gradient field there
+                double get_residual(int level) {
+                    std::vector<double> res;
+                    return compute_residual(level, res);
+                }
 
                 //======================================================================
                 // Helpers for the equation (level 0 is the grid, higher levels are coarser)
@@ -1330,6 +1361,7 @@ namespace FML {
                 F.f.assign(geo(0).grid.get_n_local(), guess);
                 geo(0).grid.communicate_ghosts(F.f, F.fghost);
                 _coarse_consistent = false;
+                _truncated_current = false;
             }
 
             template <int NDIM>
@@ -1340,6 +1372,7 @@ namespace FML {
                 F.f = guess;
                 geo(0).grid.communicate_ghosts(F.f, F.fghost);
                 _coarse_consistent = false;
+                _truncated_current = false;
             }
 
             //==========================================================================================
@@ -1931,7 +1964,7 @@ namespace FML {
 
             template <int NDIM>
             void AMRMultiGridSolver<NDIM>::vcycle(int level) {
-                if (level == std::min(_as ? _as->top : get_n_levels() - 1, get_coarsest_vcycle_level())) {
+                if (level >= std::min(_as ? _as->top : get_n_levels() - 1, get_coarsest_vcycle_level())) {
                     solve_coarsest(level);
                     return;
                 }
@@ -2029,6 +2062,17 @@ namespace FML {
 
             template <int NDIM>
             SolveResult AMRMultiGridSolver<NDIM>::solve(const AMREquation<NDIM> & equation, int min_active_level) {
+                // Level truncation: nothing to do if all the unknowns are interpolated, else a truncated full solve
+                if (const int T = get_truncation_vcycle_level(); T > 0) {
+                    if (min_active_level > geo(T).lfine and _truncated_current) {
+                        _equation = equation;
+                        SolveResult skipped;
+                        skipped.status = SolveStatus::Converged;
+                        _last_result = skipped;
+                        return skipped;
+                    }
+                    return solve_truncated(equation);
+                }
                 // A full solve if every leaf is an unknown
                 int lmin = geo(0).grid.get_levelmin();
                 if (min_active_level <= lmin)
@@ -2049,6 +2093,8 @@ namespace FML {
             template <int NDIM>
             SolveResult AMRMultiGridSolver<NDIM>::solve(const AMREquation<NDIM> & equation,
                                                         const std::vector<char> & unknown) {
+                if (get_truncation_vcycle_level() > 0)
+                    return solve_truncated(equation);
                 const IndexInt n = geo(0).grid.get_n_local();
                 assert_mpi(unknown.size() == size_t(n), "AMRMultiGridSolver::solve: unknown has the wrong size");
                 long long nfixed = 0;
@@ -2071,6 +2117,8 @@ namespace FML {
 
             template <int NDIM>
             SolveResult AMRMultiGridSolver<NDIM>::solve(const AMREquation<NDIM> & equation) {
+                if (get_truncation_vcycle_level() > 0)
+                    return solve_truncated(equation);
                 _as = nullptr;
                 // Compact levels: the cells not stored on the finer level are not restricted in the V-cycle (they keep
                 // the value of level 0), so after a new initial guess they must be set first
@@ -2080,6 +2128,72 @@ namespace FML {
                 }
                 auto result = solve_impl(equation);
                 refresh_coarse_levels(true);
+                return result;
+            }
+
+            template <int NDIM>
+            SolveResult AMRMultiGridSolver<NDIM>::solve_truncated(const AMREquation<NDIM> & equation) {
+                assert_mpi(not _h->is_compact(),
+                           "AMRMultiGridSolver: set_truncation_level needs a full hierarchy (AMRMultiGridHierarchy with "
+                           "compact = false)");
+                const int T = get_truncation_vcycle_level();
+                _as = nullptr;
+                _equation = equation;
+                for (auto & F : _fields)
+                    F.meanL = 0.0;
+                // Start from the restriction of the current field (warm start); level T is solved as a grid of its own,
+                // so it has no FAS source
+                geo(0).grid.communicate_ghosts(_fields[0].f, _fields[0].fghost);
+                refresh_coarse_levels(true);
+                _fields[T].S.assign(geo(T).grid.get_n_local(), 0.0);
+
+                SolveResult result;
+                if (_ngs_first > 0)
+                    gauss_seidel(T, _ngs_first);
+                std::vector<double> res;
+                result.initial_residual = compute_residual(T, res);
+                result.residual = result.initial_residual;
+                if (_verbose)
+                    std::cout << "AMRMultiGridSolver: truncated at refinement level " << geo(T).lfine << " (multigrid level "
+                              << T << "), initial residual " << std::scientific << std::setprecision(4)
+                              << result.initial_residual << "\n";
+                auto converged = [&](double r) {
+                    if (_use_residual_criterion)
+                        return r < _eps_converge;
+                    return result.initial_residual == 0.0 or r / result.initial_residual < _eps_converge;
+                };
+                result.status = converged(result.residual) ? SolveStatus::Converged : SolveStatus::MaxIterations;
+                while (result.status != SolveStatus::Converged and result.iterations < _maxsteps) {
+                    const double rold = result.residual;
+                    vcycle(T);
+                    result.iterations++;
+                    result.residual = compute_residual(T, res);
+                    if (_verbose)
+                        std::cout << "  V-cycle " << std::right << std::setw(3) << result.iterations << "  residual "
+                                  << result.residual << "  ratio " << std::fixed << std::setprecision(4)
+                                  << result.residual / rold << std::scientific << "\n";
+                    if (not std::isfinite(result.residual)) {
+                        result.status = SolveStatus::NonFinite;
+                        break;
+                    }
+                    if (converged(result.residual))
+                        result.status = SolveStatus::Converged;
+                }
+                if (_verbose)
+                    std::cout << std::defaultfloat;
+
+                // The finer levels: the solution interpolated level by level (a correction f_c - 0 prolonged into a
+                // zero field: the coarse value where the cell exists on both levels, else the linear interpolation)
+                for (int l = T - 1; l >= 0; l--) {
+                    _fields[l].f.assign(geo(l).grid.get_n_local(), 0.0);
+                    _fields[l + 1].f0.assign(geo(l + 1).grid.get_n_local(), 0.0);
+                    prolong_correction(l + 1);
+                    geo(l).grid.communicate_ghosts(_fields[l].f, _fields[l].fghost);
+                }
+                // The restriction of the interpolated field is not the solution on level T
+                _coarse_consistent = false;
+                _truncated_current = true;
+                _last_result = result;
                 return result;
             }
 

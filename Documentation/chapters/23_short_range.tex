@@ -198,6 +198,9 @@ RAMSES \cite{Teyssier2002}. Positions are in box units, $\tau=\ln a$ is the time
       at $z=1$ above $k\sim1$, where the refinement resolves the screened halos; it costs 70\% more time than $\Lambda$CDM. The
       screened cutoff leaves out of the sub-step solves the refined leaves with $|f_R|/|\bar f_R|$ below it (the full solve of
       each coarse step updates them all: held for the whole run they moved $P(k)$ by up to 2\%).
+\item \emph{Level truncation} (\param{scalar_truncation_level}, any of the scalar fields): the field is solved only up to a
+      refinement level and interpolated to the finer leaves \cite{BarreiraBoseLi2015} (\cref{sec:mg-amr}); the sub-step solves
+      of the finer leaves are then skipped.
 \item \emph{Coupled dark sectors and two species}: coupled quintessence and the Fading Dark Sector
       (\param{gravity_model} \code{= "CoupledQuintessence"} or \code{"FadingDarkSector"}), covariantised dark scattering
       (\code{"CovariantDarkScattering"}), and CDM and baryons as two sets of particles from transfer functions

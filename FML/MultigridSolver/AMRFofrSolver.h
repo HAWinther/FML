@@ -93,6 +93,7 @@ class AMRFofrSolverCosmology {
     /// Screened cutoff (0: off): refined leaves with w < this in the field to start from are not solved for
     double screened_cutoff{0.0};
     long long last_n_fixed{0};
+    int truncation_level{-1};
 
     /// Converged when residual < epsilon, or (relative) residual < epsilon * rms(linear source K delta)
     double epsilon{1e-6};
@@ -149,6 +150,9 @@ class AMRFofrSolverCosmology {
     /// fifth force, negligible there. Needs a previous field on the same leaves (else a full solve). If the partial solve
     /// does not converge, a full solve follows
     void set_screened_cutoff(double w_threshold) { screened_cutoff = w_threshold; }
+    /// Level truncation (Barreira, Bose & Li 2015; AMRMultiGridSolver::set_truncation_level; default -1: off): solve
+    /// only up to this refinement level and interpolate w to the finer leaves (the screened cutoff is then not used)
+    void set_truncation_level(int level) { truncation_level = level; }
     /// The number of leaves held fixed by the screened cutoff in the last solve
     long long get_number_of_fixed_leaves() const { return last_n_fixed; }
     /// The leaves to solve for with the screened cutoff: the base-level leaves, and the finer ones with w >= threshold
@@ -264,6 +268,7 @@ AMRFofrSolverCosmology<NDIM>::solve(double a,
     source_rms = get_K(a) * std::sqrt(source_rms);
 
     Solver sol(grid, coarsest_level, verbose);
+    sol.set_truncation_level(truncation_level);
     const int id_delta = sol.add_external_field(delta);
     sol.set_ngs_sweeps(ngs_pre, ngs_post, ngs_first);
     sol.set_maxsteps(maxsteps);

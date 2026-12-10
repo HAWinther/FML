@@ -79,6 +79,7 @@ class AMRDGPSolverCosmology {
 
     /// Allow a negative discriminant (set to zero there) instead of stopping, see DGPSolverCosmology
     bool allow_negative_discriminant{false};
+    int truncation_level{-1};
     long long last_n_negative_discriminant{0};
 
     /// The stencil of the mixed derivatives in the nonlinear term: standard (false) or plaquette (true); the default
@@ -121,6 +122,10 @@ class AMRDGPSolverCosmology {
     int get_number_of_vcycles() const { return last_result.iterations; }
     SolveResult get_solve_result() const { return last_result; }
 
+    /// Level truncation (Barreira, Bose & Li 2015; AMRMultiGridSolver::set_truncation_level; default -1: off): solve
+    /// only up to this refinement level and interpolate the field to the finer leaves (their fifth force is the
+    /// gradient of the interpolated field). The discriminant is then checked on the truncated grid
+    void set_truncation_level(int level) { truncation_level = level; }
     /// Start the next solve from a previous solution (the returned potential on the same grid, same leaves)
     void set_previous_solution(const std::vector<double> & phi) { previous_solution = phi; }
 
@@ -200,7 +205,9 @@ AMRDGPSolverCosmology<NDIM>::solve(double a,
     for (int d = 0; d < NDIM; d++)
         periodic = periodic and grid.get_periodic()[d];
 
+    // A full hierarchy with level truncation (AMRMultiGridSolver::set_truncation_level)
     Solver sol(grid, coarsest_level, verbose);
+    sol.set_truncation_level(truncation_level);
     const int id_delta = sol.add_external_field(delta);
     sol.set_gradient_field(true);
     sol.set_face_difference_field(plaquette_cross);
@@ -230,12 +237,14 @@ AMRDGPSolverCosmology<NDIM>::solve(double a,
     // The equation (as in DGPSolverCosmology)
     last_result = sol.solve(get_equation(a, id_delta));
 
-    // The solution is only real if the discriminant is non-negative everywhere on the grid
-    sol.get_residual(); // updates the gradient field
+    // The solution is only real if the discriminant is non-negative everywhere on the grid (with level truncation: on
+    // the truncated grid, where the equation is solved; the finer leaves are interpolated)
+    const int lcheck = sol.get_truncation_vcycle_level();
+    sol.get_residual(lcheck); // updates the gradient field
     long long n_negative = 0;
     const auto counting = get_equation(a, id_delta, &n_negative);
-    for (IndexInt i = 0; i < n; i++)
-        counting(sol, 0, i);
+    for (IndexInt i = 0; i < sol.get_grid(lcheck).get_n_local(); i++)
+        counting(sol, lcheck, i);
     FML::SumOverTasks(&n_negative);
     last_n_negative_discriminant = n_negative;
     if (n_negative > 0 and not allow_negative_discriminant) {

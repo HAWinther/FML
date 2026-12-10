@@ -193,7 +193,11 @@ Units: positions in [0,1), velocities `v = a^2 dx/dt / (H0 B)` (FML's convention
    same leaves with full and partial solves as the potential (the Hessian from the gradient field, the mean of the
    residual subtracted), started from the last field; the fifth force is -D(PhiF) / (a^2 E), PhiF = phi / 2. The
    `plaquette` cross stencil removes the spurious k^0 offset of the standard one (about 0.3% in P_DGP / P_LCDM here;
-   see the note on the stencil artefact) at 30-45% more time. Check (64^3 in 128 Mpc/h, levels 6-10, r_c H0 = 1,
+   see the note on the stencil artefact) at 30-45% more time. Level truncation (`scalar_truncation_level = T`, for any
+   scalar field; Barreira, Bose & Li 2015, see MultigridSolver/AMRMultiGridSolver.md): the field is solved only up to
+   refinement level T and interpolated to the finer leaves (a full multigrid hierarchy is then used). In this setup
+   (levels 6-9, 2 tasks) the DGP solves take 52.6 s on a full hierarchy, 31.0 s with T = 7 and 17.6 s with T = 6,
+   with P_DGP changed by 0.17% / 0.52% (T = 7) and 0.7% / 1.7% (T = 6) for k < 1 / k < 5 h/Mpc at z = 0. Check (64^3 in 128 Mpc/h, levels 6-10, r_c H0 = 1,
    against SimulationCode PM with the exact DGP solver on a 128^3 grid, the same initial amplitude), P_DGP / P_LCDM:
 
    | z | k [h/Mpc] | 0.06 | 0.1 | 0.3 | 0.5 | 1 | 1.5 | 2 | 3 |

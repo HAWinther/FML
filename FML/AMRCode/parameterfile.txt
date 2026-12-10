@@ -59,6 +59,8 @@ gravity_model    = LCDM
 # fofr_n           = 1     # The index n
 # fofr_start_redshift = -1 # Solve for the field from here on (LCDM before; < 0: at all times)
 # fofr_screened_cutoff = 0 # The sub-step solves leave out refined leaves with |f_R|/|f_R_bar| below this (0: off)
+# scalar_truncation_level = -1 # The scalar field (any model) solved only up to this refinement level, interpolated to
+#                              # finer leaves (Barreira, Bose & Li 2015; -1: off; uses a full multigrid hierarchy)
 # dgp_rcH0         = 1.0   # DGP (normal branch): the cross-over scale rc H0 / c
 # dgp_cross_stencil = standard # DGP: the mixed derivatives of the non-linear term, standard or plaquette (AMRDGPSolver.h)
 # dgp_epsilon      = 1e-6  # DGP: residual < this * rms of the linear source OmegaM a delta / beta

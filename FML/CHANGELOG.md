@@ -5,6 +5,20 @@ The entries below are relative to upstream commit `f9f666a` (April 2026).
 
 ## [Unreleased]
 
+### AMR level truncation (Barreira, Bose & Li 2015)
+- `AMRMultiGridSolver::set_truncation_level(T)`: solve only on the multigrid level whose finest cells are at refinement
+  level T (the truncated leaves, the external fields their volume averages; V-cycles from there, no FAS source) and
+  interpolate the field linearly (with gradients) to the finer leaves. A partial solve whose unknowns are all finer than T
+  is skipped when the field is that of the last truncated solve. Needs a full hierarchy (checked).
+  `get_truncation_vcycle_level`, `get_residual(level)`. V-cycle bottom test robust to a stop level below the start.
+- `AMRDGPSolverCosmology::set_truncation_level` (the discriminant is checked on the truncated grid),
+  `AMRFofrSolverCosmology::set_truncation_level`; AMRCode `scalar_truncation_level` (any scalar field; a full hierarchy).
+- Tests (`AMRDGPExample`): at the finest level identical; the field on the leaves at levels <= T equals a full solve on
+  `grid.truncated(T)` with the averaged density to 1e-16; force error vs the exact solution 0.39% (full) / 0.65% (T = 6)
+  / 6.9% (T = 5). AMRCode nDGP (64^3 in 128 Mpc/h, levels 6-9): DGP solves 52.6 s (full hierarchy), 31.0 s (T = 7),
+  17.6 s (T = 6); P(k) changed by 0.52% (T = 7) / 1.7% (T = 6) for k < 5 h/Mpc at z = 0. T = 8 is slower (sub-step
+  solves become truncated full solves); a truncated partial solve and compact hierarchies are left for later.
+
 ### AMR f(R): AMRFofrSolverCosmology (Bose et al. 2017 cell solve), f(R) in AMRCode, screened cutoff
 - `MultigridSolver/AMRFofrSolver.h`: Hu-Sawicki f(R) on an AdaptiveMPIGrid, the AMR version of FofrSolverCosmology
   (same parameters, background, units and PhiF). Unknown w = |f_R| / |f_R_bar|(a); the cell update solves exactly for

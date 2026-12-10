@@ -295,6 +295,15 @@ at $a=0.3$ it is three times faster with the force unchanged to $2\times10^{-8}$
 of a screened halo the fifth force converges with the refinement (error 7.3\% with levels 3--5, 0.74\% with 4--6, 30\% on the
 uniform level 4); tests in \file{examples/AMRFofrExample.cpp}.
 
+\emph{Level truncation} (\code{set_truncation_level}), after Barreira, Bose and Li \cite{BarreiraBoseLi2015}: the equation is
+solved only on the multigrid level whose finest cells are at a given refinement level $T$ (the leaves truncated at $T$, the
+density its volume average), and the finer leaves get the field by linear interpolation; their fifth force is its gradient.
+Screened forces are a small correction in the refined, dense regions, so the iterations there, most of the cost, can be
+skipped. The truncated solution equals a full solve on the truncated grid to $10^{-16}$. In \file{AMRCode} with nDGP
+($r_cH_0=1$, $64^3$ in $128\Mpch$, levels 6--9) the DGP solves are 1.7 times faster with $T=7$ and 3 times with $T=6$ (the
+base level), changing $P(k)$ by 0.5\% and 1.7\% for $k<5\hMpc$ at $z=0$, as the paper found ($<1\%$ for its moderate
+truncations).
+
 A \emph{partial solve} (\code{solve(eq, min_level)}) treats only the leaves at levels
 $\geq$ \code{min_level} (and the coarser cells made of them) as unknowns and the rest as Dirichlet values, with V-cycles
 that touch only the unknowns; it is what the adaptive $N$-body code \file{AMRCode} uses at its fine sub-steps

@@ -541,6 +541,7 @@ int main(int argc, char ** argv) {
     par.fofr_epsilon = pf.get("fofr_epsilon", 1e-6);
     par.fofr_start_redshift = pf.get("fofr_start_redshift", -1.0);
     par.fofr_screened_cutoff = pf.get("fofr_screened_cutoff", 0.0);
+    par.scalar_truncation_level = pf.get("scalar_truncation_level", -1);
     par.dgp_rcH0 = pf.get("dgp_rcH0", 1.0);
     par.dgp_cross_stencil = pf.get("dgp_cross_stencil", std::string("standard"));
     par.dgp_epsilon = pf.get("dgp_epsilon", 1e-6);

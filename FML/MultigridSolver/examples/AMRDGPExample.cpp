@@ -3,6 +3,7 @@
 #include <FML/MultigridSolver/AMRDGPSolver.h>
 
 #include <iomanip>
+#include <sstream>
 #include <string>
 
 //==========================================================================================
@@ -48,9 +49,11 @@ double force_linear(double r) { return OmegaM * a_scale / beta * A * r * std::ex
 struct Result {
     double rms, max, linear_rms, checksum;
     int vcycles;
+    double base_checksum{0.0}; // sum of vol * |D phi|^2 over the unrefined base-level leaves away from the object
+    double seconds{0.0};
 };
 
-Result run(int levelmin, int levelmax, double refine_radius, bool verbose, std::string stencil = "standard") {
+Result run(int levelmin, int levelmax, double refine_radius, bool verbose, std::string stencil = "standard", int truncation = -1) {
     Grid grid(levelmin, levelmax, true);
     for (int pass = 0; pass < levelmax - levelmin; pass++) {
         for (IndexInt i = 0; i < grid.get_n_local(); i++)
@@ -69,9 +72,12 @@ Result run(int levelmin, int levelmax, double refine_radius, bool verbose, std::
     dgp.set_epsilon(1e-9);
     dgp.set_relative_criterion(true);
     dgp.set_cross_stencil(stencil);
+    dgp.set_truncation_level(truncation);
     std::vector<double> phi;
     std::vector<Vec> force;
+    const double t0 = MPI_Wtime();
     auto result = dgp.solve(a_scale, grid, delta, phi, &force);
+    const double seconds = MPI_Wtime() - t0;
     if (not result.converged())
         nfail++;
 
@@ -100,7 +106,77 @@ Result run(int levelmin, int levelmax, double refine_radius, bool verbose, std::
     FML::MaxOverTasks(&errmax);
     FML::SumOverTasks(&checksum);
     FML::SumOverTasks(&lin2);
-    return {std::sqrt(err2 / vol), errmax, std::sqrt(lin2 / vol), checksum, result.iterations};
+    double base = 0.0;
+    for (IndexInt i = 0; i < grid.get_n_local(); i++) {
+        const auto & c = grid.get_cell(i);
+        if (c.level == levelmin and radius(grid.get_cell_center(c)) > refine_radius + 0.1)
+            for (int d = 0; d < NDIM; d++)
+                base += std::ldexp(1.0, -NDIM * c.level) * force[i][d] * force[i][d];
+    }
+    FML::SumOverTasks(&base);
+    Result r{std::sqrt(err2 / vol), errmax, std::sqrt(lin2 / vol), checksum, result.iterations};
+    r.base_checksum = base;
+    r.seconds = seconds;
+    return r;
+}
+
+// Level truncation at T against a full solve on the grid refined only up to T: the field on the leaves both grids have
+// (the leaves at levels <= T of the truncated run): phi up to a constant, max difference in units of the range of phi
+// (one task: the leaves are looked up in the other grid)
+double truncation_consistency(int levelmin, int levelmax, int T, double refine_radius) {
+    auto make = [&](int lmax) {
+        Grid grid(levelmin, lmax, true);
+        for (int pass = 0; pass < lmax - levelmin; pass++) {
+            for (IndexInt i = 0; i < grid.get_n_local(); i++)
+                grid.set_flag(i, radius(grid.get_cell_center(grid.get_cell(i))) < refine_radius ? Grid::REFINE : Grid::KEEP);
+            grid.adapt();
+            grid.load_balance();
+        }
+        return grid;
+    };
+    auto solve = [&](const Grid & grid, const std::vector<double> & delta, int truncation, std::vector<double> & phi) {
+        AMRDGPSolverCosmology<NDIM> dgp(OmegaM, rcH0, beta, H0Box, false);
+        dgp.set_epsilon(1e-11);
+        dgp.set_relative_criterion(true);
+        dgp.set_truncation_level(truncation);
+        dgp.solve(a_scale, grid, delta, phi);
+    };
+    // B: the grid of A truncated at T (as the solver's own level), with the volume average of A's density
+    Grid A = make(levelmax);
+    Grid B = A.truncated<double>(T);
+    std::vector<double> dA(A.get_n_local()), dB(B.get_n_local(), 0.0);
+    for (IndexInt i = 0; i < A.get_n_local(); i++) {
+        const auto & c = A.get_cell(i);
+        dA[i] = delta_of_r(radius(A.get_cell_center(c)));
+        const auto ref = B.find_leaf(A.get_cell_center(c));
+        dB[ref.index] += dA[i] * std::ldexp(1.0, -NDIM * (c.level - B.get_cell(ref.index).level));
+    }
+    std::vector<double> pA, pB;
+    solve(A, dA, T, pA);
+    solve(B, dB, -1, pB);
+    // The field on the common leaves (up to a constant: DGP fixes phi only up to one)
+    std::vector<std::pair<double, double>> common; // (A, B) on the leaves of A at levels <= T
+    for (IndexInt i = 0; i < A.get_n_local(); i++) {
+        const auto & c = A.get_cell(i);
+        if (c.level > T)
+            continue;
+        const auto ref = B.find_leaf(A.get_cell_center(c));
+        if (ref.is_local() and B.get_cell(ref.index).level == c.level)
+            common.push_back({pA[i], pB[ref.index]});
+    }
+    if (common.empty())
+        return 1.0;
+    double mean = 0.0, lo = 1e300, hi = -1e300;
+    for (auto & [x, y] : common)
+        mean += (x - y) / double(common.size());
+    for (auto y : pB) {
+        lo = std::min(lo, y);
+        hi = std::max(hi, y);
+    }
+    double dmax = 0.0;
+    for (auto & [x, y] : common)
+        dmax = std::max(dmax, std::abs(x - y - mean));
+    return dmax / (hi - lo);
 }
 
 int main() {
@@ -141,6 +217,35 @@ int main() {
         std::cout << "Convergence order with the plaquette stencil: " << porder << "\n";
     if (porder < 1.7 or pamr.rms > 0.02)
         nfail++;
+
+    // Level truncation (Barreira, Bose & Li 2015): solve only up to a refinement level and interpolate the finer leaves.
+    // At or above the finest level nothing changes; truncated at T the base-level leaves far from the object have the
+    // same field as a full solve on the grid refined only up to T (the same truncated grid); the force error grows as
+    // T goes down while the solve gets cheaper
+    {
+        auto full = run(lmin, lmax + 1, refine_radius, false);
+        auto same = run(lmin, lmax + 1, refine_radius, false, "standard", lmax + 1);
+        const bool identical = full.checksum == same.checksum and full.rms == same.rms;
+        if (FML::ThisTask == 0)
+            std::cout << "\nLevel truncation (levels " << lmin << "-" << lmax + 1 << ", full solve " << std::scientific
+                      << std::setprecision(3) << full.rms << " force error, " << full.vcycles << " V-cycles, "
+                      << std::defaultfloat << std::setprecision(3) << full.seconds << " s)\n"
+                      << "  truncated at the finest level: " << (identical ? "identical" : "DIFFERENT") << "\n";
+        if (not identical)
+            nfail++;
+        for (int T = lmax; T >= lmin; T--) {
+            auto tr = run(lmin, lmax + 1, refine_radius, false, "standard", T);
+            const double rel = FML::NTasks == 1 ? truncation_consistency(lmin, lmax + 1, T, refine_radius) : 0.0;
+            if (FML::ThisTask == 0)
+                std::cout << "  truncated at level " << T << ": force error rms " << std::scientific << std::setprecision(3)
+                          << tr.rms << " max " << tr.max << ", " << tr.vcycles << " V-cycles, " << std::defaultfloat
+                          << tr.seconds << " s" << (FML::NTasks == 1 ? "; phi on the common leaves = full solve on levels " +
+                                                    std::to_string(lmin) + "-" + std::to_string(T) + " to " +
+                                                    [&] { std::ostringstream os; os << std::scientific << std::setprecision(2) << rel; return os.str(); }() : std::string()) << "\n";
+            if (rel > 1e-6)
+                nfail++;
+        }
+    }
 
     if (FML::ThisTask == 0)
         std::cout << "\n" << (nfail == 0 ? "All tests passed" : std::to_string(nfail) + " tests FAILED") << "\n";

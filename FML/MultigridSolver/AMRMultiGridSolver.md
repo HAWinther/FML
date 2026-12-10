@@ -287,6 +287,31 @@ against a uniform 128^3 FofrSolverCosmology solve: fifth-force error 7.3% (level
 level 4; the deep F6 cases converge (`n = 1`: 28 V-cycles, `w` min 1.3e-6; `n = 2`: 3 V-cycles); the screened cutoff
 as above. The same on 1, 2 and 4 tasks.
 
+## Level truncation (set_truncation_level)
+
+Barreira, Bose & Li 2015 (arXiv:1511.08200) skip the iterations of a Vainshtein solver on the finest AMR levels and
+interpolate the field there from the converged coarser level, since in the dense (refined) regions the fifth force is
+screened and a small correction. `AMRMultiGridSolver::set_truncation_level(T)` (default -1: off;
+`AMRDGPSolverCosmology::set_truncation_level`, `AMRFofrSolverCosmology::set_truncation_level`, AMRCode
+`scalar_truncation_level`): the equation is solved on the multigrid level whose finest cells are at refinement level
+`T` (the leaves truncated at `T`, the external fields their volume averages), the V-cycles starting there with no FAS
+source, and the finer levels get the solution by linear interpolation (the coarse value plus its gradient times the
+offset, level by level, as a coarse-grid correction prolonged into a zero field). The fifth force of the finer leaves is
+the gradient of the interpolated field. A partial solve whose unknowns are all finer than `T` does nothing when the field
+is that of the last truncated solve (the interpolation does not change); otherwise, and for `solve(eq, unknown)`, a
+truncated full solve. Needs a full hierarchy (`compact = false`; checked).
+
+Tests (`examples/AMRDGPExample.cpp`, the compensated profile, levels 3-7): truncated at the finest level the result is
+identical; truncated at `T` the field on the leaves at levels <= `T` equals a full solve on `grid.truncated(T)` with
+the volume-averaged density to 1e-16 (3e-11 at the base level); the force error against the exact solution and the
+time (one task): full 0.39% / 0.47 s, `T` = 6: 0.65% / 0.19 s, 5: 6.9% / 0.095 s, 4: 26% / 0.07 s (the profile is only
+partly screened, 0.47 of the linear force at s/2). AMRCode nDGP (r_c H0 = 1, 64^3 in 128 Mpc/h, levels 6-9, 2 tasks):
+the DGP solves take 52.6 s on a full hierarchy without truncation (P(k) identical to the compact run, 38.6 s), 31.0 s
+with `T` = 7 and 17.6 s with `T` = 6 (the base level), with P_DGP changed by 0.17% / 0.52% (`T` = 7) and 0.7% / 1.7%
+(`T` = 6) for k < 1 / k < 5 h/Mpc at z = 0 (<= 0.18% at z = 1), as in the paper (< 1% for k < 5). `T` = 8 is slower
+(59 s): a sub-step solve with unknowns at levels <= `T` becomes a truncated full solve; a truncated partial solve and
+truncation on compact hierarchies are left for later.
+
 ## Tests (examples/AMRPoissonExample.cpp)
 
 `D^2 phi = delta` for a Gaussian `phi` (periodic) and `D^2 u - 500 u^3 = s` (Dirichlet, `u = u_exact` on the faces),

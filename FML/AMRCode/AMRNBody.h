@@ -890,6 +890,11 @@ namespace FML {
                 // Screened cutoff (0: off; AMRFofrSolverCosmology::set_screened_cutoff): the refined leaves with
                 // |f_R| / |f_R_bar| below this in the last field are not solved for (they keep that value)
                 double fofr_screened_cutoff{0.0};
+                // Level truncation of the scalar field (symmetron, dilaton, f(R), DGP; Barreira, Bose & Li 2015;
+                // AMRMultiGridSolver::set_truncation_level; -1: off): solved only up to this refinement level, the finer
+                // leaves interpolated (their fifth force the gradient of the interpolated field). The sub-step solves
+                // whose leaves are all finer are skipped. Needs a full multigrid hierarchy (more memory)
+                int scalar_truncation_level{-1};
                 // DGP (gravity_model = "DGP", the normal branch as SimulationCode's DGP): the cross-over scale rc H0 / c,
                 // the stencil of the mixed derivatives in the non-linear term (standard or plaquette, see
                 // AMRDGPSolver.h) and the convergence criterion (residual < dgp_epsilon * rms of the linear source)
@@ -1315,7 +1320,9 @@ namespace FML {
                 // Compact: the levels above the base level store only the cells near the refined regions. DGP (the
                 // Hessian of the gradient field) keeps 3 rings of cells around them, 4 with the plaquette stencil
                 const int stencil_radius = dgp ? (p.dgp_cross_stencil == "plaquette" ? 4 : 3) : 1;
-                auto hierarchy = std::make_shared<const typename Solver::Hierarchy>(grid, -1, true, stencil_radius);
+                // (a full hierarchy with the level truncation of the scalar field, which solves on a level of its own)
+                auto hierarchy = std::make_shared<const typename Solver::Hierarchy>(grid, -1, p.scalar_truncation_level < 0,
+                                                                                    stencil_radius);
                 solver = std::make_unique<Solver>(hierarchy, false);
                 solver->set_convergence_criterion_residual(true);
                 solver->set_maxsteps(p.mg_maxsteps);
@@ -1336,6 +1343,7 @@ namespace FML {
                     // The dilaton's cell solve needs positive ghost values (AMRDilatonSolver.h); for f(R) they keep the
                     // ghosts next to screened halos positive (AMRFofrSolver.h)
                     solver_scalar->set_coarse_fine_limiter(dilaton or fofr);
+                    solver_scalar->set_truncation_level(p.scalar_truncation_level);
                     // DGP: the Hessian (and with the plaquette stencil the face differences) of the field
                     if (dgp) {
                         solver_scalar->set_gradient_field(true);
