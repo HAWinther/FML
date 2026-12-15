@@ -1410,6 +1410,11 @@ namespace FML::COSMOLOGY::FITTING {
                     "planck_camspec_npipe_TT",
                     "planck_camspec_npipe_TE",
                     "planck_camspec_npipe_EE",
+                    "planck_camspec_lite_TTTEEE",
+                    "planck_camspec_lite_TTTE",
+                    "planck_camspec_lite_TT",
+                    "planck_camspec_lite_TE",
+                    "planck_camspec_lite_EE",
                     "act_dr6_lensing",
                     "act_dr6_lensing_extended",
                     "act_dr6_lensing_actplanck",
@@ -1483,6 +1488,19 @@ namespace FML::COSMOLOGY::FITTING {
                 if (!use.empty())
                     return std::make_unique<CamSpecNPIPELikelihood>(
                         Utils::fml_file("CosmologyFitting/external/planck_npipe_camspec"), use, n);
+            }
+            if (n.rfind("planck_camspec_lite_", 0) == 0) {
+                const std::string v = n.substr(20);
+                std::vector<std::string> use;
+                if (v == "TT" || v == "TTTE" || v == "TTTEEE")
+                    use.push_back("TT");
+                if (v == "TE" || v == "TTTE" || v == "TTTEEE")
+                    use.push_back("TE");
+                if (v == "EE" || v == "TTTEEE")
+                    use.push_back("EE");
+                if (!use.empty())
+                    return std::make_unique<CamSpecNPIPELiteLikelihood>(
+                        Utils::fml_file("CosmologyFitting/external/planck_npipe_camspec_lite"), use, n);
             }
             if (n == "union3")
                 return SNIaLikelihood::union3();

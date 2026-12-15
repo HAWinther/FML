@@ -449,6 +449,137 @@ namespace FML::COSMOLOGY::FITTING {
     }
 
     // =============================================================================
+    // CamSpec-NPIPE-lite
+    // =============================================================================
+
+    CamSpecNPIPELiteLikelihood::CamSpecNPIPELiteLikelihood(const std::string & dir,
+                                                           const std::vector<std::string> & use,
+                                                           std::string name)
+        : label(std::move(name)) {
+        auto code = [](const std::string & x) { return x == "TT" ? 0 : x == "TE" ? 1 : x == "EE" ? 2 : -1; };
+        std::vector<char> want(3, 0);
+        for (const auto & s : use) {
+            if (code(s) < 0)
+                throw std::invalid_argument("planck_camspec_lite: unknown spectrum " + s);
+            want[size_t(code(s))] = 1;
+        }
+        const std::string sf = dir + "/camspec_npipe_lite_spectra.txt";
+        std::ifstream f(sf);
+        if (!f)
+            throw std::runtime_error("cannot open the CamSpec-NPIPE-lite data in " + dir +
+                                     " (run python3 python/convert_camspec_npipe_lite.py)");
+        std::vector<size_t> used_idx;
+        std::string line;
+        size_t nX = 0;
+        while (std::getline(f, line)) {
+            if (line.empty() || line[0] == '#')
+                continue;
+            std::istringstream is(line);
+            std::string s;
+            int l;
+            double v;
+            if (!(is >> s >> l >> v) || code(s) < 0)
+                throw std::runtime_error(sf + ": cannot read '" + line + "'");
+            if (want[size_t(code(s))]) {
+                used_idx.push_back(nX);
+                spec.push_back(code(s));
+                ell.push_back(l);
+                data.push_back(v);
+                lmax_used = std::max(lmax_used, l);
+                has_te = has_te || code(s) == 1;
+                has_ee = has_ee || code(s) == 2;
+            }
+            nX++;
+        }
+        for (int c = 0; c < 3; c++)
+            if (want[size_t(c)] && std::find(spec.begin(), spec.end(), c) == spec.end())
+                throw std::runtime_error("planck_camspec_lite: a requested spectrum is not in the data");
+        // covariance: nX x nX float32, row-major
+        const std::string cf = dir + "/camspec_npipe_lite_cov.bin";
+        std::ifstream fc(cf, std::ios::binary);
+        if (!fc)
+            throw std::runtime_error("cannot open " + cf);
+        fc.seekg(0, std::ios::end);
+        if (size_t(fc.tellg()) != nX * nX * sizeof(float))
+            throw std::runtime_error(cf + ": unexpected size");
+        fc.seekg(0);
+        const size_t n = used_idx.size();
+        L.assign(n * n, 0.0);
+        std::vector<float> row(nX);
+        size_t next = 0;
+        for (size_t r = 0; r < nX && next < n; r++) {
+            fc.read(reinterpret_cast<char *>(row.data()), std::streamsize(nX * sizeof(float)));
+            if (used_idx[next] != r)
+                continue;
+            for (size_t j = 0; j <= next; j++)
+                L[next * n + j] = double(row[used_idx[j]]);
+            next++;
+        }
+        cholesky_lower(L, n);
+    }
+
+    std::vector<std::string> CamSpecNPIPELiteLikelihood::nuisance_parameters() const {
+        std::vector<std::string> p{"A_planck"};
+        if (has_te)
+            p.push_back("calTE");
+        if (has_ee)
+            p.push_back("calEE");
+        return p;
+    }
+
+    void CamSpecNPIPELiteLikelihood::residuals(const std::vector<double> & Dtt,
+                                               const std::vector<double> & Dte,
+                                               const std::vector<double> & Dee,
+                                               double A_planck,
+                                               double calTE,
+                                               double calEE,
+                                               std::vector<double> & r) const {
+        const double cP = A_planck * A_planck, cal[3] = {cP, cP * calTE, cP * calEE};
+        const std::vector<double> * D[3] = {&Dtt, &Dte, &Dee};
+        std::vector<double> d = data;
+        for (size_t i = 0; i < d.size(); i++) {
+            const auto & Di = *D[spec[i]];
+            if (int(Di.size()) <= ell[i])
+                throw std::invalid_argument(label + ": spectra needed up to ell = " + std::to_string(lmax_used));
+            d[i] -= Di[size_t(ell[i])] / cal[spec[i]];
+        }
+        const size_t n = d.size();
+        for (size_t i = 0; i < n; i++) {
+            const double * li = &L[i * n];
+            double s = d[i];
+            for (size_t j = 0; j < i; j++)
+                s -= li[j] * d[j];
+            d[i] = s / li[i];
+        }
+        r.insert(r.end(), d.begin(), d.end());
+    }
+
+    double CamSpecNPIPELiteLikelihood::chi2(const std::vector<double> & Dtt,
+                                            const std::vector<double> & Dte,
+                                            const std::vector<double> & Dee,
+                                            double A_planck,
+                                            double calTE,
+                                            double calEE) const {
+        std::vector<double> r;
+        residuals(Dtt, Dte, Dee, A_planck, calTE, calEE, r);
+        double c2 = 0.0;
+        for (double v : r)
+            c2 += v * v;
+        return c2;
+    }
+
+    bool CamSpecNPIPELiteLikelihood::residuals(const Theory & t, std::vector<double> & r) const {
+        const auto & c = t.cmb();
+        residuals(c.tt, c.te, c.ee, t.nuisance("A_planck", 1.0), t.nuisance("calTE", 1.0), t.nuisance("calEE", 1.0), r);
+        return true;
+    }
+
+    double CamSpecNPIPELiteLikelihood::loglike(const Theory & t) const {
+        const auto & c = t.cmb();
+        return -0.5 * chi2(c.tt, c.te, c.ee, t.nuisance("A_planck", 1.0), t.nuisance("calTE", 1.0), t.nuisance("calEE", 1.0));
+    }
+
+    // =============================================================================
     // ACT DR6 lensing
     // =============================================================================
 

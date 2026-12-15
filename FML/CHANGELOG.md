@@ -5,6 +5,21 @@ The entries below are relative to upstream commit `f9f666a` (April 2026).
 
 ## [Unreleased]
 
+### `planck_camspec_lite_TTTEEE` (CamSpec-NPIPE-lite)
+- `CosmologyFitting`: CamSpec-NPIPE-lite (Jense, Vina Bertran et al., arXiv:2510.09430), the foreground-marginalized
+  compression of CamSpec PR4, as Cobaya's `camspec_npipe_lite`: D_ell of TT (30-2500), TE and EE (30-2000), 6413
+  multipoles with their covariance; nuisance parameters A_planck, calTE, calEE only, so a call costs as much as plik_lite
+  (0.03 s). `_TT`, `_TE`, `_EE`, `_TTTE` use those spectra (cut covariance). Whitened residuals for Gauss-Newton. Data:
+  `python/convert_camspec_npipe_lite.py` (downloads the release file, 320 MB, and writes
+  `external/planck_npipe_camspec_lite/`, not tracked). `tests/test_camspec_lite`: chi^2 = numpy's to 1e-7 for all
+  spectra and the subsets, with calibrations.
+- Check: LCDM Gauss-Newton fit to the lite TTTEEE likelihood with a tau prior (2 iterations, 6 min on 2 cores):
+  chi^2 = 6741.9 (the paper's Table 2: 6742.75), omega_b = 0.02218 +- 0.00013, omega_cdm = 0.1199 +- 0.0011,
+  100 theta_MC = 1.04076 +- 0.00025, n_s = 0.9623 +- 0.0044 (Table 3: 0.02218 +- 0.00014, 0.1199 +- 0.0012,
+  1.04077 +- 0.00026, 0.9622 +- 0.0046).
+- `params/mcmc_camspec_lite_desi_dovekie_lcdm.ini` and the full-CamSpec version `params/mcmc_camspec_desi_dovekie_lcdm.ini`
+  (the Gauss-Newton benchmark). From Kazuya's theory-scan patches.
+
 ### `log10_hl_phi_ini`, `log10_hl_rho_frac_ini`: sampling aliases for `horndeski_lagrangian`
 - `CosmologyFitting`: `hl_phi_ini = 10^log10_hl_phi_ini` and `hl_rho_frac_ini = 10^log10_hl_rho_frac_ini`, for initial
   conditions that span decades (sampled and stepped in log10); sampling both an alias and its parameter is refused.

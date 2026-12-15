@@ -80,6 +80,8 @@
 //   planck_lowl_TT, planck_lowl_EE, planck_camspec_npipe_TTTEEE (_TT, _TE, _EE, _TTTE)   Planck 2018 low-ell TT
 //                        (Commander) and EE (SimAll) and the high-ell CamSpec PR4 (NPIPE) likelihood, ported from
 //                        Cobaya: see PlanckLikelihoods.h. Data: python/fetch_planck_data.py.
+//   planck_camspec_lite_TTTEEE (_TT, _TE, _EE, _TTTE)   CamSpec-NPIPE-lite, the CMB-only compression of CamSpec PR4
+//                        (no foreground parameters): see PlanckLikelihoods.h. Data: python/convert_camspec_npipe_lite.py.
 //   act_dr6_lensing_actplanck, act_dr6_lensing (+ _extended)   ACT DR6 (+ Planck PR4) lensing with the CMB-dependent
 //                        corrections, as act_dr6_lenslike: see PlanckLikelihoods.h. Data:
 //                        python/convert_act_dr6_lensing.py. Needs the CMB spectra to ell = 2999.
@@ -466,6 +468,7 @@ namespace FML::COSMOLOGY::FITTING {
         // eboss_dr16_lrg, eboss_dr16_qso, planck_dp, desi_cmb, bbn,
         // planck_lite_TTTEEE, planck_lite_TT, planck_lite_TTTEEE_lowl, planck_lite_TT_lowl, planck_lensing,
         // planck_lensing_marged, planck_lowl_TT, planck_lowl_EE, planck_camspec_npipe_TTTEEE (and _TT, _TE, _EE, _TTTE),
+        // planck_camspec_lite_TTTEEE (and _TT, _TE, _EE, _TTTE),
         // act_dr6_lensing, act_dr6_lensing_actplanck (and _extended), desi_dr1_fs (and desi_dr1_fs_<SAMPLE>),
         // cmb_mock (and pantheonplus, desy5, desdovekie, union3, desi_dr1_shapefit, kids1000_cosebis: see above).
         // Options (desi_dr1_fs): desi_fs_solve = marg (default) or best. Options (cmb_mock): cmb_mock_file (default data/cmb_mock/cells_lensed.txt), cmb_mock_lmax (2500),

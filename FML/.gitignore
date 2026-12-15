@@ -113,6 +113,7 @@ CosmologyFitting/external/sn/DESY5/
 CosmologyFitting/external/sn/DES-Dovekie/
 # Planck PR4 CamSpec and 2018 low-ell data (CosmologyFitting/python/fetch_planck_data.py); ACT DR6 lensing (by hand)
 CosmologyFitting/external/planck_npipe_camspec/
+CosmologyFitting/external/planck_npipe_camspec_lite/
 CosmologyFitting/external/planck2018_lowT/
 CosmologyFitting/external/planck2018_lowE/
 CosmologyFitting/external/act_dr6_lensing/

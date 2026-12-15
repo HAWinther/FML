@@ -1,6 +1,15 @@
 #ifndef FML_COSMOLOGYFITTING_PLANCKLIKELIHOODS_H
 #define FML_COSMOLOGYFITTING_PLANCKLIKELIHOODS_H
 
+//   planck_camspec_lite_TTTEEE   CamSpec-NPIPE-lite (Jense, Vina Bertran et al., arXiv:2510.09430), as Cobaya's
+//                    camspec_npipe_lite: the CMB-only (foreground-marginalized) compression of CamSpec PR4, D_ell of TT
+//                    (30-2500), TE and EE (30-2000) at every multipole, 6413 values with their covariance
+//                    (Cholesky-factorized once, a few seconds). Model: D_ell / cal with cal = A_planck^2 (TT),
+//                    A_planck^2 calTE (TE), A_planck^2 calEE (EE). Nuisance parameters: A_planck (gauss 1 +- 0.0025),
+//                    calTE, calEE (gauss 1 +- 0.01 each: gauss_calTE, gauss_calEE, as the Cobaya likelihood's priors).
+//                    No foreground parameters, so it costs as much as plik_lite. _TT, _TE, _EE, _TTTE: those spectra
+//                    only (cut covariance). Data: python/convert_camspec_npipe_lite.py ->
+//                    external/planck_npipe_camspec_lite/.
 // =============================================================================
 // Planck likelihoods ported from Cobaya's native (python) versions (data: python/fetch_planck_data.py):
 //
@@ -140,6 +149,42 @@ namespace FML::COSMOLOGY::FITTING {
         std::vector<double> L;          // Cholesky factor (lower, row-major) of the covariance
         bool has_tt = false, has_te = false, has_ee = false;
         Nuisance nuisance_of(const Theory & t) const;
+    };
+
+    class CamSpecNPIPELiteLikelihood : public Likelihood {
+      public:
+        // spectra: a subset of "TT TE EE"
+        CamSpecNPIPELiteLikelihood(const std::string & data_dir, const std::vector<std::string> & spectra, std::string name);
+        std::string name() const override { return label; }
+        bool needs_recombination() const override { return false; }
+        bool needs_cmb() const override { return true; }
+        int cmb_ell_max() const override { return lmax_used; }
+        std::vector<std::string> nuisance_parameters() const override;
+        double loglike(const Theory & t) const override;
+        int n_data() const override { return int(data.size()); }
+        bool residuals(const Theory & t, std::vector<double> & r) const override;
+        // The whitened residuals L^-1 (data - model) for D_ell [muK^2] indexed by ell, appended to r
+        void residuals(const std::vector<double> & Dtt,
+                       const std::vector<double> & Dte,
+                       const std::vector<double> & Dee,
+                       double A_planck,
+                       double calTE,
+                       double calEE,
+                       std::vector<double> & r) const;
+        double chi2(const std::vector<double> & Dtt,
+                    const std::vector<double> & Dte,
+                    const std::vector<double> & Dee,
+                    double A_planck,
+                    double calTE,
+                    double calEE) const;
+
+      private:
+        std::string label;
+        std::vector<int> spec, ell;  // per used datum: 0 TT, 1 TE, 2 EE; multipole
+        std::vector<double> data;    // the used D_ell
+        std::vector<double> L;       // Cholesky factor (lower, row-major) of the used covariance
+        int lmax_used = 0;
+        bool has_te = false, has_ee = false;
     };
 
     class ACTDR6LensingLikelihood : public Likelihood {
