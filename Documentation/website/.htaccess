@@ -1,0 +1,4 @@
+# The old visitor counter (removed; statistics are now in GoatCounter) wrote these logs here: keep them private
+<FilesMatch "^(counter|visitor)\.txt$">
+  Require all denied
+</FilesMatch>

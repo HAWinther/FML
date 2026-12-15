@@ -13,6 +13,7 @@
 <a href="#Voxel">4. Voxel watershed</a><br>
 <a href="#Merging">5. Zone merging</a><br>
 <a href="#Spherical">6. Spherical underdensities</a><br>
+<a href="#References">7. References and the original codes</a><br>
 </p>
 
 <header class="entry-header text-center">
@@ -228,3 +229,21 @@ std::vector&lt;Void&gt; SphericalVoidFinder(T * p, size_t NumPart, const Spheric
 </div>
 </div>
 </p>
+
+<hr/>
+<header class="entry-header text-center">
+  <h1 class="entry-title" id="References">References and the original codes</h1>
+</header>
+<hr/>
+
+<p>
+The void finders here are our own implementations of published methods. If you use them, please cite the papers below for the methods. The original codes are linked for comparison.
+</p>
+
+<ul>
+<li><b>ZOBOV</b> (ZOnes Bordering On Voidness): <a href="https://arxiv.org/abs/0712.3049" style="display: inline">Neyrinck (2008)</a>, MNRAS 386, 2101. A version of the original code is included in VIDE and in Revolver (below).</li>
+<li><b>Revolver</b> (REal-space VOid Locations from surVEy Reconstruction), the ZOBOV and voxel void finders that ZobovVoidFinder and VoxelVoidFinder follow: <a href="https://arxiv.org/abs/1904.01030" style="display: inline">Nadathur, Carter, Percival &amp; Winther (2019)</a>, Phys. Rev. D 100, 023504. Code: <a href="https://github.com/seshnadathur/Revolver" style="display: inline">github.com/seshnadathur/Revolver</a>.</li>
+<li><b>VIDE</b> (Void IDentification and Examination toolkit), which merges zones with a density threshold as our Threshold merging option does: <a href="https://arxiv.org/abs/1406.1191" style="display: inline">Sutter et al. (2015)</a>, Astronomy and Computing 9, 1. Code: <a href="https://bitbucket.org/cosmicvoids/vide_public" style="display: inline">bitbucket.org/cosmicvoids/vide_public</a>.</li>
+<li><b>Spherical underdensities</b>: <a href="https://arxiv.org/abs/astro-ph/0508297" style="display: inline">Padilla, Ceccarelli &amp; Lambas (2005)</a>, MNRAS 363, 977.</li>
+<li><b>Watershed void finding</b> on a density field (background for the voxel watershed): <a href="https://arxiv.org/abs/0706.2788" style="display: inline">Platen, van de Weygaert &amp; Jones (2007)</a>, MNRAS 380, 551.</li>
+</ul>

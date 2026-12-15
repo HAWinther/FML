@@ -23,6 +23,10 @@
 Method references: TreePM, <a href="https://arxiv.org/abs/astro-ph/9911025" style="display: inline">Bagla (2002)</a> and <a href="https://arxiv.org/abs/astro-ph/9912541" style="display: inline">Bode, Ostriker &amp; Xu (2000)</a>; the tree, <a href="https://doi.org/10.1038/324446a0" style="display: inline">Barnes &amp; Hut (1986)</a>; the force split, opening criterion, individual time steps and units as in <a href="https://arxiv.org/abs/astro-ph/0505010" style="display: inline">GADGET-2</a> and <a href="https://arxiv.org/abs/2010.03567" style="display: inline">GADGET-4 (Springel, Pakmor, Zier &amp; Reinecke 2021)</a>. It is FML's own code, not a port of GADGET.
 </p>
 
+<p>
+The GADGET codes: <a href="https://arxiv.org/abs/astro-ph/0505010" style="display: inline">Springel (2005)</a>, <i>The cosmological simulation code GADGET-2</i>, MNRAS 364, 1105, with the code on the <a href="https://wwwmpa.mpa-garching.mpg.de/gadget/" style="display: inline">GADGET-2 page</a>; and <a href="https://arxiv.org/abs/2010.03567" style="display: inline">Springel, Pakmor, Zier &amp; Reinecke (2021)</a>, <i>Simulating cosmic structure formation with the GADGET-4 code</i>, MNRAS 506, 2871, with the code on <a href="https://gitlab.mpcdf.mpg.de/vrs/gadget4" style="display: inline">GitLab (vrs/gadget4)</a> and the documentation on the <a href="https://wwwmpa.mpa-garching.mpg.de/gadget4/" style="display: inline">GADGET-4 page</a>.
+</p>
+
 
 <p>
 <a href="https://github.com/HAWinther/FML/tree/master/FML/TreePMCode" style="display: inline">FML/TreePMCode</a> is a simple TreePM N-body code for collisionless particles in the spirit of <a href="https://arxiv.org/abs/astro-ph/0505010" style="display: inline">GADGET-2</a>: CDM (or CDM and baryons as one set of particles), or CDM and baryons as two sets. There is no hydrodynamics. It is built from FML's building blocks and kept separate from <a href="amr.php#AMRCode" style="display: inline">AMRCode</a> (the RAMSES-like code) and <a href="nbodycode.php" style="display: inline">SimulationCode</a>.

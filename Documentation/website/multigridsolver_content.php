@@ -234,14 +234,14 @@ if (result.status != FML::SOLVERS::MULTIGRIDSOLVER::SolveStatus::Converged) {
 <hr/>
 
 <p>
-N-body simulations of nDGP with a full Vainshtein solver (EFT-Ramses, ECOSMOG and MG-AREPO; <a href="https://arxiv.org/abs/2607.24940" style="display: inline">Woodcock et al. 2026</a>, Fig. A4) find $P_{
+N-body simulations of nDGP with a full Vainshtein solver (<a href="https://arxiv.org/abs/2607.24940" style="display: inline">EFT-Ramses</a>, <a href="https://arxiv.org/abs/1110.1379" style="display: inline">ECOSMOG</a> and <a href="https://arxiv.org/abs/2006.15467" style="display: inline">MG-AREPO</a>; <a href="https://arxiv.org/abs/2607.24940" style="display: inline">Woodcock et al. 2026</a>, Fig. A4) find $P_{
 m nDGP}/P_{\Lambda
 m CDM}$ below linear theory by a constant amount on the largest scales: about $0.25\%$, $0.45\%$ and $0.65\%$ at $z = 1$, $0.5$ and $0$. This cannot be physical. The Galileon term is a double divergence,
 $$(\nabla^2\phi)^2 - (\nabla_i\nabla_j\phi)^2 = \partial_i\partial_j T_{ij},\qquad T_{ij} = \partial_i\phi\,\partial_j\phi - \delta_{ij}(\partial\phi)^2,$$
 so any large-scale correction to the source goes as $k^2$, and with Galileon symmetry screened objects keep their full scalar charge (<a href="https://arxiv.org/abs/1201.1508" style="display: inline">Hui &amp; Nicolis 2012</a>).
 </p>
 <p>
-The offset is a discretisation artefact. The standard solvers (ECOSMOG and its descendants, and <tt>DGPSolver.h</tt>) use the compact stencil $\phi_{ii} = D^+_iD^-_i\phi$ for the diagonal terms and the wide stencil $\phi_{ij} = D^0_iD^0_j\phi$ (two-step central differences) for the mixed ones. The summation by parts behind the total derivative only works on the lattice if both are built from the same difference operators, so the discrete nonlinear term gets a positive mean (about half its rms on a random field) and a $k^0$ part. It weakens the fifth-force source wherever there is small-scale structure, which shows up as a constant large-scale suppression that grows in time and with resolution.
+The offset is a discretisation artefact. The standard solvers (ECOSMOG, <a href="https://arxiv.org/abs/1303.0008" style="display: inline">Li, Zhao &amp; Koyama 2013</a>, and its descendants, and <tt>DGPSolver.h</tt>) use the compact stencil $\phi_{ii} = D^+_iD^-_i\phi$ for the diagonal terms and the wide stencil $\phi_{ij} = D^0_iD^0_j\phi$ (two-step central differences) for the mixed ones. The summation by parts behind the total derivative only works on the lattice if both are built from the same difference operators, so the discrete nonlinear term gets a positive mean (about half its rms on a random field) and a $k^0$ part. It weakens the fifth-force source wherever there is small-scale structure, which shows up as a constant large-scale suppression that grows in time and with resolution.
 </p>
 <p>
 The <b>plaquette</b> stencil fixes it. In the nonlinear term only, each $\phi_{ij}^2$ ($i \neq j$) is replaced by the mean of the squares of the four one-sided mixed differences on the cell faces (plaquettes) around the cell,

@@ -25,7 +25,7 @@
 <hr/>  
 
 <p>
-Delaunay triangulation is loosely speaking a way of linking together particles to form triangles (tetrahedra) that are 'as equilateral as possible'. The dual graph of a Delaunay triangulation is called the Voronoi diagram and provides a great way of assigning volumes to particles: a Voronoi cell contains the region in space that is closer to its center point than any other point. This has many applications like for example computing volume (instead of mass) averaged fields (<a href="https://www.astro.rug.nl/~voronoi/DTFE/dtfe.html" style="display: inline">DTFE</a> / VTFE), locating halos and voids (<a href="https://arxiv.org/abs/0712.3049" style="display: inline">ZOBOV</a>) and many others.
+Delaunay triangulation is loosely speaking a way of linking together particles to form triangles (tetrahedra) that are 'as equilateral as possible'. The dual graph of a Delaunay triangulation is called the Voronoi diagram and provides a great way of assigning volumes to particles: a Voronoi cell contains the region in space that is closer to its center point than any other point. This has many applications like for example computing volume (instead of mass) averaged fields (<a href="https://github.com/MariusCautun/DTFE" style="display: inline">DTFE</a> / VTFE), locating halos and voids (<a href="https://arxiv.org/abs/0712.3049" style="display: inline">ZOBOV</a>) and many others.
 </p>
 
 <p>

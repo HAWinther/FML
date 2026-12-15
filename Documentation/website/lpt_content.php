@@ -30,7 +30,7 @@
 </figure>  
 
 <p>
-This page is about Lagrangian displacement fields on a grid, for initial conditions, COLA and reconstruction. Analytic one-loop LPT predictions for power spectra (Zel'dovich, CLEFT and redshift-space LPT) are on the <a href="perturbationtheory.php#HybridBias" style="display: inline">perturbation-theory page</a>.
+This page is about Lagrangian displacement fields on a grid, for initial conditions, COLA and reconstruction. Analytic one-loop LPT predictions for power spectra (Zel'dovich, CLEFT and redshift-space LPT) are on the <a href="perturbationtheory.php#HybridBias" style="display: inline">perturbation-theory page</a>. For an introduction to Lagrangian (and Eulerian) perturbation theory see the review by <a href="https://arxiv.org/abs/astro-ph/9603013" style="display: inline">Bouchet (1996), Introductory overview of Eulerian and Lagrangian perturbation theories</a>.
 </p>
 
 <p>

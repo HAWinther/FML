@@ -13,6 +13,7 @@
 <a href="#Stepping">4. Time stepping and expansion</a><br>
 <a href="#Hooks">5. Initial conditions, external matter and diagnostics</a><br>
 <a href="#Validation">6. Validation and limitations</a><br>
+<a href="#References">7. References and public codes</a><br>
 </p>
 
 <hr/>
@@ -107,3 +108,37 @@ with $A = \int dt/a^2$ and $B = \int dt/a$ over the step. The potential is recom
 <p>
 The tests (on 1&ndash;4 tasks, with uneven and empty slabs, on slabs and pencils, and under sanitizers) compare the complex transforms with direct DFTs, free-wave dispersion and two-wave interference with their exact solutions, the nonlinear evolution with an independent high-accuracy ODE integration (SciPy, DOP853), and the isolated soliton with a radial boundary-value solution; they check the time-step convergence, backward evolution, the energy balance with expansion and the checkpoints. See the <a href="https://github.com/HAWinther/FML/blob/master/FML/WaveDarkMatter/README.md" style="display: inline">module README</a>. Not included: self-interactions, isolated boundaries, relativistic evolution, a live coupling to CDM particles and calibrated cosmological runs. The split-step method follows <a href="https://arxiv.org/abs/1807.04037" style="display: inline">Edwards et al. (2018), PyUltraLight</a>; the implementation is independent.
 </p>
+
+<hr/>
+<header class="entry-header text-center">
+  <h1 class="entry-title" id="References">References and public codes</h1>
+</header>
+<hr/>
+
+<p>
+The idea of following collisionless (cold) dark matter with a wavefunction obeying the Schr&ouml;dinger&ndash;Poisson equations goes back to <a href="https://ui.adsabs.harvard.edu/abs/1993ApJ...416L..71W" style="display: inline">Widrow &amp; Kaiser (1993), Using the Schr&ouml;dinger equation to simulate collisionless matter</a>, ApJ 416, L71. Ultralight (fuzzy) dark matter itself was proposed by <a href="https://arxiv.org/abs/astro-ph/0003365" style="display: inline">Hu, Barkana &amp; Gruzinov (2000)</a>; for reviews see <a href="https://arxiv.org/abs/1610.08297" style="display: inline">Hui, Ostriker, Tremaine &amp; Witten (2017)</a>, <a href="https://arxiv.org/abs/1912.07064" style="display: inline">Niemeyer (2020)</a> and <a href="https://arxiv.org/abs/2101.11735" style="display: inline">Hui (2021)</a>.
+</p>
+
+<p>
+Central simulation papers:
+</p>
+<ul>
+<li><a href="https://arxiv.org/abs/1406.6586" style="display: inline">Schive, Chiueh &amp; Broadhurst (2014)</a>, Nature Physics: the first cosmological Schr&ouml;dinger&ndash;Poisson simulations, with solitonic cores and interference patterns in halos.</li>
+<li><a href="https://arxiv.org/abs/1407.7762" style="display: inline">Schive et al. (2014)</a>, PRL: the soliton profile and the core&ndash;halo mass relation.</li>
+<li><a href="https://arxiv.org/abs/1606.05151" style="display: inline">Schwabe, Niemeyer &amp; Engels (2016)</a>: soliton mergers.</li>
+<li><a href="https://arxiv.org/abs/1705.05845" style="display: inline">Mocz et al. (2017)</a>: turbulence and relaxation of idealised halos.</li>
+<li><a href="https://arxiv.org/abs/1804.09647" style="display: inline">Veltmaat, Niemeyer &amp; Schwabe (2018)</a>: zoom-in simulations of halo formation.</li>
+<li><a href="https://arxiv.org/abs/1911.05746" style="display: inline">Mocz et al. (2020)</a>: cosmic filaments and the first galaxies.</li>
+<li><a href="https://arxiv.org/abs/2101.01828" style="display: inline">May &amp; Springel (2021)</a>: large-volume simulations and the nonlinear power spectrum.</li>
+</ul>
+
+<p>
+Public codes:
+</p>
+<ul>
+<li><a href="https://github.com/gamer-project/gamer" style="display: inline">GAMER</a>: GPU-accelerated AMR with a wave dark matter (ELBDM) solver, used for the Schive et al. runs (<a href="https://arxiv.org/abs/1712.07070" style="display: inline">Schive et al. 2018, GAMER-2</a>).</li>
+<li><a href="https://github.com/auckland-cosmo/PyUltraLight" style="display: inline">PyUltraLight</a>: the pseudo-spectral split-step solver this module follows (<a href="https://arxiv.org/abs/1807.04037" style="display: inline">Edwards et al. 2018</a>).</li>
+<li><a href="https://github.com/musoke/UltraDark.jl" style="display: inline">UltraDark.jl</a>: a pseudo-spectral Schr&ouml;dinger&ndash;Poisson solver in Julia.</li>
+<li>AxioNyx: mixed fuzzy and cold dark matter in the AMR code <a href="https://github.com/AMReX-Astro/Nyx" style="display: inline">Nyx</a> (<a href="https://arxiv.org/abs/2007.08256" style="display: inline">Schwabe et al. 2020</a>).</li>
+<li>AX-GADGET: fuzzy dark matter with the quantum pressure on SPH particles in GADGET (<a href="https://arxiv.org/abs/1801.08144" style="display: inline">Nori &amp; Baldi 2018</a>).</li>
+</ul>

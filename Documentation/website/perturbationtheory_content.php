@@ -292,6 +292,21 @@ It includes the quadrupole sign, a configurable edge taper and optional Gaussian
 <hr/>
 
 <p>
+Public codes for comparison:
+</p>
+<ul>
+<li><a href="https://github.com/sfschen/velocileptors" style="display: inline">velocileptors</a>: one-loop LPT and EPT in real and redshift space, the reference for our CLEFT and redshift-space LPT (<a href="https://arxiv.org/abs/2005.00523" style="display: inline">Chen, Vlah &amp; White 2020</a>; <a href="https://arxiv.org/abs/2012.04636" style="display: inline">Chen, Vlah, Castorina &amp; White 2021</a>).</li>
+<li><a href="https://github.com/modichirag/CLEFT" style="display: inline">CLEFT</a>: the Convolution Lagrangian EFT power spectrum of biased tracers (<a href="https://arxiv.org/abs/1609.02908" style="display: inline">Vlah, Castorina &amp; White 2016</a>).</li>
+<li><a href="https://github.com/sfschen/ZeNBu" style="display: inline">ZeNBu</a>: Zel&rsquo;dovich hybrid-bias spectra (<a href="https://arxiv.org/abs/2205.15327" style="display: inline">Kokron et al. 2022</a>).</li>
+<li><a href="https://github.com/Michalychforever/CLASS-PT" style="display: inline">CLASS-PT</a>: EFTofLSS one-loop spectra in redshift space inside CLASS (<a href="https://arxiv.org/abs/2004.10607" style="display: inline">Chudaykin et al. 2020</a>).</li>
+<li><a href="https://github.com/pierrexyz/pybird" style="display: inline">PyBird</a>: EFTofLSS in redshift space (<a href="https://arxiv.org/abs/2003.07956" style="display: inline">D&rsquo;Amico, Senatore &amp; Zhang 2021</a>).</li>
+<li><a href="https://github.com/jablazek/FAST-PT" style="display: inline">FAST-PT</a>: one-loop integrals with FFTs (<a href="https://arxiv.org/abs/1603.04826" style="display: inline">McEwen et al. 2016</a>).</li>
+<li><a href="https://github.com/henoriega/FOLPS-nu" style="display: inline">FOLPS&nu;</a>: one-loop spectra with massive neutrinos and scale-dependent growth (<a href="https://arxiv.org/abs/2208.02791" style="display: inline">Noriega et al. 2022</a>).</li>
+<li><a href="https://github.com/nebblu/ACTio-ReACTio" style="display: inline">ReACT</a>: the halo-model reaction for beyond-&Lambda;CDM spectra, with its one-loop modified gravity PT (<a href="https://arxiv.org/abs/2005.12184" style="display: inline">Bose et al. 2020</a>).</li>
+<li><a href="https://github.com/jwgcarlson/Copter" style="display: inline">Copter</a>: a collection of PT schemes (<a href="https://arxiv.org/abs/0905.0479" style="display: inline">Carlson, White &amp; Padmanabhan 2009</a>).</li>
+<li><a href="https://github.com/eelregit/mcfit" style="display: inline">mcfit</a> and <a href="https://github.com/slosar/FFTLog" style="display: inline">FFTLog</a>: Hankel transforms with FFTLog.</li>
+</ul>
+<p>
 The redshift-space TNS model follows <a href="https://arxiv.org/abs/1006.0699" style="display: inline">Taruya, Nishimichi &amp; Saito (2010)</a>. The one-loop EFTofLSS multipoles use the conventions of <a href="https://arxiv.org/abs/2004.10607" style="display: inline">Chudaykin et al. (2020), CLASS-PT</a>. FML implements these independently and compares selected terms with FAST-PT and CLASS-PT fixtures; the <a href="https://github.com/HAWinther/FML/blob/master/FML/PerturbationTheory/README.md" style="display: inline">module documentation</a> specifies bias, IR-resummation, noise and unit conventions. <tt>CorrelationMultipoles.h</tt> transforms these spectra using the FFTLog method of <a href="https://arxiv.org/abs/astro-ph/9905191" style="display: inline">Hamilton (2000)</a>; finite-band support and tapering remain numerical choices requiring convergence checks.
 </p>
 <p>

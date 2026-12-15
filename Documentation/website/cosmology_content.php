@@ -295,6 +295,21 @@ The Brans&ndash;Dicke nonlinear option <tt>jbd_boost</tt> follows <a href="https
 </p>
 
 <p>
+Public Einstein&ndash;Boltzmann codes and the papers behind them:
+</p>
+<ul>
+<li><a href="https://github.com/lesgourg/class_public" style="display: inline">CLASS</a>: <a href="https://arxiv.org/abs/1104.2932" style="display: inline">Lesgourgues (2011)</a> and <a href="https://arxiv.org/abs/1104.2933" style="display: inline">Blas, Lesgourgues &amp; Tram (2011)</a>.</li>
+<li><a href="https://github.com/cmbant/CAMB" style="display: inline">CAMB</a>: <a href="https://arxiv.org/abs/astro-ph/9911177" style="display: inline">Lewis, Challinor &amp; Lasenby (2000)</a>.</li>
+<li><a href="https://github.com/miguelzuma/hi_class_public" style="display: inline">hi_class</a> (Horndeski in CLASS): <a href="https://arxiv.org/abs/1605.06102" style="display: inline">Zumalac&aacute;rregui et al. (2017)</a> and <a href="https://arxiv.org/abs/1909.01828" style="display: inline">Bellini, Sawicki &amp; Zumalac&aacute;rregui (2020)</a>.</li>
+<li><a href="https://github.com/EFTCAMB/EFTCAMB" style="display: inline">EFTCAMB</a> (effective field theory of dark energy in CAMB): <a href="https://arxiv.org/abs/1312.5742" style="display: inline">Hu, Raveri, Frusciante &amp; Silvestri (2014)</a> and the <a href="https://arxiv.org/abs/1405.3590" style="display: inline">numerical notes</a>.</li>
+<li><a href="https://github.com/sfu-cosmo/MGCAMB" style="display: inline">MGCAMB</a> (parametrized modified growth in CAMB): <a href="https://arxiv.org/abs/0809.3791" style="display: inline">Zhao et al. (2009)</a>, <a href="https://arxiv.org/abs/1106.4543" style="display: inline">Hojjati, Pogosian &amp; Zhao (2011)</a>, <a href="https://arxiv.org/abs/1901.05956" style="display: inline">Zucca et al. (2019)</a> and <a href="https://arxiv.org/abs/2305.05667" style="display: inline">Wang et al. (2023)</a>.</li>
+<li><a href="https://github.com/dgrin1/axionCAMB" style="display: inline">axionCAMB</a> (ultralight axions): <a href="https://arxiv.org/abs/1410.2896" style="display: inline">Hlozek et al. (2015)</a>.</li>
+<li><a href="https://github.com/mwt5345/class_ede" style="display: inline">CLASS_EDE</a> (early dark energy): <a href="https://arxiv.org/abs/2003.07355" style="display: inline">Hill et al. (2020)</a>.</li>
+<li>CMBFAST and the line-of-sight method: <a href="https://arxiv.org/abs/astro-ph/9603033" style="display: inline">Seljak &amp; Zaldarriaga (1996)</a>. The perturbation equations in the synchronous and Newtonian gauges: <a href="https://arxiv.org/abs/astro-ph/9506072" style="display: inline">Ma &amp; Bertschinger (1995)</a>.</li>
+<li>Recombination: RECFAST, <a href="https://arxiv.org/abs/astro-ph/9909275" style="display: inline">Seager, Sasselov &amp; Scott (1999)</a>; <a href="https://github.com/nanoomlee/HYREC-2" style="display: inline">HyRec-2</a>, <a href="https://arxiv.org/abs/2007.14114" style="display: inline">Lee &amp; Ali-Ha&iuml;moud (2020)</a>; CosmoRec, <a href="https://arxiv.org/abs/1010.3631" style="display: inline">Chluba &amp; Thomas (2011)</a>.</li>
+</ul>
+
+<p>
 Model references: $f(R)$, <a href="https://arxiv.org/abs/0705.1158" style="display: inline">Hu &amp; Sawicki (2007)</a>, with chameleon screening (<a href="https://arxiv.org/abs/astro-ph/0309300" style="display: inline">Khoury &amp; Weltman 2004</a>); DGP, <a href="https://arxiv.org/abs/hep-th/0005016" style="display: inline">Dvali, Gabadadze &amp; Porrati (2000)</a>, and the cosmology of its self-accelerating branch, <a href="https://arxiv.org/abs/hep-th/0010186" style="display: inline">Deffayet (2001)</a>; the symmetron, <a href="https://arxiv.org/abs/1001.4525" style="display: inline">Hinterbichler &amp; Khoury (2010)</a>; the dilaton, <a href="https://arxiv.org/abs/1206.3568" style="display: inline">Brax et al. (2012)</a>.
 </p>
 

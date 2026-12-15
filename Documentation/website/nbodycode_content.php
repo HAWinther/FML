@@ -334,7 +334,7 @@ $$\beta(a) = 1 + 2r_cH_0 E(a)\left(1 + \frac{1}{3}\frac{d\log E}{d\log a}\right)
 The exact field equation which the code can solve is given by
 $$\tilde{\nabla}^2 \tilde{\Phi}_F + \frac{2(r_cH_0)^2}{3\beta a^4}[(\tilde{\nabla}^2 \tilde{\Phi}_F)^2 - (\tilde{\nabla}_i\tilde{\nabla}_j \tilde{\Phi}_F)^2] = \frac{1}{3\beta} \cdot \frac{3}{2}\Omega_M a \delta_M$$
 and the total force is $\tilde{\nabla}\tilde{\Phi} + \tilde{\nabla}\tilde{\Phi}_F$.
-With <tt>multigrid_dgp_cross_stencil = "plaquette"</tt> the mixed derivatives of the nonlinear term use plaquette differences, which makes the discrete term an exact total derivative and removes a constant 0.2&ndash;0.6% suppression of $P(k)$ on the largest scales that the standard stencil gives (a discretisation artefact also seen in ECOSMOG, EFT-Ramses and MG-AREPO; see <a href="multigridsolver.php#DGPStencil" style="display: inline">the multigrid page</a>). This applies to the cubic Galileon and Horndeski too.
+With <tt>multigrid_dgp_cross_stencil = "plaquette"</tt> the mixed derivatives of the nonlinear term use plaquette differences, which makes the discrete term an exact total derivative and removes a constant 0.2&ndash;0.6% suppression of $P(k)$ on the largest scales that the standard stencil gives (a discretisation artefact also seen in <a href="https://arxiv.org/abs/1110.1379" style="display: inline">ECOSMOG</a>, <a href="https://arxiv.org/abs/2607.24940" style="display: inline">EFT-Ramses</a> and <a href="https://arxiv.org/abs/2006.15467" style="display: inline">MG-AREPO</a>; see <a href="multigridsolver.php#DGPStencil" style="display: inline">the multigrid page</a>). This applies to the cubic Galileon and Horndeski too.
 The linear field equation is simply
 $$\tilde{\nabla}^2 \tilde{\Phi}_F = \frac{1}{3\beta} \cdot \frac{3}{2}\Omega_M a \delta_M$$
 so $\tilde{\Phi}_F = \frac{1}{3\beta} \tilde{\Phi}$ and the total force is just $\frac{G_{\rm eff}(a)}{G}$ times the newtonian force.
@@ -631,6 +631,19 @@ with an EE2 matched-GR baseline and the same initial conditions. Cite
 <a href="https://arxiv.org/abs/2303.08899">Saez-Casares, Rasera &amp; Li</a> and
 <a href="https://gitlab.obspm.fr/e-mantis/e-mantis">the upstream e-MANTIS code</a>.
 This changes the diagnostic prediction, not the evolved particle force. The legacy fitting-function API remains available.</p>
+
+<p>
+Other modified gravity N-body codes (for comparisons; see also the <a href="https://arxiv.org/abs/1506.06384" style="display: inline">modified gravity N-body code comparison project, Winther et al. 2015</a>):
+</p>
+<ul>
+<li>ISIS, scalar-field gravity in RAMSES: <a href="https://arxiv.org/abs/1307.6748" style="display: inline">Llinares, Mota &amp; Winther (2014)</a>.</li>
+<li>ECOSMOG, $f(R)$ and other models in RAMSES: <a href="https://arxiv.org/abs/1110.1379" style="display: inline">Li, Zhao, Teyssier &amp; Koyama (2012)</a>; the Vainshtein (DGP and Galileon) solver: <a href="https://arxiv.org/abs/1303.0008" style="display: inline">Li, Zhao &amp; Koyama (2013)</a>.</li>
+<li>MG-GADGET, $f(R)$ in GADGET with hydrodynamics: <a href="https://arxiv.org/abs/1305.2418" style="display: inline">Puchwein, Baldi &amp; Springel (2013)</a>.</li>
+<li>MG-AREPO, $f(R)$ and nDGP in AREPO: <a href="https://arxiv.org/abs/1907.02977" style="display: inline">Arnold, Leo &amp; Li (2019)</a> and <a href="https://arxiv.org/abs/2006.15467" style="display: inline">Hern&aacute;ndez-Aguayo et al. (2021)</a>.</li>
+<li>MG-GLAM, fast PM simulations of modified gravity: <a href="https://arxiv.org/abs/2110.00328" style="display: inline">Ruan et al. (2022)</a>.</li>
+<li>EFT-Ramses, the effective field theory of dark energy in RAMSES: <a href="https://arxiv.org/abs/2607.24940" style="display: inline">Woodcock et al. (2026)</a>.</li>
+<li><a href="https://github.com/HAWinther/MG-PICOLA-PUBLIC" style="display: inline">MG-PICOLA</a>, COLA with scale-dependent growth and approximate screening: <a href="https://arxiv.org/abs/1703.00879" style="display: inline">Winther et al. (2017)</a>.</li>
+</ul>
 
 <p>
 Model references: $f(R)$, <a href="https://arxiv.org/abs/0705.1158" style="display: inline">Hu &amp; Sawicki (2007)</a>, with chameleon screening (<a href="https://arxiv.org/abs/astro-ph/0309300" style="display: inline">Khoury &amp; Weltman 2004</a>); DGP, <a href="https://arxiv.org/abs/hep-th/0005016" style="display: inline">Dvali, Gabadadze &amp; Porrati (2000)</a>, and the cosmology of its self-accelerating branch, <a href="https://arxiv.org/abs/hep-th/0010186" style="display: inline">Deffayet (2001)</a>; the symmetron, <a href="https://arxiv.org/abs/1001.4525" style="display: inline">Hinterbichler &amp; Khoury (2010)</a>; the dilaton, <a href="https://arxiv.org/abs/1206.3568" style="display: inline">Brax et al. (2012)</a>. Lightcone maps use <a href="https://arxiv.org/abs/astro-ph/0409513" style="display: inline">HEALPix (G&oacute;rski et al. 2005)</a>.

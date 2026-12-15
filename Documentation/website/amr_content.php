@@ -141,7 +141,7 @@ Examples and tests: <tt>MultigridSolver/examples/AMRPoissonExample.cpp</tt>, <tt
 <hr/>
 
 <p>
-<a href="https://github.com/HAWinther/FML/tree/master/FML/AMRCode" style="display: inline">FML/AMRCode</a> is a simple adaptive-mesh-refinement N-body code for flat $\Lambda$CDM, symmetron, dilaton and $f(R)$ gravity, in the spirit of RAMSES:
+<a href="https://github.com/HAWinther/FML/tree/master/FML/AMRCode" style="display: inline">FML/AMRCode</a> is a simple adaptive-mesh-refinement N-body code for flat $\Lambda$CDM, symmetron, dilaton and $f(R)$ gravity, in the spirit of RAMSES (<a href="https://arxiv.org/abs/astro-ph/0111367" style="display: inline">Teyssier 2002</a>, A&amp;A 385, 337; code on <a href="https://bitbucket.org/rteyssie/ramses" style="display: inline">Bitbucket</a>):
 </p>
 <pre class="prettyprint">
 cd FML/AMRCode
