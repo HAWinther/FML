@@ -54,7 +54,9 @@ namespace BG = FML::COSMOLOGY::BACKGROUND;
 namespace PT = FML::COSMOLOGY::PERTURBATIONS;
 
 // The parameters of a model of the registry: p, or for a model given by a table (horndeski_table) the cubic Galileon
-// table of SimulationCode and the cosmology it was made for
+// table of SimulationCode and the cosmology it was made for, and for the models given by expressions (no default
+// functions) simple ones: an exponential potential (coupled_quintessence_general), quintessence with an exponential potential
+// whose amplitude is shot for E(0) = 1 (horndeski_lagrangian)
 using RegistryParameters = FML::COSMOLOGY::BACKGROUND::BackgroundParameters;
 RegistryParameters registry_parameters(const std::string & name, RegistryParameters p) {
     if (name == "horndeski_table") {
@@ -66,6 +68,10 @@ RegistryParameters registry_parameters(const std::string & name, RegistryParamet
         p.T_CMB = 2.7255;
         p.model_file = "../../../SimulationCode/input/horndeski/cubic_galileon_gravity.txt";
     }
+    if (name == "coupled_quintessence_general")
+        p.model_functions = {{"cq_V", "exp(-p0*phi)"}};
+    if (name == "horndeski_lagrangian")
+        p.model_functions = {{"lagrangian_K", "X - p0*exp(-phi)"}, {"lagrangian_shoot", "p0"}};
     return p;
 }
 
@@ -728,9 +734,11 @@ void test_potentials_and_derivatives() {
                     (s->drhodx(x - 2 * hh) - 8 * s->drhodx(x - hh) + 8 * s->drhodx(x + hh) - s->drhodx(x + 2 * hh)) /
                     (12 * hh);
                 const double e = std::abs(s->d2rhodx2(x) - fd) / (std::abs(s->rho(x)) + 1e-300);
-                // (the dark energy of an H table is E^2 - the other species: where it is < 1e-3 E^2 the difference
-                // of drhodx with step 1e-5 is dominated by the round-off of that cancellation)
-                const bool table = s->name().find("H table") != std::string::npos;
+                // (the dark energy of an H table, and that of horndeski_lagrangian, tabulated from its solution, is
+                // E^2 - the other species: where it is < 1e-3 E^2 the difference of drhodx with step 1e-5 is dominated
+                // by the round-off of that cancellation)
+                const bool table =
+                    s->name().find("H table") != std::string::npos or s->name() == "horndeski_lagrangian";
                 const double Ex = bg->E(x);
                 if (table and std::abs(s->rho(x)) < 1e-3 * Ex * Ex)
                     continue;
