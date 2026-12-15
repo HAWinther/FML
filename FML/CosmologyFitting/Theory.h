@@ -107,6 +107,10 @@ namespace FML::COSMOLOGY::FITTING {
         double l_A() const;        // pi D_M(z_*)/r_s(z_*)          (Chen et al. convention)
         double omega_b() const;    // Omega_b h^2
         double omega_m() const;    // (Omega_b + Omega_cdm + Omega_ncdm) h^2
+        double omega_cb() const;   // (Omega_b + Omega_cdm) h^2 (no neutrinos)
+        // (rho_b + rho_cdm) a^3 at z_* in units of rho_crit0/h^2: omega_cb at recombination (= omega_cb unless the CDM
+        // density does not scale as a^-3, e.g. CDM coupled to a scalar)
+        double omega_cb_star() const;
         double theta_MC() const;   // 100 r_s/D_M at the Hu-Sugiyama z_* (background only)
         double theta_star() const; // 100 r_*/D_M(z_*)
 

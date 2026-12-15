@@ -58,6 +58,11 @@ namespace FML::COSMOLOGY::FITTING {
     }
 
     double Theory::omega_b() const { return s.cosmo.OmegaB * s.cosmo.h * s.cosmo.h; }
+    double Theory::omega_cb() const { return (s.cosmo.OmegaB + s.cosmo.OmegaCDM) * s.cosmo.h * s.cosmo.h; }
+    double Theory::omega_cb_star() const {
+        const double x = -std::log1p(z_star());
+        return (bg->rhoB(x) + bg->rhoCDM(x)) * std::exp(3.0 * x) * s.cosmo.h * s.cosmo.h;
+    }
     double Theory::omega_m() const {
         return (s.cosmo.OmegaB + s.cosmo.OmegaCDM + s.cosmo.OmegaNcdm()) * s.cosmo.h * s.cosmo.h;
     }

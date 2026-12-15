@@ -5,6 +5,17 @@ The entries below are relative to upstream commit `f9f666a` (April 2026).
 
 ## [Unreleased]
 
+### DESI DR2 compressed CMB likelihood: `desi_cmb`
+- `CosmologyFitting`: `DESICompressedCMB` (likelihood name `desi_cmb`): theta_*, omega_b and omega_bc = (Omega_b +
+  Omega_cdm) h^2 from Planck PR4 CamSpec + low ell (DESI DR2 BAO paper, Appendix A), with whitened residuals for
+  `sampler = gauss_newton`. The full-precision mean (0.01041027, 0.02223208, 0.14207901) and covariance of DESI's Cobaya
+  likelihood (the paper prints the mean rounded). theta_* = `Theory::theta_star()`/100; omega_bc =
+  `Theory::omega_cb_star()`, (rho_b + rho_cdm) a^3 at z_* (for CDM coupled to a scalar, its density at recombination);
+  `Theory::omega_cb()`.
+- Check: DESI DR2 BAO + `desi_cmb`, w0wa against LCDM: Delta chi^2 = -7.8 at w0 = -0.45 +- 0.24, wa = -1.62 +- 0.69
+  (Gauss-Newton best fit and covariance; DESI: -8.0, w0 = -0.43 +- 0.22, wa = -1.72 +- 0.64). LCDM: H0 = 68.38 +- 0.30,
+  Omega_m = 0.3005. `tests/test_residuals`: the model vector, chi^2 of the planck2018 preset 1.9.
+
 ### Gauss-Newton best fits (`sampler = gauss_newton`)
 - `FML::MCMC::GaussNewton` (MCMC/GaussNewton.h/.cpp): damped Gauss-Newton (Levenberg-Marquardt) maximum of the
   posterior for -2 ln L = |r|^2 + s (whitened residuals of the Gaussian likelihoods + the -2 ln L of the others);

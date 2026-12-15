@@ -529,6 +529,28 @@ namespace FML::COSMOLOGY::FITTING {
         return -0.5 * data.chi2({t.R_shift(), t.l_A(), t.omega_b()});
     }
 
+    // DESI DR2 compressed CMB (DR2 BAO paper, Appendix A, which prints the mean rounded to 4 significant digits, coarser
+    // than sigma(theta_*) = 2.6e-6). The full-precision mean and covariance are those of DESI's Cobaya likelihood
+    // CMB_standard_compression_PR4.yaml (as in github.com/andreufont/bao-cosmology, py/compressed_cmb.py)
+    DESICompressedCMB::DESICompressedCMB() {
+        const std::vector<double> mean = {0.01041027, 0.02223208, 0.14207901};
+        const std::vector<std::vector<double>> cov = {{6.62099420e-12, 1.24442058e-10, -1.19287532e-09},
+                                                      {1.24442058e-10, 2.13441666e-08, -9.40008323e-08},
+                                                      {-1.19287532e-09, -9.40008323e-08, 1.48841714e-06}};
+        data.set(mean, cov);
+    }
+
+    std::vector<double> DESICompressedCMB::model(const Theory & t) const {
+        return {0.01 * t.theta_star(), t.omega_b(), t.omega_cb_star()};
+    }
+
+    double DESICompressedCMB::loglike(const Theory & t) const { return -0.5 * data.chi2(model(t)); }
+
+    bool DESICompressedCMB::residuals(const Theory & t, std::vector<double> & r) const {
+        data.residuals(model(t), r);
+        return true;
+    }
+
     double BBNPrior::loglike(const Theory & t) const {
         const double d = (t.omega_b() - 0.02218) / 0.00055;
         return -0.5 * d * d;
@@ -1373,6 +1395,7 @@ namespace FML::COSMOLOGY::FITTING {
                     "desi_dr1_fs_QSO_z0",
                     "kids1000_cosebis",
                     "planck_dp",
+                    "desi_cmb",
                     "bbn",
                     "planck_lite_TTTEEE",
                     "planck_lite_TT",
@@ -1503,6 +1526,8 @@ namespace FML::COSMOLOGY::FITTING {
                 return std::make_unique<KiDS1000COSEBIsLikelihood>(Utils::fml_file("CosmologyFitting/external/kids1000"));
             if (n == "planck_dp")
                 return std::make_unique<PlanckDistancePriors>();
+            if (n == "desi_cmb")
+                return std::make_unique<DESICompressedCMB>();
             if (n == "bbn")
                 return std::make_unique<BBNPrior>();
             const std::string pl = Utils::fml_file("CosmologyFitting/external/planck2018_lite");

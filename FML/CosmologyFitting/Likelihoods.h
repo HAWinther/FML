@@ -43,6 +43,9 @@
 //   planck_dp     Planck 2018 distance priors (TT,TE,EE+lowE, LCDM; Chen, Huang & Wang 2019): R, l_A and
 //                 omega_b with their correlations (n_s marginalized). Valid for models with standard
 //                 early-universe physics (not EDE).
+//   desi_cmb      DESI DR2's compressed CMB: theta_*, omega_b, omega_bc (Planck PR4 CamSpec + low ell, Gaussian with
+//                 their covariance; DR2 BAO paper, Appendix A). omega_bc: (rho_b + rho_cdm) a^3 at z_* (a coupled CDM's
+//                 density at recombination). Standard early universe.
 //   bbn           omega_b = 0.02218 +- 0.00055 (BBN, Schoeneberg 2024, as used by DESI)
 //
 // Supernovae Ia with full covariances (magnitudes m_i = 5 log10(d_L/10 pc) + M, d_L = (1 + z_hel) D_M(z_cmb);
@@ -336,6 +339,26 @@ namespace FML::COSMOLOGY::FITTING {
         GaussianData data;
     };
 
+    // DESI DR2's compressed CMB (DESI Collaboration 2025, DR2 BAO paper, Appendix A): theta_* (the angle itself, not 100
+    // theta_*), omega_b and omega_bc (no neutrinos) from Planck PR4 CamSpec + low ell, with the primordial and late-time
+    // parameters marginalized; a Gaussian in these three numbers. Valid for models with a standard early universe.
+    // theta_* = Theory::theta_star()/100 (r_* at the tau = 1 redshift of the recombination history); omega_bc =
+    // Theory::omega_cb_star(), the baryon + CDM density at z_* (rho a^3; the same as (Omega_b + Omega_cdm) h^2 unless the
+    // CDM is coupled, when it is the density at recombination that the CMB measures).
+    class DESICompressedCMB : public Likelihood {
+      public:
+        DESICompressedCMB();
+        std::string name() const override { return "desi_cmb"; }
+        bool needs_recombination() const override { return true; }
+        double loglike(const Theory & t) const override;
+        bool residuals(const Theory & t, std::vector<double> & r) const override;
+        int n_data() const override { return 3; }
+        std::vector<double> model(const Theory & t) const;
+
+      private:
+        GaussianData data;
+    };
+
     class BBNPrior : public Likelihood {
       public:
         std::string name() const override { return "bbn"; }
@@ -440,7 +463,7 @@ namespace FML::COSMOLOGY::FITTING {
 
     namespace Likelihoods {
         // By name (throws for an unknown name): sn, sn_free_amplitude, desi_dr2, desi_dr1, boss_dr12, boss_dr12_bao,
-        // eboss_dr16_lrg, eboss_dr16_qso, planck_dp, bbn,
+        // eboss_dr16_lrg, eboss_dr16_qso, planck_dp, desi_cmb, bbn,
         // planck_lite_TTTEEE, planck_lite_TT, planck_lite_TTTEEE_lowl, planck_lite_TT_lowl, planck_lensing,
         // planck_lensing_marged, planck_lowl_TT, planck_lowl_EE, planck_camspec_npipe_TTTEEE (and _TT, _TE, _EE, _TTTE),
         // act_dr6_lensing, act_dr6_lensing_actplanck (and _extended), desi_dr1_fs (and desi_dr1_fs_<SAMPLE>),
