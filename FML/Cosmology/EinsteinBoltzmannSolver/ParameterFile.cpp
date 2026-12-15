@@ -264,6 +264,22 @@ namespace FML::COSMOLOGY {
                  [](S & s, const std::string & v) { s.cosmo.model_file = trim(v); },
                  [](const S & s) { return s.cosmo.model_file; }},
                 {"Cosmology",
+                 "cq_V",
+                 "coupled_quintessence_general: the potential shape u(phi), V = V0 u (an expression in phi and the parameters p0 ... p9; V0 is found for E(0) = 1)",
+                 [](S & s, const std::string & v) { s.cosmo.model_functions["cq_V"] = trim(v); },
+                 [](const S & s) {
+                     const auto it = s.cosmo.model_functions.find("cq_V");
+                     return it == s.cosmo.model_functions.end() ? std::string() : it->second;
+                 }},
+                {"Cosmology",
+                 "cq_A",
+                 "coupled_quintessence_general: the CDM mass function A(phi) (m ~ A, beta = -dlnA/dphi; normalized by A(phi_ini))",
+                 [](S & s, const std::string & v) { s.cosmo.model_functions["cq_A"] = trim(v); },
+                 [](const S & s) {
+                     const auto it = s.cosmo.model_functions.find("cq_A");
+                     return it == s.cosmo.model_functions.end() ? std::string() : it->second;
+                 }},
+                {"Cosmology",
                  "lagrangian_K",
                  "horndeski_lagrangian: K(phi, X) (expression in phi, X and the parameters p0 ... p9)",
                  [](S & s, const std::string & v) { s.cosmo.model_functions["lagrangian_K"] = trim(v); },

@@ -14,6 +14,8 @@
 //   axion                                  BackgroundModel_Axion.h                 make_axion
 //   jbd                                    BackgroundModel_BransDicke.h            make_jbd
 //   coupled_quintessence                   BackgroundModel_CoupledQuintessence.h   make_coupled_quintessence
+//   coupled_quintessence_general           BackgroundModel_CoupledQuintessenceGeneral.h   make_coupled_quintessence_general
+//                                          (V = V0 u(phi), m ~ A(phi): the expressions cq_V, cq_A)
 //   fading_dark_sector                     BackgroundModel_CoupledQuintessence.h   make_coupled_quintessence
 //                                          (lambda = fds_c, beta = fds_cprime)
 //   cubic_galileon                         BackgroundModel_CubicGalileon.h         make_cubic_galileon
@@ -43,6 +45,7 @@
 #include <FML/Cosmology/Background/BackgroundModel_HorndeskiTable.h>
 #include <FML/Cosmology/Background/BackgroundModel_BransDicke.h>
 #include <FML/Cosmology/Background/BackgroundModel_CoupledQuintessence.h>
+#include <FML/Cosmology/Background/BackgroundModel_CoupledQuintessenceGeneral.h>
 #include <FML/Cosmology/Background/BackgroundModel_CubicGalileon.h>
 #include <FML/Cosmology/Background/BackgroundModel_DGP.h>
 #include <FML/Cosmology/Background/BackgroundModel_DarkScattering.h>
@@ -245,6 +248,55 @@ namespace FML::COSMOLOGY::BACKGROUND {
               {"cq_beta", 0.05, "coupling beta (Amendola's sqrt(2/3) beta); CDM feels G (1 + 2 beta^2)"}},
              [](const BackgroundParameters & p, const ModelParameters & m, BackgroundRange r) {
                  return make_coupled_quintessence(p, m.at("cq_lambda"), m.at("cq_beta"), r);
+             }},
+            {"coupled_quintessence_general",
+             "Quintessence V = V0 u(phi) coupled to CDM (m ~ A(phi)), u and A given as expressions (cq_V, cq_A in phi "
+             "and p0 ... p9); the field starts at rest at cqg_phi_ini at a = cqg_a_ini; Omega_cdm is the early CDM "
+             "(rho_c = Omega_cdm A(phi)/A(phi_ini) a^-3) and V0 is found for E(0) = 1 (cqg_today = 1: Omega_cdm today, "
+             "the field density from closure, as coupled_quintessence); GR",
+             {
+              {"cqg_p0", 0.0, "shape parameter p0 of cq_V and cq_A"},
+              {"cqg_p1", 0.0, "shape parameter p1 of cq_V and cq_A"},
+              {"cqg_p2", 0.0, "shape parameter p2 of cq_V and cq_A"},
+              {"cqg_p3", 0.0, "shape parameter p3 of cq_V and cq_A"},
+              {"cqg_p4", 0.0, "shape parameter p4 of cq_V and cq_A"},
+              {"cqg_p5", 0.0, "shape parameter p5 of cq_V and cq_A"},
+              {"cqg_p6", 0.0, "shape parameter p6 of cq_V and cq_A"},
+              {"cqg_p7", 0.0, "shape parameter p7 of cq_V and cq_A"},
+              {"cqg_p8", 0.0, "shape parameter p8 of cq_V and cq_A"},
+              {"cqg_p9", 0.0, "shape parameter p9 of cq_V and cq_A"},
+              {"cqg_phi_ini", 0.0, "the field at the start (reduced Planck masses)"},
+              {"cqg_a_ini", 1e-6, "the scale factor at which the field starts at rest"},
+              {"cqg_held",
+               0.0,
+               "1: the field is held at phi_ini until cqg_a_ini (its perturbation too); 0: the same solution after "
+               "cqg_a_ini, evolved from a = e^-25 (from phi_ini - 2 dphi/dlna of the radiation-era solution at "
+               "cqg_a_ini), adiabatic throughout"},
+              {"cqg_today", 0.0, "1: Omega_cdm is today's CDM (V0 and the CDM normalization iterated as "
+                                 "coupled_quintessence); 0: the early CDM, V0 shot for E(0) = 1"},
+              {"cqg_points_per_efold", 400.0, "output points per e-fold of the field integration (100 for scans)"},
+              {"cqg_rtol", 1e-14, "relative tolerance of the field integration (1e-11 for scans)"},
+              {"cqg_atol", 1e-12, "absolute tolerance of the field integration (the scans use 1e-13)"},
+              {"cqg_future", 0.0, "> 0: integrate the field only to ln a = cqg_future (0.05 for fits of background "
+                                  "data: a breakdown after today then does not matter); 0: to the end of the range + 1"},
+              {"cqg_V0_guess", 0.0, "!= 0: the first guess of V0 in the shooting for E(0) = 1 (e.g. the value at a nearby "
+                                    "point); 0: the LCDM-like guess"}},
+             [](const BackgroundParameters & p, const ModelParameters & m, BackgroundRange r) {
+                 const double t = m.at("cqg_today");
+                 if (t != 0.0 and t != 1.0)
+                     throw std::invalid_argument("[coupled_quintessence_general] cqg_today must be 0 or 1");
+                 return make_coupled_quintessence_general(p,
+                                                          expression_parameter_values(m, "cqg_"),
+                                                          m.at("cqg_phi_ini"),
+                                                          m.at("cqg_a_ini"),
+                                                          t == 0.0,
+                                                          r,
+                                                          m.at("cqg_held") != 0.0,
+                                                          m.at("cqg_points_per_efold"),
+                                                          m.at("cqg_rtol"),
+                                                          m.at("cqg_future"),
+                                                          m.at("cqg_V0_guess"),
+                                                          m.at("cqg_atol"));
              }},
             {"fading_dark_sector",
              "Fading Dark Sector (Obied, Vafa & Wu, arXiv:2611.17422): V = V0 exp(-c phi), m_DM ~ exp(-c' phi), i.e. "

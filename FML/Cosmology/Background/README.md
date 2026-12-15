@@ -28,13 +28,15 @@ BackgroundModel_<name>.h   one model each, its species and make_ function:
 Presets.h                  the registry (name, description, parameters with defaults and descriptions) and
                            make_background(name, params, model params): lcdm, w0wa, dgp, quintessence
                            (_inverse_power_law, _pngb, _hilltop), ede, ede_zc, axion, jbd, coupled_quintessence,
+                           coupled_quintessence_general (V0 u(phi), A(phi) as expressions cq_V, cq_A; a separate
+                           class, BackgroundModel_CoupledQuintessenceGeneral.h),
                            fading_dark_sector (= coupled_quintessence with lambda = c, beta = c'), cubic_galileon, dark_scattering, ide, musigma, fr, symmetron, dilaton, mbeta, horndeski,
                            horndeski_lagrangian, horndeski_table
 Expression.h               text expressions in phi, X and p0 ... p9 (SymPy ccode syntax: pow, exp, log, sqrt, sin, cosh,
                            ..., ^ and **), parsed once and evaluated with their first and second derivatives (forward
-                           automatic differentiation): the model functions of horndeski_lagrangian
-                           (BackgroundParameters::model_functions, the string parameters lagrangian_K, lagrangian_G3,
-                           lagrangian_G4, lagrangian_shoot)
+                           automatic differentiation): the model functions of coupled_quintessence_general and
+                           horndeski_lagrangian (BackgroundParameters::model_functions, the string parameters cq_V,
+                           cq_A, lagrangian_K, lagrangian_G3, lagrangian_G4, lagrangian_shoot)
 BackgroundModel_HorndeskiLagrangian.h   horndeski_lagrangian: K(phi, X) - G3(phi, X) box phi + G4(phi) R solved for
                            every parameter point (H from the Friedmann quadratic, (phiddot, Hdot) from the pressure and
                            field equations; a parameter shot for E(0) = 1; massive neutrinos), tabulated as the

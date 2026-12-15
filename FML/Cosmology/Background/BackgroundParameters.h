@@ -32,7 +32,7 @@ namespace FML::COSMOLOGY::BACKGROUND {
         std::vector<double> m_nu_eV{};    ///< Masses of the massive neutrino species [eV]
         double T_ncdm_over_TCMB{0.71611}; ///< Temperature of the massive species today / T_CMB
         std::string model_file{};         ///< The file of a model given by a table (horndeski_table), else empty
-        /// The functions of a model given as expressions (Expression.h), by name (lagrangian_K, ...)
+        /// The functions of a model given as expressions (Expression.h), by name (cq_V, cq_A, lagrangian_K, ...)
         std::map<std::string, std::string> model_functions{};
         /// The expression of a model function (fallback if not given; throws if there is none)
         std::string model_function(const std::string & name, const std::string & fallback = "") const {

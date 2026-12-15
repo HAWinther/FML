@@ -146,8 +146,9 @@ computes Δχ² of any run against a reference (see its header for the reference
 
 ## Models given by expressions
 
-`horndeski_lagrangian` (`lagrangian_K`, `lagrangian_G3`, `lagrangian_G4`, `lagrangian_shoot`) takes its functions as
-text in `phi` (alias `f`), `X` and the parameters `p0` … `p9`, whose values are `hl_p0` … `hl_p9`. The syntax is
+`coupled_quintessence_general` (`cq_V`, `cq_A`) and `horndeski_lagrangian` (`lagrangian_K`, `lagrangian_G3`,
+`lagrangian_G4`, `lagrangian_shoot`) take their functions as text in `phi` (alias `f`), `X` (Horndeski) and the
+parameters `p0` … `p9`, whose values are `cqg_p0` … / `hl_p0` …. The syntax is
 SymPy's `ccode` (`pow(phi, 2)`, `exp`, `log`, `sqrt`, `sinh`, `atan`, …; also `^`, `**`, `pi`, `E`), parsed once
 (Background/Expression.h) and evaluated with first and second derivatives by forward automatic differentiation, so no
 derivative has to be written. The expressions are fixed in a run and the parameters are ordinary model parameters:
@@ -185,6 +186,17 @@ starting at φ_ini instead shifts the field by y and, for a benchmark of the the
 background field turns round (φ′ = 0) the alpha parameterization is singular (it divides by D ∝ φ′²);
 `hl_dphi_perturbations = 1` (G₃ = 0 only) evolves δφ itself instead (Perturbations/PerturbedFieldEquation_ScalarTensor.h,
 equations derived in `python/derive_scalar_tensor_dphi.py`).
+
+`coupled_quintessence_general` is V = V₀u(φ) coupled to the CDM through m ∝ A(φ), β(φ) = −d ln A/dφ, with its own
+classes (Background/BackgroundModel_CoupledQuintessenceGeneral.h, Perturbations/…CoupledQuintessenceGeneral.h), so
+`coupled_quintessence` (the exponential case, also behind `fading_dark_sector` and the N-body codes) is unchanged; the
+exponential u and A reproduce it. The field is at rest at `cqg_phi_ini` at `cqg_a_ini`. A field held until then has its
+force switched off before, which the perturbations do not follow adiabatically (2% in the super-horizon time-shift
+relation); by default (`cqg_held = 0`) the field is evolved from e⁻²⁵ from φ_ini − 2y on the radiation-era solution,
+the same solution after a_ini (time-shift relation to 4e-4). For the benchmark in `params/coupled_quintessence_general.ini`
+the full-CMB χ² changes by 0.02 between the two, but by 4 if the field is started at rest at e⁻²⁵ instead of 1e-6
+(θ* moves by 1.5e-4): the start is part of the model. `cqg_today = 1` normalizes as `coupled_quintessence` (Ω_cdm and
+Ω_φ today) instead of the early CDM density with V₀ shot for E(0) = 1.
 
 ## Comparing the models
 

@@ -196,6 +196,8 @@ int main() {
                 q.Neff = 3.046;
                 q.TCMB = 2.7255;
             }
+            if (m.name == "coupled_quintessence_general") // models given by expressions (no default functions)
+                q.model_functions = {{"cq_V", "exp(-p0*phi)"}};
             if (m.name == "horndeski_lagrangian") { // a model given by expressions (no default functions)
                 q.model_functions = {{"lagrangian_K", "X - p0*exp(-phi)"}, {"lagrangian_shoot", "p0"}};
                 q.model_params["hl_p0"] = 2.0;

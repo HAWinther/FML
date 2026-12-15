@@ -5,6 +5,22 @@ The entries below are relative to upstream commit `f9f666a` (April 2026).
 
 ## [Unreleased]
 
+### `coupled_quintessence_general`: coupled quintessence with V and the CDM coupling given as expressions
+- `Cosmology`: V = V0 u(phi) coupled to the CDM through m ~ A(phi), with u and A expressions in phi and p0 ... p9
+  (`cq_V`, `cq_A`, `cqg_p0` ...; Background/Expression.h), beta(phi) = -dlnA/dphi and its derivative in the
+  perturbations (delta_c' gains -beta_phi phi' delta phi, the Klein-Gordon equation +3 beta_phi rho_c delta phi / E^2).
+  The field at rest at `cqg_phi_ini` at `cqg_a_ini`, evolved from e^-25 on the solution that joins that start
+  (`cqg_held = 1`: held, its perturbation too); the early CDM density and V0 shot for E(0) = 1 (`cqg_today = 1`: as
+  `coupled_quintessence`). Precision options `cqg_points_per_efold`, `cqg_rtol`, `cqg_atol`, `cqg_future`, `cqg_V0_guess`.
+- Separate classes (Background/BackgroundModel_CoupledQuintessenceGeneral.h: GeneralCoupledDarkSector and its species;
+  Perturbations/PerturbationModel_ and SpeciesPerturbation_CoupledQuintessenceGeneral.h), so `coupled_quintessence`,
+  `fading_dark_sector` and the N-body codes that use CoupledDarkSector are unchanged; Einstein-Boltzmann solver only.
+- `tests/test_coupled_general` (19): the exponential u and A reproduce `coupled_quintessence` (Hp to 2e-16, Phi and
+  delta_cdm to 7e-10); a non-exponential potential with a field-dependent coupling: E(0) = 1, the CDM scaling, rho' and
+  rho'' against finite differences, the field against a cosmic-time integration, the Einstein constraints and the
+  super-horizon time-shift relation (which needs the beta_phi terms); massive neutrinos. `params/coupled_quintessence_general.ini`.
+  From Kazuya's theory-scan patches, where it generalized CoupledDarkSector itself.
+
 ### `planck_camspec_lite_TTTEEE` (CamSpec-NPIPE-lite)
 - `CosmologyFitting`: CamSpec-NPIPE-lite (Jense, Vina Bertran et al., arXiv:2510.09430), the foreground-marginalized
   compression of CamSpec PR4, as Cobaya's `camspec_npipe_lite`: D_ell of TT (30-2500), TE and EE (30-2000), 6413

@@ -2,9 +2,10 @@
 #define FML_COSMOLOGY_BACKGROUND_EXPRESSION_H
 
 // =====================================================================================================================
-// Functions of the scalar field phi and its kinetic term X given as text (the Lagrangians of horndeski_lagrangian),
-// evaluated with their first and second derivatives by forward-mode automatic differentiation (Jet2: value, d/dphi,
-// d/dX, d2/dphi2, d2/dphidX, d2/dX2; exact, no finite differences).
+// Functions of the scalar field phi and its kinetic term X given as text (the Lagrangians of horndeski_lagrangian, the
+// potential and coupling of coupled_quintessence_general), evaluated with their first and second derivatives by
+// forward-mode automatic differentiation (Jet2: value, d/dphi, d/dX, d2/dphi2, d2/dphidX, d2/dX2; exact, no finite
+// differences).
 //
 // Syntax (C, Python and SymPy's ccode/str output): numbers (1, 2.5, 1e-3), the variables phi (also f) and X, named
 // parameters (Expression::parameter_names(): p0 ... p9 and the models' own), + - * /, ^ and ** (power, right

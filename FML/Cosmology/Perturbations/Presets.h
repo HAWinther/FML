@@ -31,6 +31,7 @@
 //   axion                                  PerturbationModel_Axion.h
 //   jbd                                    PerturbationModel_BransDicke.h
 //   coupled_quintessence                   PerturbationModel_CoupledQuintessence.h
+//   coupled_quintessence_general           PerturbationModel_CoupledQuintessenceGeneral.h   (V, A from cq_V, cq_A)
 //   fading_dark_sector                     PerturbationModel_CoupledQuintessence.h   (lambda = fds_c, beta = fds_cprime)
 //   cubic_galileon                         PerturbationModel_CubicGalileon.h
 //   dark_scattering                        PerturbationModel_DarkScattering.h        ds_xi, ds_cs2
@@ -49,6 +50,7 @@
 #include <FML/Cosmology/Perturbations/PerturbationModel_Axion.h>
 #include <FML/Cosmology/Perturbations/PerturbationModel_BransDicke.h>
 #include <FML/Cosmology/Perturbations/PerturbationModel_CoupledQuintessence.h>
+#include <FML/Cosmology/Perturbations/PerturbationModel_CoupledQuintessenceGeneral.h>
 #include <FML/Cosmology/Perturbations/PerturbationModel_CubicGalileon.h>
 #include <FML/Cosmology/Perturbations/PerturbationModel_DGP.h>
 #include <FML/Cosmology/Perturbations/PerturbationModel_DarkScattering.h>
@@ -264,6 +266,10 @@ namespace FML::COSMOLOGY::PERTURBATIONS {
              "quintessence (V ~ exp(-lambda phi)) coupled to CDM (m ~ exp(-beta phi)); GR",
              {},
              [](BG bg, M) { return std::make_shared<const PerturbationModel_CoupledQuintessence>(std::move(bg)); }},
+            {"coupled_quintessence_general",
+             "quintessence V = V0 u(phi) coupled to CDM (m ~ A(phi)), u and A given as expressions (cq_V, cq_A); GR",
+             {},
+             [](BG bg, M) { return std::make_shared<const PerturbationModel_CoupledQuintessenceGeneral>(std::move(bg)); }},
             {"fading_dark_sector",
              "Fading Dark Sector (arXiv:2611.17422): coupled_quintessence with lambda = c, beta = c'; GR",
              {},
