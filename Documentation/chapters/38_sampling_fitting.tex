@@ -205,8 +205,9 @@ CMB likelihoods. The likelihoods:
 \item CMB: Planck 2018 distance priors \cite{Chen2019DP}, DESI DR2's compressed CMB $(\theta_*,\omega_b,\omega_{bc})$ from CamSpec PR4 \cite{DESI2025} (\code{desi_cmb}; with
       DESI DR2 BAO $\Delta\chi^2=-7.8$ for $w_0w_a$ against $\Lambda$CDM, DESI: $-8.0$), plik\_lite TTTEEE/TT with the low-$\ell$ TT compressed \cite{Planck2018spectra,PrinceDunkley2019}, the Planck 2018
       lensing likelihood \cite{Planck2018lensing} (also CMB-marginalised), Planck 2018's low-$\ell$ TT (Commander) and EE (SimAll) likelihoods
-      \cite{Planck2018spectra} and the high-$\ell$ CamSpec PR4 (NPIPE) TTTEEE likelihood \cite{Rosenberg2022} with its foreground residuals and calibrations (ported from
-      Cobaya), the ACT DR6 (+ Planck PR4) lensing likelihood \cite{Madhavacheril2023,Qu2023} with its CMB-dependent normalisation and $N_1$ corrections
+      \cite{Planck2018spectra}, the high-$\ell$ CamSpec PR4 (NPIPE) TTTEEE likelihood \cite{Rosenberg2022} with its foreground residuals and calibrations (ported from
+      Cobaya) and its foreground-marginalised compression CamSpec-NPIPE-lite \cite{Jense2025} (6413 multipoles, only the calibrations as nuisance
+      parameters; the $\Lambda$CDM best fit reproduces the paper's $\chi^2$ and parameters), the ACT DR6 (+ Planck PR4) lensing likelihood \cite{Madhavacheril2023,Qu2023} with its CMB-dependent normalisation and $N_1$ corrections
       (linear in the spectra, precomputed as matrices on the bandpowers), and an exact mock Gaussian likelihood of TT, TE, EE (and BB) for forecasts and tests.
 \end{itemize}
 With several likelihoods each $\chi^2$ is a derived parameter, as are $H_0$, $\Om$, the age, $r_d$, $\theta_*$, $\sigma_8$ and $S_8$.

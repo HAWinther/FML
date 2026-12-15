@@ -224,6 +224,13 @@ an error (only after the attractor start, where the field is on the radiation-er
 \cite{CalderonLinder2026}. For $G_3=0$, \param{hl_dphi_perturbations} evolves $\delta\phi$ instead of $v=-\delta\phi/\phi'$, which is regular where the
 background field turns round.
 
+\code{coupled_quintessence_general} uses the same expressions for coupled quintessence: $V=V_0u(\phi)$ with the CDM mass
+$m\propto A(\phi)$ (\param{cq_V}, \param{cq_A}), $\beta(\phi)=-\mathrm{d}\ln A/\mathrm{d}\phi$. The perturbations gain the terms of
+$\beta_\phi=\mathrm{d}\beta/\mathrm{d}\phi$: $-\beta_\phi\phi'\delta\phi$ in $\delta_c'$ and $3\beta_\phi\rho_c\delta\phi/E^2$ in the Klein--Gordon
+equation; the super-horizon time-shift relation holds only with them. The field is at rest at \param{cqg_phi_ini} at \param{cqg_a_ini} and is
+evolved from $e^{-25}$ on the radiation-era solution that joins this start, and $V_0$ is shot for $E(0)=1$. It is a separate class from
+\code{coupled_quintessence} (which the N-body codes use); with exponential $u$ and $A$ it reproduces it to $10^{-9}$.
+
 \section{Model summary and validation}
 
 \begin{table}[htbp]
