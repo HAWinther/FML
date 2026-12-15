@@ -7,7 +7,7 @@ USE_MPI ?= false
 USE_OMP ?= true
 USE_FFTW ?= false
 USE_GSL ?= true
-TARGETS := test_background test_models test_scalar_fields
+TARGETS := test_background test_models test_scalar_fields test_expression
 include ../../../Makefile.config
 
 # Errors in splines and ODEs are exceptions (as in the solver); the stored references of the solver
@@ -26,9 +26,13 @@ test_models: test_models.o $(OBJS)
 test_scalar_fields: test_scalar_fields.o $(OBJS)
 	$(LINK_EXE)
 
+test_expression: test_expression.o $(OBJS)
+	$(LINK_EXE)
+
 DATA ?= ../../../TransferProviders/tests/data
 .PHONY: run
-run: test_background test_models test_scalar_fields
+run: test_background test_models test_scalar_fields test_expression
 	./test_background $(DATA)
 	./test_models
 	./test_scalar_fields
+	./test_expression

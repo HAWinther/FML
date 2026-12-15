@@ -196,6 +196,10 @@ int main() {
                 q.Neff = 3.046;
                 q.TCMB = 2.7255;
             }
+            if (m.name == "horndeski_lagrangian") { // a model given by expressions (no default functions)
+                q.model_functions = {{"lagrangian_K", "X - p0*exp(-phi)"}, {"lagrangian_shoot", "p0"}};
+                q.model_params["hl_p0"] = 2.0;
+            }
             try {
                 BackgroundCosmology b(q);
                 all = all && b.perturbation_model() && b.perturbation_model()->background_ptr() == b.background_ptr();

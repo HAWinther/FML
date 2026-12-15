@@ -12,6 +12,7 @@
 //   * K-mouflage (n = 2, beta = 0.2, Jordan frame: G4 = phi/2 with phi = 1/A^2): the same on small scales, with the
 //     table's G_eff/G = A^2 (1 + 2 beta^2 / K_X)
 //   * A table made for another cosmology (Omega_m) is refused
+//   * A table that starts after the perturbations' start: an error (no alphas are extrapolated before the table)
 // =============================================================================
 
 #include <FML/Cosmology/Background/BackgroundCosmology.h>
@@ -23,6 +24,7 @@
 
 #include <cmath>
 #include <cstdio>
+#include <fstream>
 #include <string>
 
 using namespace FML::COSMOLOGY;
@@ -164,6 +166,30 @@ int main() {
             refused = std::string(e.what()).find("was made for") != std::string::npos;
         }
         check(refused, "a table made for another Omega_m is refused");
+    }
+    // A table that starts after the perturbations: an error, not an extrapolation of the alphas (Brans-Dicke from a = 5e-7
+    // while the perturbations start at a = 1.5e-8)
+    {
+        const std::string cut = "horndeski_table_from_5e-7.txt";
+        {
+            std::ifstream in(dir + "brans_dicke_gravity.txt");
+            std::ofstream out(cut);
+            std::string line;
+            while (std::getline(in, line))
+                if (line.empty() or line[0] == '#' or std::stod(line) >= 5e-7)
+                    out << line << "\n";
+        }
+        auto p = params("horndeski_table", "");
+        p.model_file = cut;
+        std::string what;
+        try {
+            Run t(p, o);
+        } catch (const std::exception & e) {
+            what = e.what();
+        }
+        std::remove(cut.c_str());
+        check(what.find("before the table's first point") != std::string::npos,
+              "alphas before the table's start: an error (" + what.substr(0, 100) + ")");
     }
     return FML::TESTS::summary("EBS horndeski_table");
 }

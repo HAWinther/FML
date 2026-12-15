@@ -18,6 +18,9 @@
 //   dilaton                                PerturbationModel_QuasiStatic.h           dil_A2, dil_beta0, dil_r, dil_xi
 //   mbeta                                  PerturbationModel_QuasiStatic.h           mb_beta0, mb_n_beta, mb_m0,
 //                                                                                    mb_n_m
+//   horndeski_lagrangian                   PerturbationModel_HorndeskiLagrangian.h   hd_stability_check,
+//                                                                                    hl_stability_a_max, _min,
+//                                                                                    hl_dphi_perturbations
 //   horndeski_table                        PerturbationModel_HorndeskiTable.h        hd_stability_check (model_file:
 //                                                                                    the frontend's table)
 //   horndeski                              PerturbationModel_Horndeski.h             hd_parametrization, hd_cK, hd_cB,
@@ -51,6 +54,7 @@
 #include <FML/Cosmology/Perturbations/PerturbationModel_DarkScattering.h>
 #include <FML/Cosmology/Perturbations/PerturbationModel_EDE.h>
 #include <FML/Cosmology/Perturbations/PerturbationModel_Horndeski.h>
+#include <FML/Cosmology/Perturbations/PerturbationModel_HorndeskiLagrangian.h>
 #include <FML/Cosmology/Perturbations/PerturbationModel_HorndeskiTable.h>
 #include <FML/Cosmology/Perturbations/PerturbationModel_HuSawicky.h>
 #include <FML/Cosmology/Perturbations/PerturbationModel_IDE.h>
@@ -194,6 +198,28 @@ namespace FML::COSMOLOGY::PERTURBATIONS {
                                           m.at("hd_cM"),
                                           m.at("hd_M2_ini")),
                      m.at("hd_stability_check") != 0.0);
+             }},
+            {"horndeski_lagrangian",
+             "reduced Horndeski (K, G3, G4 as expressions) solved for every parameter point (massive neutrinos "
+             "included): its H(a) and the alpha parameterization with its alphas (alpha_T = 0, flat); stability "
+             "checked to a = hl_stability_a_max",
+             {{"hd_stability_check",
+               1.0,
+               "1: stop for a ghost (D < 0) or gradient (c_s^2 < 0) instability, M*^2 <= 0, or c_s^2 > 1e5 (too "
+               "stiff)"},
+              {"hl_stability_a_max", 1.0, "the stability check runs to this scale factor (<= e; 1: today)"},
+              {"hl_stability_a_min",
+               0.0,
+               "> 0: the stability check starts at this scale factor (0: deep in the radiation era); e.g. past the "
+               "initial transient of hl_rho_frac_ini"},
+              {"hl_dphi_perturbations",
+               0.0,
+               "1 (G3 = 0 only): evolve delta phi instead of v = -delta phi/phi' (regular where phi' = 0; stability: F > 0, "
+               "2F(K_X + 2X K_XX) + 3F_phi^2 > 0, c_s^2 >= 0)"}},
+             [](BG bg, M m) {
+                 return make_horndeski_lagrangian_perturbations(
+                     std::move(bg), m.at("hd_stability_check") != 0.0, m.at("hl_stability_a_max"),
+                     m.at("hl_stability_a_min"), m.at("hl_dphi_perturbations") != 0.0);
              }},
             {"horndeski_table",
              "reduced Horndeski (K, G3, G4) from the table of SimulationCode/scripts/horndeski_frontend.py "

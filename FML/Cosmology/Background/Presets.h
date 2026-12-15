@@ -22,6 +22,8 @@
 //   ide                                    BackgroundModel_IDE.h                   make_ide
 //   musigma, fr, symmetron, dilaton,       the LCDM / w0wa background of the models that modify the perturbations
 //   mbeta, horndeski
+//   horndeski_lagrangian                   BackgroundModel_HorndeskiLagrangian.h   make_horndeski_lagrangian
+//                                          (K, G3, G4 from the expressions lagrangian_K, lagrangian_G3, lagrangian_G4)
 //   horndeski_table                        BackgroundModel_HorndeskiTable.h (the table of BackgroundParameters::
 //                                          model_file, from SimulationCode/scripts/horndeski_frontend.py)
 //   (not in the registry: BackgroundModel_Tabulated.h, make_tabulated_E / make_tabulated_w, from a table)
@@ -37,6 +39,7 @@
 // =====================================================================================================================
 
 #include <FML/Cosmology/Background/BackgroundModel_Axion.h>
+#include <FML/Cosmology/Background/BackgroundModel_HorndeskiLagrangian.h>
 #include <FML/Cosmology/Background/BackgroundModel_HorndeskiTable.h>
 #include <FML/Cosmology/Background/BackgroundModel_BransDicke.h>
 #include <FML/Cosmology/Background/BackgroundModel_CoupledQuintessence.h>
@@ -310,6 +313,59 @@ namespace FML::COSMOLOGY::BACKGROUND {
              {},
              [](const BackgroundParameters & p, const ModelParameters &, BackgroundRange r) {
                  return make_lcdm(p, r);
+             }},
+            {"horndeski_lagrangian",
+             "reduced Horndeski K(phi, X) - G3(phi, X) box phi + G4(phi) R given as expressions (lagrangian_K, "
+             "lagrangian_G3, lagrangian_G4 in phi, X and p0 ... p9), solved for every parameter point on the standard "
+             "species (massive neutrinos included; flat); the parameter lagrangian_shoot is adjusted for E(0) = 1; the "
+             "expansion as a tabulated dark energy (GR sum)",
+             {
+              {"hl_p0", 0.0, "parameter p0 of the Lagrangian (lagrangian_K, lagrangian_G3, lagrangian_G4)"},
+              {"hl_p1", 0.0, "parameter p1 of the Lagrangian (lagrangian_K, lagrangian_G3, lagrangian_G4)"},
+              {"hl_p2", 0.0, "parameter p2 of the Lagrangian (lagrangian_K, lagrangian_G3, lagrangian_G4)"},
+              {"hl_p3", 0.0, "parameter p3 of the Lagrangian (lagrangian_K, lagrangian_G3, lagrangian_G4)"},
+              {"hl_p4", 0.0, "parameter p4 of the Lagrangian (lagrangian_K, lagrangian_G3, lagrangian_G4)"},
+              {"hl_p5", 0.0, "parameter p5 of the Lagrangian (lagrangian_K, lagrangian_G3, lagrangian_G4)"},
+              {"hl_p6", 0.0, "parameter p6 of the Lagrangian (lagrangian_K, lagrangian_G3, lagrangian_G4)"},
+              {"hl_p7", 0.0, "parameter p7 of the Lagrangian (lagrangian_K, lagrangian_G3, lagrangian_G4)"},
+              {"hl_p8", 0.0, "parameter p8 of the Lagrangian (lagrangian_K, lagrangian_G3, lagrangian_G4)"},
+              {"hl_p9", 0.0, "parameter p9 of the Lagrangian (lagrangian_K, lagrangian_G3, lagrangian_G4)"},
+              {"hl_a_ini", 1e-6, "the scale factor at which the field starts"},
+              {"hl_phi_ini", 0.0, "the field at the start"},
+              {"hl_dphidlna_ini", 0.0, "dphi/dln a at the start (if hl_rho_frac_ini < 0)"},
+              {"hl_rho_frac_ini",
+               -1.0,
+               ">= 0: the initial phidot > 0 gives the scalar (with the shot parameter at 0) this fraction of 3 (1 - "
+               "the species today) (the kinetic gravity braiding scan)"},
+              {"hl_phidot_sign", 1.0, "the sign of the initial phidot with hl_rho_frac_ini >= 0"},
+              {"hl_attractor_ini", 0.0, "1: the initial dphi/dlna on the radiation-era solution dphi/dlna ~ a (for a field "
+               "sourced by the matter; hl_dphidlna_ini is the starting guess)"},
+              {"hl_points_per_efold", 400.0, "grid points per e-fold of the field integration (100 for scans)"},
+              {"hl_rtol", 1e-13, "relative tolerance of the field integration (1e-11 for scans)"},
+              {"hl_atol", 1e-11, "absolute tolerance of the field integration (the scans use 1e-13)"},
+              {"hl_x_end", 1.0, "ln a at which the solution ends (0.05 for fits of background data: a breakdown "
+                                "after today then does not matter)"},
+              {"hl_require_x_end", 0.0, "1: a solution must reach hl_x_end (0: one that breaks down after today is kept to "
+                                        "shortly before the breakdown)"},
+              {"hl_a_back", 1e-9, "< hl_a_ini: the initial conditions at hl_a_ini, integrated back to this scale factor, "
+                                  "where the solution and so the alphas start (they must cover the perturbations, "
+                                  "pert_x_start; a breakdown on the way back rejects the point; with hl_stability_a_min "
+                                  "the model must be regular and stable from here); 0 or >= hl_a_ini: start at hl_a_ini"}},
+             [](const BackgroundParameters & p, const ModelParameters & m, BackgroundRange r) {
+                 HorndeskiLagrangianStart s;
+                 s.a_ini = m.at("hl_a_ini");
+                 s.phi_ini = m.at("hl_phi_ini");
+                 s.dphidlna_ini = m.at("hl_dphidlna_ini");
+                 s.rho_frac_ini = m.at("hl_rho_frac_ini");
+                 s.phidot_sign = m.at("hl_phidot_sign");
+                 s.attractor = m.at("hl_attractor_ini") != 0.0;
+                 s.points_per_efold = m.at("hl_points_per_efold");
+                 s.rtol = m.at("hl_rtol");
+                 s.atol = m.at("hl_atol");
+                 s.x_end = m.at("hl_x_end");
+                 s.require_x_end = m.at("hl_require_x_end") != 0.0;
+                 s.a_back = m.at("hl_a_back");
+                 return make_horndeski_lagrangian(p, expression_parameter_values(m, "hl_"), s, r);
              }},
             {"horndeski_table",
              "reduced Horndeski (K, G3, G4) from the table of SimulationCode/scripts/horndeski_frontend.py "

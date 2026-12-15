@@ -15,6 +15,7 @@
 #include <FML/Units/Units.h>
 
 #include <cmath>
+#include <map>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -31,6 +32,17 @@ namespace FML::COSMOLOGY::BACKGROUND {
         std::vector<double> m_nu_eV{};    ///< Masses of the massive neutrino species [eV]
         double T_ncdm_over_TCMB{0.71611}; ///< Temperature of the massive species today / T_CMB
         std::string model_file{};         ///< The file of a model given by a table (horndeski_table), else empty
+        /// The functions of a model given as expressions (Expression.h), by name (lagrangian_K, ...)
+        std::map<std::string, std::string> model_functions{};
+        /// The expression of a model function (fallback if not given; throws if there is none)
+        std::string model_function(const std::string & name, const std::string & fallback = "") const {
+            const auto it = model_functions.find(name);
+            if (it != model_functions.end() and not it->second.empty())
+                return it->second;
+            if (fallback.empty())
+                throw std::invalid_argument("The model needs the function " + name + " (an expression)");
+            return fallback;
+        }
 
         /// H0 in 1/s
         double H0_SI() const { return h * FML::UTILS::SI::H0_over_h; }

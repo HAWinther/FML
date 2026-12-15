@@ -144,6 +144,48 @@ computes Δχ² of any run against a reference (see its header for the reference
 | default | 70 s | 0.02 | 5.4 |
 | `precision = fast` | 13–16 s | 0.22 | 5.8 |
 
+## Models given by expressions
+
+`horndeski_lagrangian` (`lagrangian_K`, `lagrangian_G3`, `lagrangian_G4`, `lagrangian_shoot`) takes its functions as
+text in `phi` (alias `f`), `X` and the parameters `p0` … `p9`, whose values are `hl_p0` … `hl_p9`. The syntax is
+SymPy's `ccode` (`pow(phi, 2)`, `exp`, `log`, `sqrt`, `sinh`, `atan`, …; also `^`, `**`, `pi`, `E`), parsed once
+(Background/Expression.h) and evaluated with first and second derivatives by forward automatic differentiation, so no
+derivative has to be written. The expressions are fixed in a run and the parameters are ordinary model parameters:
+`./mcmc` samples them (`sample_hl_p2 = …`) and the background is solved again at every point. A non-minimally
+coupled field `K = X - V0 u(phi)`, `F(phi) = (Q0 + exp(phi))/(Q0 + 1)` is
+
+```
+model = horndeski_lagrangian
+lagrangian_K = X - p3*(p0*phi + p1 + pow(phi, 2))
+lagrangian_G4 = ((p2 + exp(phi))/(p2 + 1))/2
+lagrangian_shoot = p3          # V0, adjusted for E(0) = 1
+hl_attractor_ini = 1           # at rest at phi = 0 at a = hl_a_ini, started on the solution that joins that
+```
+
+**Where the solution starts.** The initial conditions are set at `hl_a_ini`, and the solution is integrated back from
+there to `hl_a_back` (default 1e-9), where it and the table of the α's start. The perturbations (from `pert_x_start` =
+−18, a = 1.5·10⁻⁸) and the stability check (from a = 3·10⁻⁷, or `hl_stability_a_min`) read the α's from this table and
+get none before its first point: that is an error naming `hl_a_back` and `pert_x_start`, not an extrapolation. (The
+α's used to be faded as a before the table, which is not the solved theory: for a kinetic-braiding model with the
+table from 10⁻⁶ the full-CMB χ² was 10⁶, with the low-ℓ TT likelihood infinite; with the table from 10⁻⁹ the change of
+the spectra relative to ΛCDM agrees with hi_class, given the same α's and dark-energy density, to 0.09% in TT, 0.4% in
+EE and 0.8% in lensing for five models.) A solution that breaks down on the way back is no solution: the model is not
+defined that early. The attractor start (`hl_attractor_ini = 1`) is not integrated back either (its decaying mode
+would grow): its table starts at `hl_a_ini`, and before it, where the field is on the radiation-era solution φ′ ∝ a,
+the α's continue to zero as a (with M*² − 1 and R_x), the one extrapolation that is kept. A start from rest (`hl_dphidlna_ini = 0` without
+the attractor) is not continued back either (a_ini would become a turning point): its table starts at `hl_a_ini`, and
+the α perturbations, singular at rest, need `hl_attractor_ini = 1` (or `hl_dphi_perturbations = 1`) in any case.
+`hl_a_back = 0` (or ≥ `hl_a_ini`) starts the table at `hl_a_ini`, which then must be before the perturbations. `horndeski_table` follows the same rule: its table (horndeski_frontend.py: from a = 10⁻⁸) must start
+before the perturbations.
+
+Starting a field at rest at a = 1e-6 needs care with the perturbations: the alpha variable v = −δφ/φ′ is singular at
+rest; `hl_attractor_ini = 1` starts the field at φ_ini − y with dφ/dlna = y on the radiation-era solution φ′ ∝ a,
+which is the solution from rest at φ_ini once the decaying mode a_ini/a has gone (the expansion agrees to 1e-5;
+starting at φ_ini instead shifts the field by y and, for a benchmark of the theory scan, H(z) by 4e-4). Where the
+background field turns round (φ′ = 0) the alpha parameterization is singular (it divides by D ∝ φ′²);
+`hl_dphi_perturbations = 1` (G₃ = 0 only) evolves δφ itself instead (Perturbations/PerturbedFieldEquation_ScalarTensor.h,
+equations derived in `python/derive_scalar_tensor_dphi.py`).
+
 ## Comparing the models
 
 Models beyond ΛCDM: `./cmb params/musigma.ini`, or `model=<name>` plus its parameters on the command line. To

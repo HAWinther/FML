@@ -98,6 +98,7 @@ namespace FML {
               private:
                 // Fiducial accuracy parameters
                 double hstart = 1e-3;
+                unsigned long max_steps = 0; // per output interval (0: no limit; GSL's driver nmax)
                 double abserr = 1e-7;
                 double relerr = 1e-7;
 
@@ -142,6 +143,10 @@ namespace FML {
                 void set_verbose(bool onoff);
                 /// Set the accuracy parameters (first guess for the step-size, the absolute and relative error)
                 void set_accuracy(const double hstart, const double abserr, const double relerr);
+                /// At most n steps between two output points (0: no limit, the default); more is an error (thrown as
+                /// any failure of the driver), so that a solution running into a singular point fails instead of
+                /// taking ever smaller steps
+                void set_max_steps(unsigned long n) { max_steps = n; }
 
                 /// Get the solution at the end point
                 DVector get_final_data() const;

@@ -29,7 +29,20 @@ Presets.h                  the registry (name, description, parameters with defa
                            make_background(name, params, model params): lcdm, w0wa, dgp, quintessence
                            (_inverse_power_law, _pngb, _hilltop), ede, ede_zc, axion, jbd, coupled_quintessence,
                            fading_dark_sector (= coupled_quintessence with lambda = c, beta = c'), cubic_galileon, dark_scattering, ide, musigma, fr, symmetron, dilaton, mbeta, horndeski,
-                           horndeski_table
+                           horndeski_lagrangian, horndeski_table
+Expression.h               text expressions in phi, X and p0 ... p9 (SymPy ccode syntax: pow, exp, log, sqrt, sin, cosh,
+                           ..., ^ and **), parsed once and evaluated with their first and second derivatives (forward
+                           automatic differentiation): the model functions of horndeski_lagrangian
+                           (BackgroundParameters::model_functions, the string parameters lagrangian_K, lagrangian_G3,
+                           lagrangian_G4, lagrangian_shoot)
+BackgroundModel_HorndeskiLagrangian.h   horndeski_lagrangian: K(phi, X) - G3(phi, X) box phi + G4(phi) R solved for
+                           every parameter point (H from the Friedmann quadratic, (phiddot, Hdot) from the pressure and
+                           field equations; a parameter shot for E(0) = 1; massive neutrinos), tabulated as the
+                           frontend's table in memory (H(a) as a tabulated dark energy, the alphas with the matter term
+                           Rx computed without cancellation). Initial conditions: dphi/dlna, the radiation-era solution
+                           phi' ~ a (hl_attractor_ini), or the scalar's density fraction (hl_rho_frac_ini), at
+                           hl_a_ini; the solution is integrated back from there to hl_a_back (1e-9), where the table
+                           starts; a breakdown after today ends the solution shortly before it
 BackgroundModel_HorndeskiTable.h   horndeski_table: a reduced Horndeski theory from the table of
                            SimulationCode/scripts/horndeski_frontend.py (BackgroundParameters::model_file): its H(a)
 ```

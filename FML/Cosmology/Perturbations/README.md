@@ -32,6 +32,11 @@ QuasiStaticGravity_<name>.h  MuSigma (Planck/DES), HuSawicky, DGP (either branch
                              SimulationCode/scripts/horndeski_frontend.py)
 PerturbationModel_HorndeskiTable.h  horndeski_table: the alpha parameterization with the alphas of that table (the
                              model's Lagrangian; background BackgroundModel_HorndeskiTable.h)
+PerturbationModel_HorndeskiLagrangian.h  horndeski_lagrangian: the same with the alphas solved in memory
+                             (BackgroundModel_HorndeskiLagrangian.h); stability checked over [hl_stability_a_min,
+                             hl_stability_a_max]. Both: no alphas before the table's first point (an error; the table
+                             must start before pert_x_start). hl_dphi_perturbations = 1 (G3 = 0):
+                             PerturbedFieldEquation_ScalarTensor.h, the equations for delta phi
 PerturbedFieldEquation_<name>.h  GeneralRelativity, BransDicke (quasi_static(): its sub-horizon limit), MuSigma (the
                              mu-Sigma equations for a QuasiStaticGravity; default Planck/DES) with DGP and HuSawicky
                              derived from it, HorndeskiAlpha (alpha parameterization:

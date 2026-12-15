@@ -59,6 +59,10 @@ namespace FML::COSMOLOGY::PERTURBATIONS {
         virtual std::string info() const = 0;
         /// Called once with the background before the alphas are evaluated
         virtual void init(const BACKGROUND::ComponentBackground & /*bg*/) {}
+        /// The stability check runs from x = ln a = stability_x_min() (default -15: deep in the radiation era) to
+        /// stability_x_max() (default 1: a = e)
+        virtual double stability_x_max() const { return 1.0; }
+        virtual double stability_x_min() const { return -15.0; }
         virtual Alphas operator()(double x, const BACKGROUND::ComponentBackground & bg) const = 0;
     };
 
@@ -237,7 +241,8 @@ namespace FML::COSMOLOGY::PERTURBATIONS {
             is_trivial = true;
             double minD = 1e300, mincs2 = 1e300, maxcs2 = 0.0, minM2 = 1e300, x_cs2 = 2.0, x_D = 2.0;
             double x_D0 = 2.0; // first x where D = 0 while alpha_M != 0
-            for (double x = -15.0; x <= 1.0 + 1e-12; x += 0.005) {
+            const double x_max = alpha->stability_x_max();
+            for (double x = alpha->stability_x_min(); x <= x_max + 1e-12; x += 0.005) {
                 const auto s = state(x);
                 if (s.al.aK != 0.0 or s.al.aB != 0.0 or s.al.aM != 0.0)
                     is_trivial = false;
@@ -266,7 +271,7 @@ namespace FML::COSMOLOGY::PERTURBATIONS {
                 // D = 0 with alpha_M != 0 (alpha_K = alpha_B = 0): the scalar has no kinetic term and the perturbation
                 // equations drop it, which is not the limit of small alpha_K (the scalar is then quasi-static with
                 // c_s^2 -> infinity). Not a stability question: rejected also without the stability check.
-                if (x_D0 <= 1.0) {
+                if (x_D0 <= x_max) {
                     std::ostringstream e;
                     e << name() << ": alpha_K = alpha_B = 0 with alpha_M != 0 (from a = " << std::exp(x_D0)
                       << "): the scalar perturbation is not dynamical (D = alpha_K + 3 alpha_B^2/2 = 0); use alpha_K > "

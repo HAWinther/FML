@@ -56,6 +56,9 @@ namespace FML::COSMOLOGY {
         std::string model = "lcdm";
         std::map<std::string, double> model_params;
         std::string model_file; // the table of a model given by one (horndeski_table: horndeski_frontend.py)
+        // the functions of a model given as expressions (Background/Expression.h; horndeski_lagrangian: lagrangian_K,
+        // lagrangian_G3, lagrangian_G4, lagrangian_shoot)
+        std::map<std::string, std::string> model_functions;
 
         // --- Primordial power spectrum -------------------------------------------
         double A_s = 2.1e-9;   // Amplitude at k_pivot

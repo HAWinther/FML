@@ -263,6 +263,38 @@ namespace FML::COSMOLOGY {
                  "SimulationCode/scripts/horndeski_frontend.py); empty otherwise",
                  [](S & s, const std::string & v) { s.cosmo.model_file = trim(v); },
                  [](const S & s) { return s.cosmo.model_file; }},
+                {"Cosmology",
+                 "lagrangian_K",
+                 "horndeski_lagrangian: K(phi, X) (expression in phi, X and the parameters p0 ... p9)",
+                 [](S & s, const std::string & v) { s.cosmo.model_functions["lagrangian_K"] = trim(v); },
+                 [](const S & s) {
+                     const auto it = s.cosmo.model_functions.find("lagrangian_K");
+                     return it == s.cosmo.model_functions.end() ? std::string() : it->second;
+                 }},
+                {"Cosmology",
+                 "lagrangian_G3",
+                 "horndeski_lagrangian: G3(phi, X) (the action has - G3 box phi)",
+                 [](S & s, const std::string & v) { s.cosmo.model_functions["lagrangian_G3"] = trim(v); },
+                 [](const S & s) {
+                     const auto it = s.cosmo.model_functions.find("lagrangian_G3");
+                     return it == s.cosmo.model_functions.end() ? std::string() : it->second;
+                 }},
+                {"Cosmology",
+                 "lagrangian_G4",
+                 "horndeski_lagrangian: G4(phi) (the action has G4 R; 1/2 is GR with M_pl = 1)",
+                 [](S & s, const std::string & v) { s.cosmo.model_functions["lagrangian_G4"] = trim(v); },
+                 [](const S & s) {
+                     const auto it = s.cosmo.model_functions.find("lagrangian_G4");
+                     return it == s.cosmo.model_functions.end() ? std::string() : it->second;
+                 }},
+                {"Cosmology",
+                 "lagrangian_shoot",
+                 "horndeski_lagrangian: the parameter adjusted so that E(0) = 1 (one of p0 ... p9)",
+                 [](S & s, const std::string & v) { s.cosmo.model_functions["lagrangian_shoot"] = trim(v); },
+                 [](const S & s) {
+                     const auto it = s.cosmo.model_functions.find("lagrangian_shoot");
+                     return it == s.cosmo.model_functions.end() ? std::string() : it->second;
+                 }},
                 D("Cosmology", "A_s", "primordial curvature power at k_pivot", REF(double, cosmo.A_s)),
                 D("Cosmology", "n_s", "scalar spectral index", REF(double, cosmo.n_s)),
                 D("Cosmology",

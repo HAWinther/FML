@@ -5,6 +5,39 @@ The entries below are relative to upstream commit `f9f666a` (April 2026).
 
 ## [Unreleased]
 
+### `horndeski_lagrangian`: a reduced Horndeski theory given by its Lagrangian, solved at every parameter point
+- `Cosmology/Background/Expression.h`: text expressions in phi, X and p0 ... p9 (SymPy ccode syntax), parsed once and
+  evaluated with first and second derivatives (forward automatic differentiation). String model parameters
+  (`CosmologyParameters::model_functions`; parameter-file keys `lagrangian_K`, `lagrangian_G3`, `lagrangian_G4`,
+  `lagrangian_shoot`).
+- `horndeski_lagrangian`: K(phi, X) - G3(phi, X) box phi + G4(phi) R solved in C++ at every parameter point, with massive
+  neutrinos, one parameter shot for E(0) = 1; its H(a) as a tabulated dark energy and the alphas (Rx without
+  cancellation) for `PerturbationModel_Horndeski`, so `./mcmc` can sample the Lagrangian's parameters. Initial conditions
+  at `hl_a_ini`: dphi/dlna, the radiation-era solution (`hl_attractor_ini`), or the scalar's density fraction
+  (`hl_rho_frac_ini`, `hl_phidot_sign`); the solution is integrated back to `hl_a_back` (default 1e-9; starts from
+  rest and on the attractor are not continued back: the attractor's table continues the alphas as a), where the table
+  starts. Stability over [`hl_stability_a_min`,
+  `hl_stability_a_max`]. `hl_dphi_perturbations = 1` (G3 = 0): the perturbations for delta phi
+  (`PerturbedFieldEquation_ScalarTensor.h`, equations from `python/derive_scalar_tensor_dphi.py`), regular where the
+  background field turns round. Precision options `hl_points_per_efold`, `hl_rtol`, `hl_atol`, `hl_x_end`,
+  `hl_require_x_end`; `ODESolver::set_max_steps(n)` (a solution running into a singular point fails instead of taking ever
+  smaller steps).
+- No alphas before the table: `TabulatedHorndeskiAlphas` (also `horndeski_table`) stops with an error when the alphas are
+  needed before the table's first point, naming what to change, instead of fading them as a (kept only for the
+  attractor start, `hl_attractor_ini`, whose alphas do vanish as powers of a there). That extrapolation is not
+  the solved theory: for the kinetic-braiding model of Calderon & Linder (arXiv:2611.07035) with the table from 1e-6 the
+  full-CMB chi^2 was 1.2e6 with an infinite low-ell TT likelihood, and for another model of the scan low-ell TT changed by
+  a factor 5.7. With the table from 1e-9 hi_class (mochi_class, reading the same alphas and dark-energy density) agrees
+  with the change relative to LCDM to 0.09% in TT (ell <= 2000), 0.4% in EE and 0.8% in lensing for five models.
+  `TabulatedHorndeskiAlphas::set_stability_x_min/_max`, `AlphaFunctions::stability_x_min/_max`.
+- Ported from Kazuya's theory-scan patches (the model, its scan options, the delta phi perturbations, the table guard and
+  the hi_class comparison), with the table start made a default and the error the rule for both table models.
+- Tests: `Background/tests/test_expression`, `EinsteinBoltzmannSolver/tests/test_horndeski_lagrangian` (against
+  horndeski_frontend.py for Brans-Dicke, K-mouflage and the cubic Galileon to 1e-5 or better, = `horndeski_table` for the
+  cubic Galileon C_ell^TT to 3e-6, = `quintessence`, massive neutrinos, the delta phi perturbations, `hl_a_back` and the
+  error), `test_horndeski_table` (a table starting after the perturbations is an error). `params/horndeski_lagrangian.ini`;
+  OPTIONS.md "Models given by expressions".
+
 ### DESI DR2 compressed CMB likelihood: `desi_cmb`
 - `CosmologyFitting`: `DESICompressedCMB` (likelihood name `desi_cmb`): theta_*, omega_b and omega_bc = (Omega_b +
   Omega_cdm) h^2 from Planck PR4 CamSpec + low ell (DESI DR2 BAO paper, Appendix A), with whitened residuals for

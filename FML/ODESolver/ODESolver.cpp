@@ -167,6 +167,8 @@ namespace FML {
                     gsl_odeiv2_driver_alloc_y_new(&ode_system, stepper, std::abs(hstart) * sign, abserr, relerr),
                     &gsl_odeiv2_driver_free);
                 gsl_odeiv2_driver * ode_driver = ode_driver_ptr.get();
+                if (max_steps > 0)
+                    gsl_odeiv2_driver_set_nmax(ode_driver, max_steps);
 
                 // Initialize with the initial condition
                 double x = xarr[0];
