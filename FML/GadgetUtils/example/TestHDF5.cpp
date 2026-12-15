@@ -227,6 +227,40 @@ int main(int argc, char ** argv) {
               "Binary and HDF5 headers agree");
         check(is_hdf5_snapshot(folder + "/h5") and not is_hdf5_snapshot(folder + "/bin"),
               "is_hdf5_snapshot detects the format");
+
+        //=========================================================
+        // 4. GADGET-4 compiled with NTYPES = 2 writes the per-type header arrays with 2 elements, not 6
+        //=========================================================
+        {
+            namespace H5 = HDF5;
+            const std::string filename = folder + "/h5." + std::to_string(FML::ThisTask) + ".hdf5";
+            H5::Handle file(H5Fopen(filename.c_str(), H5F_ACC_RDWR, H5P_DEFAULT), H5Fclose, filename);
+            H5::Handle header(H5Gopen2(file, "Header", H5P_DEFAULT), H5Gclose, "Header");
+            for (auto name : {"NumPart_ThisFile", "NumPart_Total", "NumPart_Total_HighWord"}) {
+                unsigned long long v[6]{};
+                if (not H5::read_attribute(header, name, H5T_NATIVE_ULLONG, v, 6))
+                    continue;
+                H5Adelete(header, name);
+                H5::write_attribute(header, name, H5T_STD_U64LE, H5T_NATIVE_ULLONG, v, 2);
+            }
+            double mass[6]{};
+            H5::read_attribute(header, "MassTable", H5T_NATIVE_DOUBLE, mass, 6);
+            H5Adelete(header, "MassTable");
+            H5::write_attribute(header, "MassTable", H5T_IEEE_F64LE, H5T_NATIVE_DOUBLE, mass, 2);
+        }
+#ifdef USE_MPI
+        MPI_Barrier(MPI_COMM_WORLD);
+#endif
+        std::vector<Particle> c;
+        GadgetHDF5Reader gr4;
+        gr4.read_gadget(folder + "/h5", c, 1.5, true, false);
+        bool same4 = c.size() == b.size();
+        for (size_t i = 0; same4 and i < c.size(); i++)
+            same4 = same4 and c[i].id == b[i].id and c[i].pos[0] == b[i].pos[0] and c[i].vel[2] == b[i].vel[2];
+        const auto h4 = gr4.get_header();
+        check(same4 and h4.mass[1] == hb.mass[1] and h4.npartTotal[1] == hb.npartTotal[1] and h4.npart[1] == hb.npart[1] and
+                  h4.mass[2] == 0 and h4.npartTotal[5] == 0,
+              "GADGET-4 header with 2 particle types (NTYPES = 2) reads as with 6");
     }
 
     return FML::TESTS::summary("GADGET HDF5");

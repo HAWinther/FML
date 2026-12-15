@@ -5,6 +5,12 @@ The entries below are relative to upstream commit `f9f666a` (April 2026).
 
 ## [Unreleased]
 
+### GadgetUtils: GADGET-4 HDF5 snapshots with NTYPES < 6
+- The HDF5 reader accepts the per-type header arrays (`NumPart_ThisFile`, `NumPart_Total`, `NumPart_Total_HighWord`,
+  `MassTable`) with fewer than 6 elements, as GADGET-4 writes them when compiled with `NTYPES` < 6 (e.g. 2 for dark
+  matter only); the missing types are zero. Before, such snapshots failed with "No NumPart_ThisFile in the header".
+  Test 4 of `GadgetUtils/example/TestHDF5.cpp`.
+
 ### AMRDilatonExample: refine where the field varies (the convergence-order checks failed since the example was written)
 - The full run (levels to 7 and 8) gave order 1.36 for w and 1.14-1.89 for the force (the "quick" run 1.93): the same
   results at every commit back to e36bf61d, so not a regression. The compensated profile has an underdense ring with
