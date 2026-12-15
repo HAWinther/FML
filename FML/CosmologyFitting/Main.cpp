@@ -28,7 +28,7 @@
 //   mcmc_hessian_covmat = true initial proposal from the Hessian at the best fit (found with the minimize_*
 //                              options, one start unless minimize_starts is given; mcmc_covmat, if given, only
 //                              whitens the minimizer), written to <mcmc_output>.hessian.covmat
-//   sampler          = mcmc (default) | minimize | hessian | importance | nested | ensemble | evaluate
+//   sampler          = mcmc (default) | minimize | gauss_newton | hessian | importance | nested | ensemble | evaluate
 //   sampler = evaluate: one point (the start values) instead of sampling: every parameter, the chi^2 and the time of
 //                      each likelihood, the time of the theory, the derived parameters and ln posterior, and the
 //                      measured speeds of the slow and fast parameters with the oversampling measure_speeds would
@@ -71,6 +71,13 @@
 //                              over MPI processes), written to file as a .covmat, then exit. The steps start at the
 //                              proposal widths and are adapted to 1.5 conditional sigma (hessian_adapt_steps = true,
 //                              2d evaluations per pass, <= 4 passes; false: the proposal widths)
+//   sampler = gauss_newton: maximum of the posterior by Gauss-Newton / Levenberg-Marquardt (MCMC/GaussNewton.h; the
+//                      Gaussian likelihoods give whitened residuals, Likelihood::residuals) from the start values, with
+//                      gn_max_iterations (30), gn_tol (0.01 in -2 ln P: predicted decrease), gn_fd_step (0.3 proposal
+//                      widths), gn_differences (central | forward), gn_lambda (0: initial damping), gn_write_system (1: g and A of the
+//                      last Jacobian to <root>.gn.txt); the slow
+//                      finite-difference points of an iteration are spread over the MPI processes. Writes
+//                      <mcmc_output>.minimum.txt and <mcmc_output>.covmat (the Gauss-Newton covariance at the best fit)
 //   sampler = minimize: maximum of the posterior (MCMC/Minimizer.h) written to <mcmc_output>.minimum.txt, with
 //   minimize_starts (4), minimize_max_evals (3000 per start), minimize_tol (0.01 in -2 ln P),
 //   minimize_scatter (1: the starts after the first are drawn from start + scatter * N(0, covmat)),
@@ -96,6 +103,7 @@
 #include <FML/Cosmology/EinsteinBoltzmannSolver/ParameterFile.h>
 #include <FML/Cosmology/Common.h>
 #include <FML/CosmologyFitting/Likelihoods.h>
+#include <FML/MCMC/GaussNewton.h>
 #include <FML/MCMC/Sampler.h>
 #include <FML/MCMC/Chains.h>
 #include <FML/MCMC/Importance.h>
@@ -205,6 +213,7 @@ int main(int argc, char ** argv) {
     SamplerOptions opt;
     opt.output_root = "chains/run";
     MinimizerOptions mopt;
+    FML::MCMC::GaussNewtonOptions gnopt;
     std::string sampler = "mcmc";
     std::string profile_spec;
     bool min_hessian = false, hessian_adapt = true;
@@ -359,6 +368,20 @@ int main(int argc, char ** argv) {
                 profile_spec = v;
             else if (k == "minimize_hessian")
                 min_hessian = to_bool(k, v);
+            else if (k == "gn_max_iterations")
+                gnopt.max_iterations = to_int(k, v);
+            else if (k == "gn_tol")
+                gnopt.tol = std::stod(v);
+            else if (k == "gn_fd_step")
+                gnopt.fd_step = std::stod(v);
+            else if (k == "gn_differences") {
+                if (v != "central" && v != "forward")
+                    throw std::invalid_argument("gn_differences must be central or forward");
+                gnopt.central = v == "central";
+            } else if (k == "gn_lambda")
+                gnopt.lambda0 = std::stod(v);
+            else if (k == "gn_write_system")
+                gnopt.write_system = to_bool(k, v);
             else if (k == "hessian_adapt_steps")
                 hessian_adapt = to_bool(k, v);
             else if (k == "mcmc_sound_horizon") {
@@ -420,10 +443,10 @@ int main(int argc, char ** argv) {
                 throw std::invalid_argument("importance_chains needs sampler = importance");
             sampler = "importance";
         }
-        if (sampler != "mcmc" && sampler != "minimize" && sampler != "hessian" && sampler != "importance" &&
-            sampler != "nested" && sampler != "ensemble" && sampler != "evaluate")
+        if (sampler != "mcmc" && sampler != "minimize" && sampler != "gauss_newton" && sampler != "hessian" &&
+            sampler != "importance" && sampler != "nested" && sampler != "ensemble" && sampler != "evaluate")
             throw std::invalid_argument(
-                "sampler must be mcmc, minimize, hessian, importance, nested, ensemble or evaluate");
+                "sampler must be mcmc, minimize, gauss_newton, hessian, importance, nested, ensemble or evaluate");
         if (!ensemble_moves.empty()) { // name:weight,name:weight
             eopt.moves.clear();
             for (const auto & item : split(ensemble_moves)) {
@@ -631,7 +654,8 @@ int main(int argc, char ** argv) {
         }
         return Cached{std::vector<double>(x.begin(), x.begin() + n_slow), t, d};
     };
-    LikelihoodFunction like = [&](const std::vector<double> & x) {
+    // the cached theory of the slow parameters of x, with the nuisance parameters of x set
+    auto cached_theory = [&](const std::vector<double> & x) -> Cached & {
         thread_local std::vector<Cached> cache; // most recent first
         const std::vector<double> key(x.begin(), x.begin() + n_slow);
         size_t hit = cache.size();
@@ -653,6 +677,23 @@ int main(int argc, char ** argv) {
             t.set_nuisance(n, val);
         for (size_t i = n_slow; i < params.size(); i++)
             t.set_nuisance(params[i].name, x[i]);
+        return cache[0];
+    };
+    // -2 ln L = |r|^2 + s: whitened residuals of the Gaussian likelihoods, -2 ln L of the others (Gauss-Newton)
+    FML::MCMC::ResidualFunction residual_function = [&](const std::vector<double> & x) {
+        FML::MCMC::ResidualResult out;
+        Theory & t = *cached_theory(x).theory;
+        for (const auto & L : likes)
+            if (!L->residuals(t, out.r))
+                out.s += -2.0 * L->loglike(t);
+        out.ok = std::isfinite(out.s);
+        for (double v : out.r)
+            out.ok = out.ok && std::isfinite(v);
+        return out;
+    };
+    LikelihoodFunction like = [&](const std::vector<double> & x) {
+        Cached & c = cached_theory(x);
+        Theory & t = *c.theory;
         LikelihoodResult r;
         double ll = 0.0;
         std::vector<double> chi2;
@@ -662,7 +703,7 @@ int main(int argc, char ** argv) {
             chi2.push_back(-2.0 * l);
         }
         for (int i : keep)
-            r.derived.push_back(cache[0].derived[i]);
+            r.derived.push_back(c.derived[i]);
         if (chi2_each)
             r.derived.insert(r.derived.end(), chi2.begin(), chi2.end());
         r.loglike = ll;
@@ -806,6 +847,31 @@ int main(int argc, char ** argv) {
                 for (size_t i = 0; i < params.size(); i++)
                     std::cout << "  " << std::left << std::setw(14) << params[i].name << std::setprecision(4)
                               << std::sqrt(C[i][i]) << "\n";
+            }
+            return 0;
+        }
+
+        if (sampler == "gauss_newton") { // best fit by Gauss-Newton / Levenberg-Marquardt (MCMC/GaussNewton.h)
+            gnopt.verbose = opt.verbose;
+            FML::MCMC::GaussNewton gn(post, residual_function, gnopt);
+            const auto best = gn.run(x0);
+            if (root) {
+                gn.write(opt.output_root, best);
+                std::cout << "\nBest fit (Gauss-Newton): -2 ln L = " << std::setprecision(10) << best.chi2()
+                          << ", -2 ln posterior = " << -2.0 * best.logpost << (best.converged ? "" : " (not converged)")
+                          << "\n  " << best.iterations << " iterations, " << best.evals << " slow and "
+                          << best.fast_evals << " fast evaluations, " << std::setprecision(4) << best.seconds
+                          << " s\n";
+                for (size_t i = 0; i < post.names().size(); i++) {
+                    std::cout << "  " << std::left << std::setw(16) << post.names()[i] << std::setprecision(8) << " = "
+                              << (i < params.size() ? best.x[i] : best.derived[i - params.size()]);
+                    if (i < params.size() && !best.covariance.empty())
+                        std::cout << "  +- " << std::setprecision(4) << std::sqrt(best.covariance[i][i]);
+                    std::cout << "\n";
+                }
+                std::cout << "Written to " << opt.output_root << ".minimum.txt"
+                          << (best.covariance.empty() ? "" : " and .covmat (the Gauss-Newton covariance)") << "\n"
+                          << std::flush;
             }
             return 0;
         }

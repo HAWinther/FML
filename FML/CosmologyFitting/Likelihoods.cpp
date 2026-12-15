@@ -61,6 +61,10 @@ namespace FML::COSMOLOGY::FITTING {
             gsl_matrix_free(m);
             throw std::invalid_argument("GaussianData: covariance is not positive definite");
         }
+        chol.assign(n * n, 0.0);
+        for (size_t i = 0; i < n; i++)
+            for (size_t j = 0; j <= i; j++)
+                chol[i * n + j] = gsl_matrix_get(m, i, j);
         gsl_linalg_cholesky_invert(m);
         icov.assign(n, std::vector<double>(n));
         for (size_t i = 0; i < n; i++)
@@ -76,6 +80,20 @@ namespace FML::COSMOLOGY::FITTING {
             for (size_t j = 0; j < n; j++)
                 c2 += (model[i] - mu[i]) * icov[i][j] * (model[j] - mu[j]);
         return c2;
+    }
+
+    void GaussianData::residuals(const std::vector<double> & model, std::vector<double> & r) const {
+        const size_t n = mu.size(), o = r.size();
+        if (model.size() != n)
+            throw std::invalid_argument("GaussianData::residuals: model has the wrong size");
+        r.resize(o + n);
+        for (size_t i = 0; i < n; i++) { // forward substitution L y = mean - model
+            double v = mu[i] - model[i];
+            const double * li = &chol[i * n];
+            for (size_t j = 0; j < i; j++)
+                v -= li[j] * r[o + j];
+            r[o + i] = v / li[i];
+        }
     }
 
     // =============================================================================
@@ -270,6 +288,51 @@ namespace FML::COSMOLOGY::FITTING {
         return -0.5 * (a - b * b / e + std::log(e / (2.0 * M_PI)));
     }
 
+    void SNIaLikelihood::residuals_mu(const std::vector<double> & mu, std::vector<double> & r) const {
+        const size_t n = zc.size();
+        std::call_once(icov_chol_once, [&]() { // C^-1 = L L^T (lower L); then W = L^T
+            std::vector<double> c(icov);
+            for (size_t j = 0; j < n; j++) {
+                double d = c[j * n + j];
+                for (size_t k = 0; k < j; k++)
+                    d -= c[j * n + k] * c[j * n + k];
+                if (!(d > 0.0))
+                    throw std::runtime_error(label + ": the inverse covariance is not positive definite");
+                d = std::sqrt(d);
+                c[j * n + j] = d;
+                for (size_t i = j + 1; i < n; i++) {
+                    double v = c[i * n + j];
+                    for (size_t k = 0; k < j; k++)
+                        v -= c[i * n + k] * c[j * n + k];
+                    c[i * n + j] = v / d;
+                }
+                for (size_t k = j + 1; k < n; k++)
+                    c[j * n + k] = 0.0;
+            }
+            icov_chol = std::move(c);
+        });
+        const double M = offset(mu);
+        std::vector<double> d(n);
+        for (size_t i = 0; i < n; i++)
+            d[i] = m[i] - mu[i] - M;
+        const size_t o = r.size();
+        r.resize(o + n, 0.0);
+        for (size_t j = 0; j < n; j++) { // r = L^T d: r_i = sum_{j >= i} L_ji d_j
+            const double * lj = &icov_chol[j * n];
+            const double dj = d[j];
+            for (size_t i = 0; i <= j; i++)
+                r[o + i] += lj[i] * dj;
+        }
+    }
+
+    bool SNIaLikelihood::residuals(const Theory & t, std::vector<double> & r) const {
+        std::vector<double> mu(zc.size());
+        for (size_t i = 0; i < zc.size(); i++)
+            mu[i] = 5.0 * std::log10((1.0 + zh[i]) * t.D_M(zc[i])) + 25.0;
+        residuals_mu(mu, r);
+        return true;
+    }
+
     double SNIaLikelihood::offset(const std::vector<double> & mu) const {
         double b = 0.0;
         for (size_t i = 0; i < zc.size(); i++)
@@ -443,6 +506,10 @@ namespace FML::COSMOLOGY::FITTING {
     }
 
     double BAOLikelihood::loglike(const Theory & t) const { return -0.5 * data.chi2(model(t)); }
+    bool BAOLikelihood::residuals(const Theory & t, std::vector<double> & r) const {
+        data.residuals(model(t), r);
+        return true;
+    }
 
     // =============================================================================
     // Planck 2018 distance priors (Chen, Huang & Wang 2019, Table 1, LCDM, TT,TE,EE+lowE)
@@ -465,6 +532,16 @@ namespace FML::COSMOLOGY::FITTING {
     double BBNPrior::loglike(const Theory & t) const {
         const double d = (t.omega_b() - 0.02218) / 0.00055;
         return -0.5 * d * d;
+    }
+
+    bool PlanckDistancePriors::residuals(const Theory & t, std::vector<double> & r) const {
+        data.residuals({t.R_shift(), t.l_A(), t.omega_b()}, r);
+        return true;
+    }
+
+    bool BBNPrior::residuals(const Theory & t, std::vector<double> & r) const {
+        r.push_back((0.02218 - t.omega_b()) / 0.00055);
+        return true;
     }
 
     // =============================================================================
@@ -567,10 +644,10 @@ namespace FML::COSMOLOGY::FITTING {
         return std::string("planck_lite_") + (tt_only ? "TT" : "TTTEEE") + (low_ell ? "_lowl" : "");
     }
 
-    double PlanckLiteLikelihood::loglike(const std::vector<double> & Dtt,
-                                         const std::vector<double> & Dte,
-                                         const std::vector<double> & Dee,
-                                         double A) const {
+    std::vector<double> PlanckLiteLikelihood::model(const std::vector<double> & Dtt,
+                                                    const std::vector<double> & Dte,
+                                                    const std::vector<double> & Dee,
+                                                    double A) const {
         if (int(Dtt.size()) <= 2508 || (!tt_only && (Dte.size() <= 1996 || Dee.size() <= 1996)))
             throw std::invalid_argument("planck_lite: spectra needed up to ell = 2508");
         auto binned = [](const Bin & b, const std::vector<double> & D) {
@@ -588,12 +665,25 @@ namespace FML::COSMOLOGY::FITTING {
             m.push_back(binned(b, Dte) * cal);
         for (const auto & b : bins_pol)
             m.push_back(binned(b, Dee) * cal);
-        return -0.5 * data.chi2(m);
+        return m;
+    }
+
+    double PlanckLiteLikelihood::loglike(const std::vector<double> & Dtt,
+                                         const std::vector<double> & Dte,
+                                         const std::vector<double> & Dee,
+                                         double A) const {
+        return -0.5 * data.chi2(model(Dtt, Dte, Dee, A));
     }
 
     double PlanckLiteLikelihood::loglike(const Theory & t) const {
         const auto & c = t.cmb();
         return loglike(c.tt, c.te, c.ee, t.nuisance("A_planck", 1.0));
+    }
+
+    bool PlanckLiteLikelihood::residuals(const Theory & t, std::vector<double> & r) const {
+        const auto & c = t.cmb();
+        data.residuals(model(c.tt, c.te, c.ee, t.nuisance("A_planck", 1.0)), r);
+        return true;
     }
 
     // =============================================================================

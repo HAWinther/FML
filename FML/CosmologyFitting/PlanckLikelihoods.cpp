@@ -2,6 +2,7 @@
 
 #include <gsl/gsl_linalg.h>
 
+#include <algorithm>
 #include <cmath>
 #include <fstream>
 #include <limits>
@@ -372,6 +373,19 @@ namespace FML::COSMOLOGY::FITTING {
                                         const std::vector<double> & Dte,
                                         const std::vector<double> & Dee,
                                         const Nuisance & p) const {
+        std::vector<double> r;
+        residuals(Dtt, Dte, Dee, p, r);
+        double c2 = 0.0;
+        for (double v : r)
+            c2 += v * v;
+        return c2;
+    }
+
+    void CamSpecNPIPELikelihood::residuals(const std::vector<double> & Dtt,
+                                           const std::vector<double> & Dte,
+                                           const std::vector<double> & Dee,
+                                           const Nuisance & p,
+                                           std::vector<double> & r) const {
         const double cP = p.A_planck * p.A_planck;
         std::vector<double> d = data;
         size_t ix = 0;
@@ -399,20 +413,28 @@ namespace FML::COSMOLOGY::FITTING {
         }
         // chi^2 = |L^-1 d|^2
         const size_t n = d.size();
-        double c2 = 0.0;
         for (size_t i = 0; i < n; i++) {
             const double * li = &L[i * n];
             double s = d[i];
             for (size_t j = 0; j < i; j++)
                 s -= li[j] * d[j];
             d[i] = s / li[i];
-            c2 += d[i] * d[i];
         }
-        return c2;
+        r.insert(r.end(), d.begin(), d.end());
+    }
+
+    bool CamSpecNPIPELikelihood::residuals(const Theory & t, std::vector<double> & r) const {
+        const auto & c = t.cmb();
+        residuals(c.tt, c.te, c.ee, nuisance_of(t), r);
+        return true;
     }
 
     double CamSpecNPIPELikelihood::loglike(const Theory & t) const {
         const auto & c = t.cmb();
+        return -0.5 * chi2(c.tt, c.te, c.ee, nuisance_of(t));
+    }
+
+    CamSpecNPIPELikelihood::Nuisance CamSpecNPIPELikelihood::nuisance_of(const Theory & t) const {
         Nuisance p;
         p.A_planck = t.nuisance("A_planck", p.A_planck);
         p.calTE = t.nuisance("calTE", p.calTE);
@@ -423,7 +445,7 @@ namespace FML::COSMOLOGY::FITTING {
         p.n_143 = t.nuisance("n_143", p.n_143);
         p.n_217 = t.nuisance("n_217", p.n_217);
         p.n_143x217 = t.nuisance("n_143x217", p.n_143x217);
-        return -0.5 * chi2(c.tt, c.te, c.ee, p);
+        return p;
     }
 
     // =============================================================================

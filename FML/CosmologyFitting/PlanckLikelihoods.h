@@ -121,6 +121,13 @@ namespace FML::COSMOLOGY::FITTING {
                     const std::vector<double> & Dte,
                     const std::vector<double> & Dee,
                     const Nuisance & p) const;
+        // The whitened residuals L^-1 (data - model) appended to r (chi^2 = their sum of squares)
+        void residuals(const std::vector<double> & Dtt,
+                       const std::vector<double> & Dte,
+                       const std::vector<double> & Dee,
+                       const Nuisance & p,
+                       std::vector<double> & r) const;
+        bool residuals(const Theory & t, std::vector<double> & r) const override;
 
       private:
         std::string label;
@@ -132,6 +139,7 @@ namespace FML::COSMOLOGY::FITTING {
         std::vector<double> data;       // the used multipoles
         std::vector<double> L;          // Cholesky factor (lower, row-major) of the covariance
         bool has_tt = false, has_te = false, has_ee = false;
+        Nuisance nuisance_of(const Theory & t) const;
     };
 
     class ACTDR6LensingLikelihood : public Likelihood {

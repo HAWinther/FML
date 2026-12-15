@@ -112,6 +112,15 @@ namespace FML::COSMOLOGY::FITTING {
         virtual bool needs_recombination() const = 0;
         virtual double loglike(const Theory & t) const = 0;
         virtual int n_data() const = 0;
+        // Whitened residuals, for the Gauss-Newton minimizer (MCMC/GaussNewton.h): a likelihood that is Gaussian in a
+        // model vector with a fixed covariance appends r = L^-1 (data - model) to r (L the Cholesky factor of the
+        // covariance), so that -2 ln L = r.r + a constant, and returns true. The default (false, nothing appended)
+        // is for the others (e.g. the low-ell Planck likelihoods), which then enter through loglike() alone.
+        virtual bool residuals(const Theory & t, std::vector<double> & r) const {
+            (void)t;
+            (void)r;
+            return false;
+        }
         virtual bool needs_cmb() const { return false; }
         virtual int cmb_ell_max() const { return 0; }
         virtual std::vector<std::string> nuisance_parameters() const { return {}; }
@@ -132,12 +141,15 @@ namespace FML::COSMOLOGY::FITTING {
       public:
         void set(const std::vector<double> & mean, const std::vector<std::vector<double>> & cov);
         double chi2(const std::vector<double> & model) const;
+        // Appends L^-1 (mean - model) to r (L: Cholesky factor of the covariance), so that chi2 = |r|^2
+        void residuals(const std::vector<double> & model, std::vector<double> & r) const;
         size_t size() const { return mu.size(); }
         const std::vector<double> & mean() const { return mu; }
 
       private:
         std::vector<double> mu;
         std::vector<std::vector<double>> icov;
+        std::vector<double> chol; // lower Cholesky factor of the covariance (row-major)
     };
 
     class SupernovaLikelihood : public Likelihood {
@@ -186,6 +198,10 @@ namespace FML::COSMOLOGY::FITTING {
         double loglike(const Theory & t) const override;
         int n_data() const override { return int(zc.size()); }
         double loglike_mu(const std::vector<double> & mu_model) const; // for model distance moduli at the data points
+        // Whitened residuals W (d - M d0) with the offset M at its best value (= the analytic marginalization up to a
+        // constant), W^T W = C^-1 (W from the Cholesky factor of C^-1, computed on first use)
+        bool residuals(const Theory & t, std::vector<double> & r) const override;
+        void residuals_mu(const std::vector<double> & mu_model, std::vector<double> & r) const;
         // best-fitting offset M for given model distance moduli (b/e)
         double offset(const std::vector<double> & mu_model) const;
         const std::vector<double> & z_cmb() const { return zc; }
@@ -196,6 +212,8 @@ namespace FML::COSMOLOGY::FITTING {
         std::vector<double> icov, rowsum; // C^-1 (row-major) and its row sums
         double e = 0.0;                   // sum of C^-1
         void set_row_sums();
+        mutable std::vector<double> icov_chol; // lower Cholesky factor of C^-1 (residuals(); made on first use)
+        mutable std::once_flag icov_chol_once;
     };
 
     class BAOLikelihood : public Likelihood {
@@ -211,6 +229,7 @@ namespace FML::COSMOLOGY::FITTING {
         std::string name() const override { return label; }
         bool needs_recombination() const override { return true; }
         double loglike(const Theory & t) const override;
+        bool residuals(const Theory & t, std::vector<double> & r) const override;
         int n_data() const override { return int(z.size()); }
         std::vector<double> growth_redshifts() const override;
         std::vector<double> model(const Theory & t) const;
@@ -310,6 +329,7 @@ namespace FML::COSMOLOGY::FITTING {
         std::string name() const override { return "planck_dp"; }
         bool needs_recombination() const override { return true; }
         double loglike(const Theory & t) const override;
+        bool residuals(const Theory & t, std::vector<double> & r) const override;
         int n_data() const override { return 3; }
 
       private:
@@ -321,6 +341,7 @@ namespace FML::COSMOLOGY::FITTING {
         std::string name() const override { return "bbn"; }
         bool needs_recombination() const override { return false; }
         double loglike(const Theory & t) const override;
+        bool residuals(const Theory & t, std::vector<double> & r) const override;
         int n_data() const override { return 1; }
     };
 
@@ -334,12 +355,18 @@ namespace FML::COSMOLOGY::FITTING {
         int cmb_ell_max() const override { return 2508; }
         std::vector<std::string> nuisance_parameters() const override { return {"A_planck"}; }
         double loglike(const Theory & t) const override;
+        bool residuals(const Theory & t, std::vector<double> & r) const override;
         int n_data() const override { return int(data.size()); }
         // ln L for D_ell [muK^2] indexed by ell (TT, TE, EE; at least up to 2508) and the calibration A_planck
         double loglike(const std::vector<double> & Dtt,
                        const std::vector<double> & Dte,
                        const std::vector<double> & Dee,
                        double A_planck = 1.0) const;
+        // The binned model vector (TT, TE, EE bins) divided by A_planck^2
+        std::vector<double> model(const std::vector<double> & Dtt,
+                                  const std::vector<double> & Dte,
+                                  const std::vector<double> & Dee,
+                                  double A_planck = 1.0) const;
 
       private:
         bool tt_only, low_ell;

@@ -3,7 +3,8 @@
 `./mcmc` samples the posterior of any cosmological or model parameter given background or CMB data. It uses an
 adaptive Metropolis–Hastings sampler with several chains in parallel (OpenMP, or MPI), and the
 chains are written in GetDist format. With `sampler = minimize` it finds the best fit instead, optionally with a
-profile likelihood and the Hessian covariance (see "Best fits and profile likelihoods" below), and with
+profile likelihood and the Hessian covariance (see "Best fits and profile likelihoods" below; `sampler = gauss_newton`:
+much faster for Gaussian likelihoods, see "Gauss–Newton best fits"), and with
 `importance_chains` it reweights the chains of an earlier run to a changed posterior (see "Importance
 reweighting"); `sampler = nested` computes the Bayesian evidence (see "Evidence: nested sampling"), and `sampler = ensemble`
 runs an emcee-like ensemble sampler (see "Ensemble sampler").
@@ -48,7 +49,7 @@ MCMC-specific entries are:
 | `mcmc_max_tries`, `mcmc_progress` | Stuck-chain test (default max(1000, 40 d) rejections in a row after the burn-in; −1 off); `<mcmc_output>.progress` with one line per round (default on) |
 | `mcmc_hessian_covmat = true` | Initial proposal from the Hessian at the best fit (found with the `minimize_*` options, one start by default), written to `<mcmc_output>.hessian.covmat` |
 | `mcmc_covmat = file` | Initial proposal covariance (GetDist `.covmat`, e.g. from an earlier run); parameters missing from it get their step² |
-| `sampler = mcmc` | `mcmc` (default), `minimize` (best fit, below) or `hessian` (the next entry) |
+| `sampler = mcmc` | `mcmc` (default), `minimize` (best fit, below), `gauss_newton` (best fit, "Gauss–Newton best fits") or `hessian` (the next entry) |
 | `mcmc_hessian = file` | Instead of sampling: covariance from the numerical Hessian of −ln posterior at the start point (2d² + 1 evaluations, spread over MPI processes), written as a `.covmat`. The steps start at the proposal widths and are first adapted to 1.5 conditional σ in each direction (2d evaluations per pass, ≤ 4 passes; `hessian_adapt_steps = false` keeps the proposal widths) |
 | `minimize_starts`, `minimize_max_evals`, `minimize_tol`, `minimize_scatter` | Minimizer settings (defaults 4 starts, 3000 slow evaluations per start, 0.01 in −2 ln P, starts after the first drawn from start + 1 × N(0, covmat)) |
 | `minimize_profile = name, min, max, n` | After the best fit: profile −2 ln P in a sampled parameter at n values, the others minimized |
@@ -233,6 +234,45 @@ cores (6 s for P(k), 6 s for the HMcode table); A_IA and the shifts are fast (0.
 | Mock TT, TE, EE, BB with f_cdi = 0.2, c_ad_cdi = 0.2, r = 0.05 (`params/mcmc_cmb_mock_iso_r.ini`, 10 μK′, ℓ ≤ 2000, f_sky = 0.4; 3 parameters, 30 s per point) | best fit f_cdi = 0.1997, c_ad_cdi = 0.2021, r = 0.0499 from (0.1, 0, 0.02), −2 ln L = 0.005 (110 evaluations); 2 starts agree to 0.004; Hessian σ(f_cdi) = 0.037, σ(c_ad_cdi) = 0.037 (correlation −0.49), σ(r) = 0.0052; a short MCMC from that covmat runs |
 | Mock TT, TE, EE with 10% of the dark matter in an axion of 10⁻²⁶ eV (`params/mcmc_cmb_mock_axion.ini`, `model = axion`, 10 μK′, ℓ ≤ 2000, f_sky = 0.4; 2 parameters, 10 s per point) | best fit ax_fraction = 0.1006, ax_log10_m = −25.997 from (0.05, −25.5), −2 ln L = 0.0015 (52 evaluations); the second start reaches 0.007; Hessian σ(ax_fraction) = 0.016, σ(ax_log10_m) = 0.096 (correlation 0.91) |
 | w0wa, DESI DR2 + distance priors + Pantheon+ (2 min on 2 cores incl. the profile) | best fit −2 ln L = 1423.017 (MCMC best sample 1423.07), w0 = −0.854, wa = −0.522; 4 starts agree to 0.004; Δχ² = −7.66 against the ΛCDM minimum (1430.675); profile Δχ²(w0 = −1) = 7.5; Hessian σ(w0) = 0.060, σ(wa) = 0.24 (MCMC 0.054, 0.22) |
+
+### Gauss–Newton best fits
+
+```
+./mcmc params/mcmc_planck_lite_lcdm.ini sampler=gauss_newton                  # -> <mcmc_output>.minimum.txt, .covmat
+mpirun -np 13 ./mcmc my_camspec.ini sampler=gauss_newton                       # 2 n_slow + 1 processes: one iteration
+                                                                               # costs ~2 theory evaluations of wall time
+```
+
+`sampler = gauss_newton` finds the maximum of the posterior with a damped Gauss–Newton (Levenberg–Marquardt) iteration
+(`FML/MCMC/GaussNewton.h`), using that most likelihoods are Gaussian in a model vector with a fixed covariance:
+- **Residuals.** A Gaussian likelihood returns its whitened residuals r = L⁻¹(data − model) (`Likelihood::residuals`;
+  implemented for plik_lite, CamSpec PR4, the BAO likelihoods, the supernovae with the offset marginalized, the
+  distance priors and the BBN prior), so −2 ln L = |r|² + const. The others (Planck low-ℓ TT and EE, ...) enter with
+  their value s = −2 ln L; Gaussian priors (`gauss_*`) are residuals too.
+- **Iteration.** The Jacobian dr/dx and the gradient and diagonal curvature of s by central differences (steps
+  `gn_fd_step` = 0.3 proposal widths; `gn_differences = forward` halves the evaluations); the step solves
+  (A + λ D) Δx = −g with A = JᵀJ + H_s/2, g = Jᵀr + ∇s/2 and D = max(diag A, 1/proposal²); λ = 0 (pure Gauss–Newton)
+  until a step fails to lower −2 ln P. A parameter at a prior bound whose step points out of the box is held there and
+  the step is solved for the others. Converged when the predicted decrease gᵀA⁻¹g < `gn_tol` (0.01), or an accepted
+  step gains < `gn_tol`/10.
+- **Cost.** 2 n_slow + 1 theory evaluations per iteration (the fast parameters are differenced on the cached theory);
+  they are independent and spread over the MPI processes, so with 2 n_slow + 1 processes an iteration costs about two
+  theory evaluations of wall time (the differences, then the step). A start near the peak converges in 2–5 iterations.
+- **Covariance.** (JᵀJ + H_s/2)⁻¹ at the best fit, written to `<root>.covmat` (the Laplace approximation; for the
+  Gaussian part it is the Fisher matrix), at no extra cost — a proposal for the MCMC. `gn_write_system = 1` also writes
+  g and A of the last Jacobian to `<root>.gn.txt`.
+- **Limits.** A local method: use it from a good start (e.g. a background-only or compressed-likelihood fit). Where the
+  posterior is far from Gaussian in the parameters, or the theory fails in part of the step, the damping and step
+  rejections take over; Nelder–Mead (`sampler = minimize`) is derivative-free and more robust there.
+
+Comparison with Nelder–Mead (same start, `tol` 0.01 for both; the last two rows are from the runs of a full-CMB theory
+scan, ΛCDM with `precision = fast`, 7.6 s per theory evaluation on 2 cores):
+
+| Fit | Nelder–Mead | Gauss–Newton |
+|---|---|---|
+| w0wa, DESI DR2 + distance priors + BBN (`params/mcmc_w0wa.ini` with `bbn` for `pantheonplus`; 5 parameters) | −2 ln L = 7.4734, 327 evaluations, 15 s | 7.4713, 33 evaluations (3 iterations), 1.5 s |
+| plik_lite TTTEEE + low-ℓ TT + τ prior (`params/mcmc_planck_lite_lcdm.ini`; 6 slow + A_planck) | −2 ln P = 588.036, 117 evaluations, 15.2 min | 588.023, 26 evaluations (2 iterations), 3.5 min; parameters within 0.08σ of Nelder–Mead; errors within 4% of the Hessian covmat `params/mcmc_planck_lite_lcdm.covmat` |
+| CamSpec PR4 TTTEEE + low-ℓ TT + low-ℓ EE + DESI DR2 + DES-Dovekie (6 slow + 9 CamSpec nuisance parameters) | not finished: the inner simplex over the 9 fast parameters costs ~1.5 min per slow point; −2 ln P = 12624.64 after 25 min (< 20 slow points) | −2 ln L = 12620.898 (−2 ln P = 12621.058), 65 slow + 90 fast evaluations (5 iterations), 8.4 min |
 
 ### Evaluating one point
 

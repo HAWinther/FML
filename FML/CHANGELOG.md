@@ -5,6 +5,25 @@ The entries below are relative to upstream commit `f9f666a` (April 2026).
 
 ## [Unreleased]
 
+### Gauss-Newton best fits (`sampler = gauss_newton`)
+- `FML::MCMC::GaussNewton` (MCMC/GaussNewton.h/.cpp): damped Gauss-Newton (Levenberg-Marquardt) maximum of the
+  posterior for -2 ln L = |r|^2 + s (whitened residuals of the Gaussian likelihoods + the -2 ln L of the others);
+  central or forward finite differences, fast parameters differenced on the cached theory, the slow points of an
+  iteration spread over the MPI processes, Gaussian priors as residuals, covariance (J^T J + H_s/2)^-1 at the best fit.
+  The Marquardt damping has a floor lambda/proposal^2 (a direction the data hardly constrain is damped too); the prior
+  box is handled as an active set (a parameter at a bound whose step points out is held there and the step solved again
+  for the others) and the step is projected onto the box component by component.
+- `Likelihood::residuals` (whitened residuals) for plik_lite, CamSpec PR4 (chi2 now computed from them), BAO, the SN Ia
+  likelihoods (offset at its marginalization value; Cholesky factor of C^-1 made on first use), the Planck distance
+  priors and the BBN prior; `GaussianData::residuals`; `PlanckLiteLikelihood::model`.
+- `./mcmc`: `sampler = gauss_newton` with `gn_max_iterations`, `gn_tol`, `gn_fd_step`, `gn_differences`, `gn_lambda`,
+  `gn_write_system` (g and A of the last Jacobian to `<root>.gn.txt`).
+- Tests: `MCMC/tests/test_gauss_newton` (29 checks), `CosmologyFitting/tests/test_residuals`. w0wa with DESI DR2 +
+  distance priors + BBN: -2 ln L = 7.4713 in 33 evaluations (1.5 s) against Nelder-Mead's 7.4734 in 327 (15 s).
+  From Kazuya's full-CMB scan (Gauss-Newton suggested for it; ported from his patches): plik_lite LCDM in 26 instead of
+  117 theory evaluations; CamSpec PR4 + low ell + DESI DR2 + DES-Dovekie (15 parameters) in 65 evaluations, where
+  Nelder-Mead had not converged after 25 min.
+
 ### GadgetUtils: GADGET-4 HDF5 snapshots with NTYPES < 6
 - The HDF5 reader accepts the per-type header arrays (`NumPart_ThisFile`, `NumPart_Total`, `NumPart_Total_HighWord`,
   `MassTable`) with fewer than 6 elements, as GADGET-4 writes them when compiled with `NTYPES` < 6 (e.g. 2 for dark
