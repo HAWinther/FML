@@ -66,6 +66,7 @@
 
       </ul>
       <ul class="nav navbar-nav navbar-right">
+        <li><a href="feedback.php?page=<?php echo rawurlencode(substr($_SERVER['REQUEST_URI'] ?? '', 0, 500)); ?>" title="Ask a question or share feedback">Feedback</a></li>
         <li><a class="nav-github" href="https://github.com/HAWinther/FML"><img src="images/github.png" alt="" width="16" height="16">GitHub</a></li>
       </ul>
     </div>

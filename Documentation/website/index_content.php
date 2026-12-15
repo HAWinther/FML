@@ -157,4 +157,5 @@
   <a class="primary" href="https://github.com/HAWinther/FML/"><img src="images/github.png" alt="">FML on GitHub</a>
   <a class="ghost" href="main.pdf">Read the book (PDF)</a>
   <a class="ghost" href="documentation.php">Documentation</a>
+  <a class="ghost" href="feedback.php">Feedback / ask a question</a>
 </div>
