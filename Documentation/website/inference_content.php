@@ -10,15 +10,16 @@
 <a href="#Overview">1. Overview: Bayesian inference</a><br>
 <a href="#Metropolis">2. Adaptive Metropolis&ndash;Hastings (FML::MCMC::Sampler)</a><br>
 <a href="#Minimizer">3. Best fits, profile likelihoods and Hessians (FML::MCMC::Minimizer)</a><br>
-<a href="#HMC">4. Hamiltonian Monte Carlo (FML::MCMC::run_hmc)</a><br>
-<a href="#MCLMC">5. Microcanonical samplers: MCLMC and MAMS (FML::MCMC::run_mclmc)</a><br>
-<a href="#Ensemble">6. Affine-invariant ensemble sampler, as emcee (FML::MCMC::run_ensemble)</a><br>
-<a href="#Nested">7. Nested sampling and the Bayesian evidence (FML::MCMC::run_nested)</a><br>
-<a href="#Importance">8. Importance reweighting and chain files (FML::MCMC::importance_reweight)</a><br>
-<a href="#Which">9. Which sampler to use</a><br>
-<a href="#Diagnostics">10. Convergence diagnostics</a><br>
-<a href="#Fitting">11. Cosmological parameter fits (CosmologyFitting)</a><br>
-<a href="#References">12. Method references and scope</a><br>
+<a href="#GaussNewton">4. Gauss&ndash;Newton best fits (FML::MCMC::GaussNewton)</a><br>
+<a href="#HMC">5. Hamiltonian Monte Carlo (FML::MCMC::run_hmc)</a><br>
+<a href="#MCLMC">6. Microcanonical samplers: MCLMC and MAMS (FML::MCMC::run_mclmc)</a><br>
+<a href="#Ensemble">7. Affine-invariant ensemble sampler, as emcee (FML::MCMC::run_ensemble)</a><br>
+<a href="#Nested">8. Nested sampling and the Bayesian evidence (FML::MCMC::run_nested)</a><br>
+<a href="#Importance">9. Importance reweighting and chain files (FML::MCMC::importance_reweight)</a><br>
+<a href="#Which">10. Which sampler to use</a><br>
+<a href="#Diagnostics">11. Convergence diagnostics</a><br>
+<a href="#Fitting">12. Cosmological parameter fits (CosmologyFitting)</a><br>
+<a href="#References">13. Method references and scope</a><br>
 </p>
 
 <header class="entry-header text-center">
@@ -87,6 +88,20 @@ mc.run();                            // mc.mean(), mc.stddev(), mc.covariance(),
 The minimizer maximizes the posterior with an adaptive Nelder&ndash;Mead simplex (Gao &amp; Han 2012) in coordinates whitened by a covariance, so the first simplex has the size of the posterior in every direction; it needs no derivatives and tolerates the small numerical noise of a Boltzmann code. It restarts around the best point until a restart gains less than the tolerance, runs several starts in parallel (their spread shows whether the minimum is global), and supports fast/slow parameters. A profile likelihood fixes one parameter on a grid and minimizes over the rest,
 $$-2\ln\mathcal{L}_{\rm prof}(\theta_i) = \min_{\theta_{j\ne i}}\left[-2\ln\mathcal{L}(\theta)\right],$$
 which, unlike the marginalized posterior, is free of prior-volume effects. The Hessian of $-\ln P$ by central differences (with steps adapted to 1.5 conditional $\sigma$) gives a covariance, e.g. as the proposal of a following MCMC.
+</p>
+
+<header class="entry-header text-center">
+  <h1 class="entry-title" id="GaussNewton">Gauss&ndash;Newton best fits</h1>
+</header>
+<hr/>
+
+<p>
+Most cosmological likelihoods are Gaussian in a model vector with a fixed covariance $C = LL^T$. Each of these returns its whitened residuals $ec r = L^{-1}(ec d - ec m)$, so that $-2\ln\mathcal{L} = |ec r|^2 + s$, where $s$ collects the likelihoods that are not of this form (the Planck low-$\ell$ ones). <tt>FML::MCMC::GaussNewton</tt> then finds the best fit with a damped Gauss&ndash;Newton (Levenberg&ndash;Marquardt) iteration: the Jacobian $J = \partialec r/\partial	heta$ and the gradient and diagonal curvature of $s$ by finite differences, and the step
+$$\left(A + \lambda D
+ight)\Delta	heta = -ec g,\qquad A = J^TJ + 	frac{1}{2}H_s,\qquad ec g = J^Tec r + 	frac{1}{2}
+abla s,$$
+with $\lambda = 0$ until a step fails to lower $-2\ln P$. The fast (nuisance) parameters are differenced on the cached theory, the slow points of an iteration are spread over the MPI processes (with $2n_{
+m slow}+1$ processes an iteration costs about two theory evaluations of wall time), parameters at a prior bound are held there as an active set, and $A^{-1}$ at the best fit is the covariance at no extra cost. From a reasonable start it converges in 2&ndash;5 iterations: a $\Lambda$CDM fit to plik_lite in 26 theory evaluations instead of Nelder&ndash;Mead's 117, and CamSpec PR4 + low $\ell$ + DESI DR2 + DES-Dovekie (15 parameters) in 65, where Nelder&ndash;Mead had not converged after 25 minutes. In <tt>./mcmc</tt>: <tt>sampler = gauss_newton</tt> (<tt>gn_tol</tt>, <tt>gn_fd_step</tt>, <tt>gn_differences</tt>, <tt>gn_max_iterations</tt>). It is a local method: Nelder&ndash;Mead remains the robust choice far from the peak or where the posterior is far from Gaussian in the parameters.
 </p>
 
 <header class="entry-header text-center">
@@ -263,6 +278,7 @@ Adding BBN to DESI DR2 BAO chains this way took 1.6 minutes instead of 16 for a 
 <tr><td style="padding: 4px 12px;">importance reweighting</td><td style="padding: 4px 12px;">adding or changing a likelihood or prior without sampling again</td><td style="padding: 4px 12px;"><tt>importance_chains</tt></td></tr>
 <tr><td style="padding: 4px 12px;"><tt>run_hmc</tt>, <tt>run_mclmc</tt></td><td style="padding: 4px 12px;">many parameters with gradients (field-level inference)</td><td style="padding: 4px 12px;">&mdash;</td></tr>
 <tr><td style="padding: 4px 12px;"><tt>Minimizer</tt></td><td style="padding: 4px 12px;">best fits, profile likelihoods, Hessian covariances</td><td style="padding: 4px 12px;"><tt>sampler = minimize</tt>, <tt>hessian</tt></td></tr>
+<tr><td style="padding: 4px 12px;"><tt>GaussNewton</tt></td><td style="padding: 4px 12px;">fast best fits (and a covariance) for Gaussian likelihoods from a good start</td><td style="padding: 4px 12px;"><tt>sampler = gauss_newton</tt></td></tr>
 <tr><td style="padding: 4px 12px;">evaluation</td><td style="padding: 4px 12px;">one point: the &chi;<sup>2</sup> and time of each likelihood, the speeds of the parameters</td><td style="padding: 4px 12px;"><tt>sampler = evaluate</tt></td></tr>
 </table>
 <p>
@@ -302,7 +318,7 @@ const auto hmc = FML::MCMC::diagnose_hmc_chains(runs, 0);    // several HMCResul
 <li>BAO and RSD: DESI DR1 and DR2 with their full covariance; BOSS DR12 (BAO and full shape) and eBOSS DR16 LRG and quasars; BBN prior on $\omega_b$.</li>
 <li>Galaxy clustering: DESI DR1 ShapeFit, and the DESI DR1 full-shape power spectra as DESI's own likelihood (velocileptors' <a href="perturbationtheory.php#REPT" style="display: inline">REPT</a>, the physical bias basis, analytic marginalization of the counterterms and stochastic terms; equal to DESI's code path to $10^{-7}$ in $\ln L$).</li>
 <li>Weak lensing: KiDS-1000 cosmic shear (COSEBIs), with the theory from the <a href="weaklensing.php#CosmicShear" style="display: inline">weak-lensing module</a>.</li>
-<li>CMB: Planck 2018 distance priors, Planck 2018 plik_lite TT/TE/EE (+ low-$\ell$ TT), Planck 2018 low-$\ell$ TT (Commander) and EE (SimAll), the high-$\ell$ Planck PR4 CamSpec (NPIPE) TTTEEE likelihood, Planck 2018 lensing (also CMB-marginalized), ACT DR6 (+ Planck PR4) lensing, and an exact Gaussian mock CMB likelihood for forecasts. The ported likelihoods equal the reference codes (Cobaya, act_dr6_lenslike) to $10^{-8}$-$10^{-14}$.</li>
+<li>CMB: Planck 2018 distance priors, DESI DR2's compressed CMB ($\theta_*$, $\omega_b$, $\omega_{bc}$ from Planck PR4 CamSpec; <tt>desi_cmb</tt>: with DESI DR2 BAO it gives $\Delta\chi^2 = -7.8$ for $w_0w_a$ against $\Lambda$CDM, as DESI's $-8.0$), Planck 2018 plik_lite TT/TE/EE (+ low-$\ell$ TT), Planck 2018 low-$\ell$ TT (Commander) and EE (SimAll), the high-$\ell$ Planck PR4 CamSpec (NPIPE) TTTEEE likelihood, Planck 2018 lensing (also CMB-marginalized), ACT DR6 (+ Planck PR4) lensing, and an exact Gaussian mock CMB likelihood for forecasts. The ported likelihoods equal the reference codes (Cobaya, act_dr6_lenslike) to $10^{-8}$-$10^{-14}$.</li>
 </ul>
 <p>
 The fits of the <a href="https://arxiv.org/abs/2611.17422" style="display: inline">Fading Dark Sector</a> paper (CamSpec PR4 + low-$\ell$ + ACT DR6 lensing + DESI DR2 BAO + DES-Dovekie, with or without the DESI DR1 full shape) are ready as parameter files. A check with exact-time two-fluid loop kernels (CDM with the fifth force and drag, baryons without) shows that the EdS kernels used by the full-shape likelihood change $\chi^2$ by only 0.001 after refitting the nuisance parameters, and the nonlinear spectra can use <tt>nonlinear = react</tt>, which now supports the coupled dark matter (<a href="halomodel.php#Reaction" style="display: inline">halo model</a>).

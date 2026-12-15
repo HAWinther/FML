@@ -38,7 +38,8 @@ CosmologyParameters -> BackgroundCosmology -> RecombinationHistory -> Perturbati
                               ^                                             ^
                     Model = species + gravity  (lcdm, w0wa, musigma, dgp, quintessence, jbd, fr, coupled_quintessence,
                                                 fading_dark_sector, dark_scattering, covariant_dark_scattering, axion,
-                                                cubic_galileon, horndeski, horndeski_table, ede, ide,
+                                                cubic_galileon, horndeski, horndeski_table, horndeski_lagrangian,
+                                                ede, ide,
                                                 symmetron, dilaton, mbeta)</pre>
   </div>
 </div>
@@ -186,6 +187,7 @@ A model combines a background/species prescription with linear perturbation equa
 <tr><td><tt>ede</tt>, <tt>ede_zc</tt></td><td><tt>ede_fEDE, ede_log10zc, ede_theta_i, ede_n</tt></td><td>Axion-like early dark energy, $V=m^2f^2[1-\cos(\phi/f)]^n+\Lambda$; field background and perturbations through oscillations, then cycle-averaged fluid.</td></tr>
 <tr><td><tt>ide</tt></td><td><tt>ide_xi, ide_w, ide_cs2, ide_stability_check</tt></td><td>Interacting dark energy with $Q=\xi H\rho_{\rm DE}$ along the CDM velocity and stability checks.</td></tr>
 <tr><td><tt>horndeski_table</tt></td><td><tt>model_file, hd_stability_check</tt></td><td>Reduced Horndeski ($K, G_3, G_4$) from its Lagrangian: the background and the $\alpha$-basis perturbations from the table made by SimulationCode's <tt>horndeski_frontend.py</tt> (e.g. the cubic Galileon, Brans&ndash;Dicke or K-mouflage), with stability checks.</td></tr>
+<tr><td><tt>horndeski_lagrangian</tt></td><td><tt>lagrangian_K, lagrangian_G3, lagrangian_G4, lagrangian_shoot, hl_p0</tt>&hellip;<tt>hl_p9, hl_a_ini, hl_phi_ini, hl_attractor_ini, hl_rho_frac_ini, hl_a_back</tt></td><td>The same theory, $K(\phi,X) - G_3(\phi,X)\Box\phi + G_4(\phi)R$, with $K$, $G_3$, $G_4$ written as expressions in the parameter file (<tt>lagrangian_K = X - p3*(p0*phi + pow(phi, 2))</tt>; exact derivatives by automatic differentiation) and solved inside the code at every parameter point, with massive neutrinos, one parameter shot for $E(0)=1$: so <tt>./mcmc</tt> can sample the Lagrangian's parameters. It reproduces the frontend's tables (Brans&ndash;Dicke, K-mouflage, cubic Galileon) to $10^{-5}$ and, given the same $\alpha$'s, hi_class's change of the CMB relative to $\Lambda$CDM to 0.09% in TT. The $\alpha$'s are tabulated from <tt>hl_a_back</tt> ($10^{-9}$); none are extrapolated before the table (an error; only an attractor start continues them as $a$), since that gave wrong spectra for some theories. <tt>hl_dphi_perturbations = 1</tt> ($G_3=0$) evolves $\delta\phi$ instead, regular where the field turns round.</td></tr>
 <tr><td><tt>symmetron</tt>, <tt>dilaton</tt>, <tt>mbeta</tt></td><td><tt>sym_assb, sym_beta, sym_L_mpch, sym_N, sym_M</tt>; <tt>dil_A2, dil_beta0, dil_r, dil_xi</tt>; <tt>mb_beta0, mb_n_beta, mb_m0, mb_n_m</tt></td><td>$\Lambda$CDM background with the quasi-static $\mu(k,a)$ of the symmetron, the dilaton and the general $(m(a), \beta(a))$ parametrization: the linear limit of SimulationCode's gravity models of the same names.</td></tr>
 </tbody>
 </table></div>

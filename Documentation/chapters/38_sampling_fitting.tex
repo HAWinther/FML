@@ -1,5 +1,5 @@
 \chapter{Sampling, optimisation and cosmology fitting}\label{ch:sampling-fitting}
-\chapterstatus{written}{2026-12-04}
+\chapterstatus{written}{2026-12-15}
 
 General samplers and optimisers for any posterior (adaptive Metropolis--Hastings, an affine-invariant ensemble sampler, Hamiltonian Monte Carlo,
 microcanonical samplers, Nelder--Mead with profile likelihoods), nested sampling for the Bayesian evidence, importance reweighting of existing
@@ -88,6 +88,19 @@ MAMS unless an unadjusted result has been checked.
 restarting around the best point until a restart gains less than a tolerance, from several starts in parallel; with fast parameters an inner simplex minimises
 them at each slow point. \code{profile} gives profile likelihoods (independent of priors and volume effects) and \code{hessian} the covariance from central
 differences with adapted steps.
+
+\cls{GaussNewton} (\code{sampler = gauss_newton}) uses that most likelihoods are Gaussian in a model vector with a fixed covariance $C=LL^T$: each returns its
+whitened residuals $\vec r=L^{-1}(\vec d-\vec m)$ (\code{Likelihood::residuals}), so that $-2\ln\mathcal{L}=|\vec r|^2+s$ with $s$ the $-2\ln\mathcal{L}$ of the others
+(the low-$\ell$ Planck likelihoods). The damped Gauss--Newton (Levenberg--Marquardt \cite{Levenberg1944,Marquardt1963}) step solves
+\begin{equation}
+\left(A+\lambda D\right)\Delta\theta=-\vec g,\qquad A=J^TJ+\tfrac12H_s,\qquad \vec g=J^T\vec r+\tfrac12\nabla s,
+\end{equation}
+with the Jacobian $J=\partial\vec r/\partial\theta$ and the gradient and diagonal curvature $H_s$ of $s$ from finite differences (0.3 proposal widths), $D$ the
+diagonal of $A$ with a floor of the inverse squared proposal widths, and $\lambda=0$ until a step fails to lower $-2\ln P$. Parameters at a prior bound are held
+there (an active set), the fast parameters are differenced on the cached theory, and the $2n_{\rm slow}+1$ theory evaluations of an iteration are spread over the
+MPI processes. $A^{-1}$ at the best fit is the covariance. From a reasonable start it converges in 2--5 iterations: $\Lambda$CDM with plik\_lite in 26
+theory evaluations instead of Nelder--Mead's 117, and CamSpec PR4, low $\ell$, DESI DR2 and DES-Dovekie (15 parameters) in 65. It is a local method;
+Nelder--Mead remains the robust choice far from the peak.
 
 \section{Ensemble sampler}\label{sec:fit-ensemble}
 
@@ -189,7 +202,8 @@ CMB likelihoods. The likelihoods:
 \item DESI DR1 full shape \cite{DESI2024VII}: the rotated $P_0$, $P_2$ of the six samples with their window and systematics, as DESI's own likelihood: velocileptors'
       REPT with the loops of the linear $P_{cb}$ at the first redshift scaled by $D^4$, the linear terms and $f(k)=(P_{\theta\theta}/P_{cb})^{1/2}$ at each redshift
       (\cref{ch:perturbation-theory}), the peak-average no-wiggle filter, AP, the physical bias basis and the counterterms and stochastic terms marginalised analytically;
-\item CMB: Planck 2018 distance priors \cite{Chen2019DP}, plik\_lite TTTEEE/TT with the low-$\ell$ TT compressed \cite{Planck2018spectra,PrinceDunkley2019}, the Planck 2018
+\item CMB: Planck 2018 distance priors \cite{Chen2019DP}, DESI DR2's compressed CMB $(\theta_*,\omega_b,\omega_{bc})$ from CamSpec PR4 \cite{DESI2025} (\code{desi_cmb}; with
+      DESI DR2 BAO $\Delta\chi^2=-7.8$ for $w_0w_a$ against $\Lambda$CDM, DESI: $-8.0$), plik\_lite TTTEEE/TT with the low-$\ell$ TT compressed \cite{Planck2018spectra,PrinceDunkley2019}, the Planck 2018
       lensing likelihood \cite{Planck2018lensing} (also CMB-marginalised), Planck 2018's low-$\ell$ TT (Commander) and EE (SimAll) likelihoods
       \cite{Planck2018spectra} and the high-$\ell$ CamSpec PR4 (NPIPE) TTTEEE likelihood \cite{Rosenberg2022} with its foreground residuals and calibrations (ported from
       Cobaya), the ACT DR6 (+ Planck PR4) lensing likelihood \cite{Madhavacheril2023,Qu2023} with its CMB-dependent normalisation and $N_1$ corrections

@@ -1,5 +1,5 @@
 \chapter{Dark energy and modified gravity in linear theory}\label{ch:extended-models}
-\chapterstatus{written}{2026-11-17}
+\chapterstatus{written}{2026-12-15}
 
 The Einstein--Boltzmann solver has a library of some twenty models beyond $\Lambda$CDM. Their backgrounds were
 described in \cref{ch:background}; this chapter gives their perturbations. Every model uses the conventions of
@@ -208,6 +208,21 @@ hi\_class, $\alpha_X=c_X f(a)$ with $f=\Om_{\rm DE}(a)$, $a$ or 1 (\param{hd_par
 \param{hd_wa}); $\alpha_K=\alpha_B=0$ with $\alpha_M\neq0$ is rejected. \code{horndeski_table} uses the $\alpha$'s of a
 reduced Horndeski theory given by its Lagrangian (\cref{ch:background}); the cubic Galileon built this way reproduces
 \code{cubic_galileon} to $2\times10^{-5}$ in $P(k)$.
+
+\code{horndeski_lagrangian} is the same theory, $K(\phi,X)-G_3(\phi,X)\Box\phi+G_4(\phi)R$, with $K$, $G_3$ and $G_4$ written as expressions in the
+parameter file (\param{lagrangian_K}, \param{lagrangian_G3}, \param{lagrangian_G4} in $\phi$, $X$ and \param{hl_p0}\ldots\param{hl_p9}; exact first and
+second derivatives by forward automatic differentiation) and solved in the code at every parameter point, with massive neutrinos, one parameter
+(\param{lagrangian_shoot}) adjusted for $E(0)=1$. The background equations are those of \citet{Kobayashi2011} with $G_{4X}=G_5=0$, and the $\alpha$'s
+\cite{Bellini2014} and the matter term $R_x$ are computed from the solution without cancellations, so the fitting code can sample the Lagrangian's
+parameters. It reproduces the frontend's tables (Brans--Dicke, K-mouflage, cubic Galileon) to $10^{-5}$ and \code{horndeski_table}'s $C_\ell^{TT}$ to
+$3\times10^{-6}$; given the same $\alpha$'s and dark-energy density, the change of the spectra relative to $\Lambda$CDM agrees with hi\_class
+\cite{Zumalacarregui2017} to 0.09\% in TT, 0.4\% in EE and 0.8\% in lensing for five theories. The initial conditions are set at \param{hl_a_ini} (a field
+velocity, the radiation-era solution $\phi'\propto a$, or the scalar's density fraction) and the solution is continued back to \param{hl_a_back}
+($10^{-9}$), where the table of $\alpha$'s starts. For both table models no $\alpha$'s are extrapolated before the table: the perturbations stop with
+an error (only after the attractor start, where the field is on the radiation-era solution $\phi'\propto a$ and the table starts at
+\param{hl_a_ini}, are they continued to zero as $a$). Fading them as $a$, as before, is not the solved theory and gave a full-CMB $\chi^2$ of $10^6$ for the kinetic-braiding model of
+\cite{CalderonLinder2026}. For $G_3=0$, \param{hl_dphi_perturbations} evolves $\delta\phi$ instead of $v=-\delta\phi/\phi'$, which is regular where the
+background field turns round.
 
 \section{Model summary and validation}
 
