@@ -18,6 +18,8 @@
 //   log10_bd_omega   sets the Brans-Dicke bd_omega = 10^log10_bd_omega (model = jbd)
 //   inv_bd_omega     sets bd_omega = 1/inv_bd_omega (0: GR, taken as bd_omega = 1e12); a flat prior on 1/omega
 //                    reaches GR at the edge of its range
+//   log10_hl_phi_ini, log10_hl_rho_frac_ini   set hl_phi_ini = 10^x, hl_rho_frac_ini = 10^x (model = horndeski_lagrangian:
+//                    initial conditions that span decades, sampled and stepped in log10)
 // The fixed parameters are "name=value" strings for ParameterFile::read (cosmology, model, precision).
 // =============================================================================
 

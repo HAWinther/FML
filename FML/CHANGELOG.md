@@ -5,6 +5,11 @@ The entries below are relative to upstream commit `f9f666a` (April 2026).
 
 ## [Unreleased]
 
+### `log10_hl_phi_ini`, `log10_hl_rho_frac_ini`: sampling aliases for `horndeski_lagrangian`
+- `CosmologyFitting`: `hl_phi_ini = 10^log10_hl_phi_ini` and `hl_rho_frac_ini = 10^log10_hl_rho_frac_ini`, for initial
+  conditions that span decades (sampled and stepped in log10); sampling both an alias and its parameter is refused.
+  `tests/test_fitting`. From Kazuya's theory-scan patches.
+
 ### `horndeski_lagrangian`: a reduced Horndeski theory given by its Lagrangian, solved at every parameter point
 - `Cosmology/Background/Expression.h`: text expressions in phi, X and p0 ... p9 (SymPy ccode syntax), parsed once and
   evaluated with first and second derivatives (forward automatic differentiation). String model parameters

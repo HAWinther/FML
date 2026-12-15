@@ -31,7 +31,8 @@ namespace FML::COSMOLOGY::FITTING {
 
     const std::set<std::string> & SampledParameterMap::aliases() {
         static const std::set<std::string> a =
-            {"H0", "omega_b", "omega_cdm", "Omega_m", "logA", "tau_reio", "theta_MC_100", "log10_bd_omega", "inv_bd_omega"};
+            {"H0", "omega_b", "omega_cdm", "Omega_m", "logA", "tau_reio", "theta_MC_100", "log10_bd_omega", "inv_bd_omega",
+             "log10_hl_phi_ini", "log10_hl_rho_frac_ini"};
         return a;
     }
 
@@ -55,6 +56,10 @@ namespace FML::COSMOLOGY::FITTING {
             throw std::invalid_argument("sample tau_reio or z_reion, not both");
         if (s.count("log10_bd_omega") + s.count("inv_bd_omega") + s.count("bd_omega") > 1)
             throw std::invalid_argument("sample one of bd_omega, log10_bd_omega and inv_bd_omega");
+        if (s.count("log10_hl_phi_ini") && s.count("hl_phi_ini"))
+            throw std::invalid_argument("sample hl_phi_ini or log10_hl_phi_ini, not both");
+        if (s.count("log10_hl_rho_frac_ini") && s.count("hl_rho_frac_ini"))
+            throw std::invalid_argument("sample hl_rho_frac_ini or log10_hl_rho_frac_ini, not both");
         if (s.count("Omega_m") && (s.count("omega_cdm") || s.count("OmegaCDM")))
             throw std::invalid_argument("Omega_m sets OmegaCDM: do not also sample omega_cdm or OmegaCDM");
         ParameterFile::read("", fixed); // checks the fixed parameters
@@ -84,6 +89,12 @@ namespace FML::COSMOLOGY::FITTING {
                 throw std::invalid_argument("inv_bd_omega must be >= 0");
             ov.push_back("bd_omega=" + fmt(v["inv_bd_omega"] > 1e-12 ? 1.0 / v["inv_bd_omega"] : 1e12));
         }
+        // horndeski_lagrangian initial conditions spanning decades: hl_phi_ini = 10^log10_hl_phi_ini,
+        // hl_rho_frac_ini = 10^log10_hl_rho_frac_ini
+        if (v.count("log10_hl_phi_ini"))
+            ov.push_back("hl_phi_ini=" + fmt(std::pow(10.0, v["log10_hl_phi_ini"])));
+        if (v.count("log10_hl_rho_frac_ini"))
+            ov.push_back("hl_rho_frac_ini=" + fmt(std::pow(10.0, v["log10_hl_rho_frac_ini"])));
         for (const auto & [n, val] : v)
             if (!aliases().count(n) && !nuis.count(n))
                 ov.push_back(n + "=" + fmt(val));

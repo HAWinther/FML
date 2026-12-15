@@ -21,7 +21,7 @@
 //   * KiDS-1000 COSEBIs: chi^2 at the maximum posterior of the KiDS chain (CosmoSIS/kcap with CAMB HMcode-2016)
 //     and the delta_z prior against the chain's uncorrelated parameters
 //   * Theory::lensing_Sigma against the Weyl potential of the full perturbations (LCDM, Brans-Dicke omega = 50); the
-//     log10_bd_omega and inv_bd_omega aliases
+//     log10_bd_omega and inv_bd_omega aliases; log10_hl_phi_ini and log10_hl_rho_frac_ini
 //   * Parameter aliases: theta_MC_100 -> h and tau_reio -> z_reion round trips; the Planck 2018 best fit with
 //     precision = fast: 100 theta_*, plik_lite chi^2, sigma_8
 // =============================================================================
@@ -722,6 +722,14 @@ int main() {
               "inv_bd_omega = 0 is GR (bd_omega = 1e12), < 0 rejected");
         check(throws([&] { SampledParameterMap({"model=jbd"}, {"inv_bd_omega", "bd_omega"}); }),
               "bd_omega sampled once");
+        SampledParameterMap ph({"model=horndeski_lagrangian", "lagrangian_K=X - p0*phi"},
+                               {"log10_hl_phi_ini", "log10_hl_rho_frac_ini"});
+        const auto sh = ph.settings({-3.0, -4.5});
+        check_rel(sh.cosmo.model_param("hl_phi_ini"), 1e-3, 1e-14, "log10_hl_phi_ini sets hl_phi_ini");
+        check_rel(sh.cosmo.model_param("hl_rho_frac_ini"), std::pow(10.0, -4.5), 1e-14,
+                  "log10_hl_rho_frac_ini sets hl_rho_frac_ini");
+        check(throws([&] { SampledParameterMap({"model=horndeski_lagrangian"}, {"log10_hl_phi_ini", "hl_phi_ini"}); }),
+              "hl_phi_ini sampled once");
     }
 
     return FML::TESTS::summary("CosmologyFitting fitting");
