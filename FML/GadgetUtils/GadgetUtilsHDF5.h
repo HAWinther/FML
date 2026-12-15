@@ -125,6 +125,21 @@ namespace FML {
                     return H5Aread(attr, memtype, data) >= 0;
                 }
 
+                /// Read a per-particle-type attribute with at most nmax elements (data must hold nmax). GADGET-2/3
+                /// write 6 types, GADGET-4 writes NTYPES (e.g. 2); the missing types are left as they are (zero).
+                /// Returns false if it does not exist or has more than nmax elements
+                inline bool read_type_attribute(hid_t loc, const std::string & name, hid_t memtype, void * data,
+                                                size_t nmax) {
+                    if (H5Aexists(loc, name.c_str()) <= 0)
+                        return false;
+                    Handle attr(H5Aopen(loc, name.c_str(), H5P_DEFAULT), H5Aclose, "attribute " + name);
+                    Handle space(H5Aget_space(attr), H5Sclose, "dataspace of attribute " + name);
+                    const auto n = H5Sget_simple_extent_npoints(space);
+                    if (n <= 0 or size_t(n) > nmax)
+                        return false;
+                    return H5Aread(attr, memtype, data) >= 0;
+                }
+
                 inline void write_attribute(hid_t loc,
                                             const std::string & name,
                                             hid_t filetype,
@@ -235,11 +250,11 @@ namespace FML {
 
                     header = GadgetHeader{};
                     std::array<unsigned long long, 6> npart{}, npart_total{}, highword{};
-                    if (not HDF5::read_attribute(h, "NumPart_ThisFile", H5T_NATIVE_ULLONG, npart.data(), 6))
+                    if (not HDF5::read_type_attribute(h, "NumPart_ThisFile", H5T_NATIVE_ULLONG, npart.data(), 6))
                         HDF5::throw_error("[GadgetHDF5Reader] No NumPart_ThisFile in the header of " + filename);
-                    if (not HDF5::read_attribute(h, "NumPart_Total", H5T_NATIVE_ULLONG, npart_total.data(), 6))
+                    if (not HDF5::read_type_attribute(h, "NumPart_Total", H5T_NATIVE_ULLONG, npart_total.data(), 6))
                         npart_total = npart;
-                    HDF5::read_attribute(h, "NumPart_Total_HighWord", H5T_NATIVE_ULLONG, highword.data(), 6);
+                    HDF5::read_type_attribute(h, "NumPart_Total_HighWord", H5T_NATIVE_ULLONG, highword.data(), 6);
                     for (int i = 0; i < 6; i++) {
                         // GADGET-4 writes NumPart_Total as 64 bit (and no high word)
                         const unsigned long long total = npart_total[i] + (highword[i] << 32);
@@ -247,7 +262,7 @@ namespace FML {
                         header.npartTotal[i] = (unsigned int)(total & 0xffffffffULL);
                         header.npartTotalHighWord[i] = (unsigned int)(total >> 32);
                     }
-                    HDF5::read_attribute(h, "MassTable", H5T_NATIVE_DOUBLE, header.mass, 6);
+                    HDF5::read_type_attribute(h, "MassTable", H5T_NATIVE_DOUBLE, header.mass, 6);
                     if (not HDF5::read_attribute(h, "Time", H5T_NATIVE_DOUBLE, &header.time, 1))
                         HDF5::throw_error("[GadgetHDF5Reader] No Time in the header of " + filename);
                     if (not HDF5::read_attribute(h, "Redshift", H5T_NATIVE_DOUBLE, &header.redshift, 1))
