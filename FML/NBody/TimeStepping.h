@@ -10,6 +10,7 @@
 #include <functional>
 #include <stdexcept>
 
+#include <array>
 #include <cmath>
 #include <utility>
 #include <vector>
@@ -28,6 +29,10 @@ namespace FML::NBODY {
     ///  BullFrog : drift-kick-drift in growth-factor time with a kick that is chosen so
     ///             that the 2LPT growing mode is followed after every step
     ///             (Rampf, List & Hahn 2024, arXiv:2409.19049)
+    ///  PowerFrog: drift-kick-drift in growth-factor time (a Pi-integrator), Zel'dovich consistent, second-order
+    ///             consistent with leapfrog and with the 2LPT asymptote for D_n -> 0 (List & Hahn 2024,
+    ///             J. Comput. Phys., arXiv:2301.09655, Example 7 and Appendix G). Same step structure as BullFrog,
+    ///             only the momentum factor of the kick differs.
     ///
     /// The velocities are v = a^2 dx/dt / H0 = a^3 E(a) dx/da (x in units of the box).
     /// Each step is: velocities *= velocity_scale; kick (v += F * delta_time_kick with the
@@ -162,8 +167,8 @@ namespace FML::NBODY {
         /// the same method and spacing, e.g. of another particle species): the same apos, apos_new, avel, avel_new
         /// and this one's drift, kick and velocity_scale. restep(steps(...)) == steps(...) exactly. Not for BullFrog
         std::vector<Step> restep(const std::vector<Step> & reference) const {
-            if (settings.method == TimestepMethod::BullFrog)
-                throw std::invalid_argument("[TimeStepping] restep is not implemented for BullFrog");
+            if (settings.method == TimestepMethod::BullFrog || settings.method == TimestepMethod::PowerFrog)
+                throw std::invalid_argument("[TimeStepping] restep is not implemented for BullFrog/PowerFrog");
             std::vector<Step> result;
             const size_t n = reference.size();
             for (size_t i = 0; i < n; i++) {
@@ -186,7 +191,7 @@ namespace FML::NBODY {
             validate_interval(amin, amax, nsteps);
             if (nsteps == 0)
                 return {};
-            if (settings.method == TimestepMethod::BullFrog)
+            if (settings.method == TimestepMethod::BullFrog || settings.method == TimestepMethod::PowerFrog)
                 return steps_bullfrog(amin, amax, nsteps);
 
             // Leapfrog (KDK): Quinn, Tassev and FastPM
@@ -375,6 +380,100 @@ namespace FML::NBODY {
             return std::exp(0.5 * (loglow + loghigh));
         }
 
+        //=============================================================================
+        // PowerFrog (List & Hahn 2024, arXiv:2301.09655). In the variables of BullFrog below (w = dx/dD = v/Gp,
+        // g = F/Gf with g = Psi for the Zel'dovich mode) a Pi-integrator kick w_{n+1} = p w_n + q A is Zel'dovich
+        // consistent iff it is w_{n+1} = p w_n + (1 - p) g(x_{n+1/2}), so only p is needed:
+        //   p = (alpha D_n^eps + beta D_{n+1}^eps) / D_{n+1/2}^eps + gamma,   gamma = 1 - alpha - beta,
+        //   eps = 2 D_n F'/((alpha - beta) F),   alpha = (T1 + sqrt(T2)) / T3   (their eq. G.1, '+' branch),
+        // with F = a^3 E dD/da (= Gp), ' = d/dD, all at D_n, and beta(D_n) from 2^eps beta + gamma = -5/7 (the 2LPT
+        // asymptote, their eq. 78). In EdS: alpha = 0.61224056624108, beta = -0.049810198916707,
+        // gamma = 0.43756963267562, eps = 4.5313745680590 (their eq. 74).
+        //=============================================================================
+        struct PowerFrogCoefficients {
+            double alpha, beta, gamma, eps;
+        };
+        // F, F' and F'' (derivatives with respect to D) at a, by finite differences in ln a
+        std::array<double, 3> powerfrog_F_derivatives(double a) const {
+            const double h = 1e-3;
+            auto Fof = [&](double x) { return Gp(x); };
+            const double am = a * std::exp(-h), ap = a * std::exp(h);
+            const double F0 = Fof(a), Fm = Fof(am), Fp = Fof(ap);
+            const double D0 = D(a), Dm = D(am), Dp = D(ap);
+            const double dF = (Fp - Fm) / (2 * h), ddF = (Fp - 2 * F0 + Fm) / (h * h);  // d/dlna
+            const double dD = (Dp - Dm) / (2 * h), ddD = (Dp - 2 * D0 + Dm) / (h * h);
+            const double F1 = dF / dD;                                 // dF/dD
+            const double F2 = (ddF - F1 * ddD) / (dD * dD);            // d^2F/dD^2
+            return {F0, F1, F2};
+        }
+        static PowerFrogCoefficients powerfrog_coefficients(double Dn, double F, double F1, double F2) {
+            auto coeffs = [&](double beta, bool & ok) {
+                const double T1 = (1.0 + 4.0 * beta) * Dn * F1 * F1 - 2.0 * beta * F * (F1 + Dn * F2);
+                const double T2 = F1 * F1 *
+                                  (beta * beta * F * F + (1.0 + 16.0 * beta) * Dn * Dn * F1 * F1 -
+                                   2.0 * beta * Dn * F * (3.0 * F1 + 4.0 * Dn * F2));
+                const double T3 = 4.0 * Dn * F1 * F1 - F * (F1 + 2.0 * Dn * F2);
+                ok = T2 >= 0.0 && T3 != 0.0;
+                PowerFrogCoefficients c{};
+                if (!ok)
+                    return c;
+                c.beta = beta;
+                c.alpha = (T1 + std::sqrt(T2)) / T3;
+                c.gamma = 1.0 - c.alpha - beta;
+                c.eps = 2.0 * Dn * F1 / ((c.alpha - beta) * F);
+                return c;
+            };
+            auto residual = [&](double beta, bool & ok) {
+                const auto c = coeffs(beta, ok);
+                return ok ? std::pow(2.0, c.eps) * c.beta + c.gamma + 5.0 / 7.0 : 0.0;
+            };
+            // Bracket the root around the EdS value and bisect
+            double lo = -0.1, hi = 0.0;
+            bool oklo, okhi;
+            double rlo = residual(lo, oklo), rhi = residual(hi, okhi);
+            for (int i = 0; i < 60 && !(oklo && okhi && rlo * rhi < 0.0); i++) {
+                lo = -0.0498 - 0.05 * (i + 1) * 0.25;
+                hi = -0.0498 + 0.05 * (i + 1) * 0.25;
+                rlo = residual(lo, oklo);
+                rhi = residual(hi, okhi);
+                if (!oklo) { // shrink towards the EdS value until the square root is real
+                    for (int j = 0; j < 60 && !oklo; j++) {
+                        lo = 0.5 * (lo - 0.0498);
+                        rlo = residual(lo, oklo);
+                    }
+                }
+            }
+            if (!(oklo && okhi && rlo * rhi < 0.0))
+                throw std::runtime_error("[TimeStepping] PowerFrog: could not bracket beta");
+            for (int i = 0; i < 200 && hi - lo > 1e-15; i++) {
+                const double mid = 0.5 * (lo + hi);
+                bool ok;
+                const double r = residual(mid, ok);
+                if (!ok)
+                    throw std::runtime_error("[TimeStepping] PowerFrog: invalid coefficients while bisecting");
+                if (r * rlo > 0.0) {
+                    lo = mid;
+                    rlo = r;
+                } else
+                    hi = mid;
+            }
+            bool ok;
+            return coeffs(0.5 * (lo + hi), ok);
+        }
+      public:
+        /// PowerFrog coefficients at a (exposed for tests)
+        PowerFrogCoefficients powerfrog_coefficients_at(double a) const {
+            const auto f = powerfrog_F_derivatives(a);
+            return powerfrog_coefficients(D(a), f[0], f[1], f[2]);
+        }
+        /// The momentum factor p of the PowerFrog kick from D_n (at a_n) to D_{n+1}
+        double powerfrog_p(double an, double Dn, double Dnp1) const {
+            const auto c = powerfrog_coefficients_at(an);
+            const double Dh = 0.5 * (Dn + Dnp1);
+            return (c.alpha * std::pow(Dn / Dh, c.eps) + c.beta * std::pow(Dnp1 / Dh, c.eps)) + c.gamma;
+        }
+      private:
+
         // BullFrog: drift-kick-drift in D-time. With w = dx/dD = v/Gp and g = F/Gf (normalized such
         // that div g = -delta/D) a step from D_n to D_n+1 is (eq. 2.1 and 4.12 in arXiv:2409.19049):
         //   x_{n+1/2} = x_n + dD/2 w_n
@@ -399,8 +498,13 @@ namespace FML::NBODY {
             for (int i = 0; i < nsteps; i++) {
                 // Kick from D_i to D_i+1 with the force at D_i+1/2
                 const double dD = Dn[i + 1] - Dn[i];
-                const double Fh = (E(a[i]) + dEdD(a[i]) * dD / 2.0) / Dhalf[i] - Dhalf[i];
-                const double alpha = (dEdD(a[i + 1]) - Fh) / (dEdD(a[i]) - Fh);
+                double alpha;
+                if (settings.method == TimestepMethod::PowerFrog) {
+                    alpha = powerfrog_p(a[i], Dn[i], Dn[i + 1]);
+                } else {
+                    const double Fh = (E(a[i]) + dEdD(a[i]) * dD / 2.0) / Dhalf[i] - Dhalf[i];
+                    alpha = (dEdD(a[i + 1]) - Fh) / (dEdD(a[i]) - Fh);
+                }
                 const double velocity_scale = alpha * Gp(a[i + 1]) / Gp(a[i]);
                 const double kick = (1.0 - alpha) * Gp(a[i + 1]) / Gf(ahalf[i]);
 

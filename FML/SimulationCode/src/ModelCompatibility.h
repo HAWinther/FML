@@ -57,7 +57,7 @@ namespace SIMCODE {
                 fail("cosmology_model = CoupledQuintessence with particle_baryons = true needs force_density_method = "
                      "assignment, force_interpolation_method = assignment, force_interlacing_order = 1 and "
                      "force_early_method = none (the fifth force of the CDM is computed without interlacing or NUFFT)");
-            if (params.particle.baryons and params.timestep.method == FML::NBODY::TimestepMethod::BullFrog)
+            if (params.particle.baryons and (params.timestep.method == FML::NBODY::TimestepMethod::BullFrog or params.timestep.method == FML::NBODY::TimestepMethod::PowerFrog))
                 fail("cosmology_model = CoupledQuintessence with particle_baryons = true needs timestep_method = "
                      "Quinn, Tassev or FastPM (BullFrog follows the growth of one fluid)");
         }
@@ -80,7 +80,7 @@ namespace SIMCODE {
             if (params.particle.baryons and params.particle.baryon_relative_mode != "displacement")
                 fail("cosmology_model = IDE needs particle_baryon_relative_mode = displacement (the particle masses "
                      "are those of the energy exchange)");
-            if (params.particle.baryons and params.timestep.method == FML::NBODY::TimestepMethod::BullFrog)
+            if (params.particle.baryons and (params.timestep.method == FML::NBODY::TimestepMethod::BullFrog or params.timestep.method == FML::NBODY::TimestepMethod::PowerFrog))
                 fail("cosmology_model = IDE with particle_baryons = true needs timestep_method = Quinn, Tassev or "
                      "FastPM (BullFrog follows the growth of one fluid)");
         }
@@ -90,7 +90,7 @@ namespace SIMCODE {
         if (grav.has_velocity_friction() and params.particle.neutrinos)
             fail("a cosmology with velocity friction needs particle_neutrinos = false");
         if (grav.has_velocity_friction() and params.particle.baryons and
-            params.timestep.method == FML::NBODY::TimestepMethod::BullFrog)
+            (params.timestep.method == FML::NBODY::TimestepMethod::BullFrog or params.timestep.method == FML::NBODY::TimestepMethod::PowerFrog))
             fail("a cosmology with velocity friction and particle_baryons = true needs timestep_method = Quinn, Tassev "
                  "or FastPM (BullFrog follows the growth of one fluid)");
 

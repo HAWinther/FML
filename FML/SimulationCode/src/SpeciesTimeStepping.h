@@ -179,7 +179,7 @@ namespace SIMCODE {
                                std::shared_ptr<Cosmology> cosmo,
                                std::shared_ptr<GravityModel<NDIM>> grav) {
         const auto & ts = params.timestep;
-        if (ts.method == FML::NBODY::TimestepMethod::BullFrog)
+        if ((ts.method == FML::NBODY::TimestepMethod::BullFrog or ts.method == FML::NBODY::TimestepMethod::PowerFrog))
             throw std::runtime_error("timestep_method = BullFrog is not implemented for particle species with "
                                      "different velocity frictions or couplings (dark scattering or coupled "
                                      "quintessence with particle_baryons)");

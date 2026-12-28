@@ -871,11 +871,13 @@ namespace SIMCODE {
                      "Quinn",
                      "The time-stepping method. Quinn: standard leapfrog. Tassev: modified leapfrog for COLA. "
                      "FastPM: leapfrog that follows linear growth exactly (Feng et al. 2016). BullFrog: follows "
-                     "2LPT growth after every step (Rampf, List & Hahn 2024), not for COLA",
+                     "2LPT growth after every step (Rampf, List & Hahn 2024), not for COLA. PowerFrog: Zel'dovich-consistent "
+                     "DKD with the 2LPT asymptote (List & Hahn 2024), not for COLA",
                      {{"Quinn", TimestepMethod::Quinn},
                       {"Tassev", TimestepMethod::Tassev},
                       {"FastPM", TimestepMethod::FastPM},
-                      {"BullFrog", TimestepMethod::BullFrog}});
+                      {"BullFrog", TimestepMethod::BullFrog},
+                      {"PowerFrog", TimestepMethod::PowerFrog}});
             f.optional("timestep_cola_nLPT", cola_nLPT, -2.5, "The nLPT parameter of the Tassev time-stepping");
             f.choice(Need::Optional,
                      "timestep_scalefactor_spacing",
@@ -1820,6 +1822,8 @@ namespace SIMCODE {
                                      "(the N-body gauge source already includes the massive neutrinos)\n";
                 }
             }
+            if (simulation.use_cola and timestep.method == TimestepMethod::PowerFrog)
+                fail("timestep_method = PowerFrog cannot be combined with COLA (simulation_use_cola = false)");
             if (simulation.use_cola and timestep.method == TimestepMethod::BullFrog)
                 fail("timestep_method = BullFrog already follows 2LPT and cannot be combined with COLA "
                      "(simulation_use_cola = false)");

@@ -51,7 +51,7 @@ void test_analytic_coefficients() {
     }
 }
 void test_growing_modes() {
-    for (auto method : {TimestepMethod::FastPM, TimestepMethod::BullFrog}) {
+    for (auto method : {TimestepMethod::FastPM, TimestepMethod::BullFrog, TimestepMethod::PowerFrog}) {
         bool linear = true, second_order = true, normalization_independent = true;
         for (auto spacing : {ScaleFactorSpacing::Linear,
                              ScaleFactorSpacing::Logarithmic,
@@ -89,8 +89,9 @@ void test_growing_modes() {
             }
         }
         check_local(linear,
-                    method == TimestepMethod::FastPM ? "FastPM follows the linear growing mode at coarse steps" :
-                                                       "BullFrog follows the linear growing mode at coarse steps");
+                    method == TimestepMethod::FastPM   ? "FastPM follows the linear growing mode at coarse steps" :
+                    method == TimestepMethod::BullFrog ? "BullFrog follows the linear growing mode at coarse steps" :
+                                                         "PowerFrog follows the linear growing mode at coarse steps");
         if (method == TimestepMethod::BullFrog)
             check_local(second_order, "BullFrog follows the EdS second-order displacement and velocity");
         check_local(normalization_independent, "growth normalization is consistent across all timestep spacings");
@@ -408,7 +409,8 @@ void test_cola_adapter() {
     auto grav = std::make_shared<TestGravity>(cosmo);
     bool same = true, ownership = true;
     for (auto method :
-         {TimestepMethod::Quinn, TimestepMethod::Tassev, TimestepMethod::FastPM, TimestepMethod::BullFrog}) {
+         {TimestepMethod::Quinn, TimestepMethod::Tassev, TimestepMethod::FastPM, TimestepMethod::BullFrog,
+          TimestepMethod::PowerFrog}) {
         SIMCODE::TimestepSettings settings{};
         settings.method = method;
         settings.spacing = ScaleFactorSpacing::GrowthFactor;
@@ -434,6 +436,66 @@ void test_cola_adapter() {
     cosmo.reset();
     ownership = ownership && owned.linear(0.5) == expected;
     check_local(ownership, "SimulationCode growth adapter retains its model ownership");
+}
+/// PowerFrog (List & Hahn 2024): the EdS coefficients of their eq. 74, the 2LPT asymptote p -> -5/7 for a_n -> 0,
+/// second-order agreement of p with the symplectic p = F(D_n)/F(D_n+1), and Zel'dovich consistency in LCDM
+void test_powerfrog() {
+    TimestepOptions options;
+    options.method = TimestepMethod::PowerFrog;
+    TimeStepping eds(options, eds_H, eds_force, eds_growth(3.0));
+    bool coeffs = true;
+    for (double a : {1e-3, 0.05, 0.5, 1.0}) {
+        const auto c = eds.powerfrog_coefficients_at(a);
+        coeffs = coeffs && near(c.alpha, 0.61224056624108, 1e-6) && near(c.beta, -0.049810198916707, 1e-6) &&
+                 near(c.gamma, 0.43756963267562, 1e-6) && near(c.eps, 4.5313745680590, 1e-6);
+    }
+    check_local(coeffs, "PowerFrog EdS coefficients match List & Hahn (2024) eq. 74");
+    // a_n -> 0: p -> 2^eps beta + gamma = -5/7 for any step
+    const double D0 = 3.0 * 1e-8, D1 = 3.0 * 0.5;
+    check_local(near(eds.powerfrog_p(1e-8, D0, D1), -5.0 / 7.0, 1e-5), "PowerFrog has the 2LPT asymptote p -> -5/7");
+    // Second order: |p_PF - p_S2| ~ dD^3
+    auto err = [&](double da) {
+        const double an = 0.3, an1 = an + da;
+        return std::abs(eds.powerfrog_p(an, 3.0 * an, 3.0 * an1) - std::pow(an / an1, 1.5));
+    };
+    const double ratio = err(0.02) / err(0.01);
+    check_local(ratio > 7.0 && ratio < 9.0, "PowerFrog p agrees with the symplectic p to second order in the step");
+    std::cout << "PowerFrog: error ratio for halved step " << ratio << " (8 for third-order difference)\n";
+    // LCDM: the linear growing mode is followed exactly (Zel'dovich consistency) for coarse steps
+    {
+        auto cosmo = make_test_cosmology();
+        auto grav = std::make_shared<TestGravity>(cosmo);
+        auto growth = SIMCODE::large_scale_growth_history<3>(grav);
+        auto prefactor = [cosmo, grav](double a) { return 1.5 * cosmo->get_OmegaM() * grav->GeffOverG(a) * a; };
+        bool lin = true;
+        for (auto method : {TimestepMethod::FastPM, TimestepMethod::BullFrog, TimestepMethod::PowerFrog}) {
+            for (int count : {1, 3, 10}) {
+                TimestepOptions o;
+                o.method = method;
+                o.spacing = ScaleFactorSpacing::GrowthFactor;
+                TimeStepping st(o, [cosmo](double a) { return cosmo->HoverH0_of_a(a); }, prefactor, growth);
+                double x1 = growth.linear(0.02), v1 = growth.linear_momentum(0.02, cosmo->HoverH0_of_a(0.02));
+                for (auto s : st.steps(0.02, 1.0, count)) {
+                    v1 = s.velocity_scale * v1 + s.delta_time_kick * prefactor(s.apos) * growth.linear(s.apos);
+                    x1 += s.delta_time_drift * v1;
+                }
+                const bool ok = near(x1, growth.linear(1.0), 1e-6);
+                if (!ok)
+                    std::cout << "  LCDM linear mode: method " << int(method) << " steps " << count << " x1/D = "
+                              << x1 / growth.linear(1.0) << "\n";
+                lin = lin && ok;
+            }
+        }
+        check_local(lin, "FastPM, BullFrog and PowerFrog follow the LCDM linear growing mode at coarse steps");
+        TimestepOptions o;
+        o.method = TimestepMethod::PowerFrog;
+        TimeStepping st(o, [cosmo](double a) { return cosmo->HoverH0_of_a(a); }, prefactor, growth);
+        for (double a : {1e-3, 0.1, 0.5, 1.0}) {
+            const auto c = st.powerfrog_coefficients_at(a);
+            std::cout << "  PowerFrog LCDM a = " << a << ": alpha " << c.alpha << " beta " << c.beta << " gamma "
+                      << c.gamma << " eps " << c.eps << "\n";
+        }
+    }
 }
 template <class Function>
 void expect_error(Function fn, const std::string & label) {
@@ -493,6 +555,7 @@ int main() {
     test_species_friction();
     test_schedules();
     test_cola_adapter();
+    test_powerfrog();
     test_cola_force_options();
     test_contracts();
     return FML::TESTS::summary("time stepping");
