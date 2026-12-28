@@ -29,6 +29,8 @@
 #include <vector>
 #include <cstdint>
 #include <cstdlib>
+#include <cstdio>
+#include <cstring>
 #include <unordered_map>
 #ifdef USE_OMP
 #include <omp.h>
@@ -97,10 +99,37 @@ namespace FML {
             // [patch] phase timers (max/mean/min over tasks printed at the end with env FML_FOF_PROFILE=1)
             std::vector<std::pair<std::string, double>> prof_t;
             auto prof_t0 = std::chrono::steady_clock::now();
+            // and with it the memory: VmRSS after each phase and VmHWM (the peak since the start of FoF), MB
+            const bool fof_profile = std::getenv("FML_FOF_PROFILE") and std::atoi(std::getenv("FML_FOF_PROFILE")) != 0;
+            auto vm = [](const char * key) {
+                std::FILE * fp = std::fopen("/proc/self/status", "r");
+                char line[256];
+                double v = 0.0;
+                const size_t n = std::strlen(key);
+                while (fp and std::fgets(line, sizeof(line), fp))
+                    if (std::strncmp(line, key, n) == 0)
+                        v = std::atof(line + n) / 1024.0;
+                if (fp)
+                    std::fclose(fp);
+                return v;
+            };
+            std::vector<std::pair<std::string, double>> mem_t;
+            if (fof_profile) {
+                std::FILE * fp = std::fopen("/proc/self/clear_refs", "w"); // reset VmHWM
+                if (fp) {
+                    std::fputs("5", fp);
+                    std::fclose(fp);
+                }
+                mem_t.emplace_back("mem MB: RSS at start", vm("VmRSS:"));
+            }
             auto tick = [&](const char * label) {
                 auto now = std::chrono::steady_clock::now();
                 prof_t.emplace_back(label, std::chrono::duration<double>(now - prof_t0).count());
                 prof_t0 = now;
+                if (fof_profile) {
+                    mem_t.emplace_back(std::string("mem MB: RSS after ") + label, vm("VmRSS:"));
+                    mem_t.emplace_back(std::string("mem MB: peak by end of ") + label, vm("VmHWM:"));
+                }
             };
             LocalFoFGroups.clear();
             FoF_number_of_groups_reaching_buffer_edge = 0;
@@ -235,11 +264,15 @@ namespace FML {
                 neighbor_recv[m] = from;
             }
 #ifdef USE_MPI
-            for (size_t m = 0; m < offsets.size(); m++) {
+            {
+                // [patch] Memory: the counts first, the copies allocated once, and the particles sent in pieces of
+                // at most ~256 MB. (Before: a send and a receive buffer of a whole message plus the copies growing
+                // by reallocation, 2-3x the copies on top of them: the peak memory of the whole simulation.)
+                // Threaded packing/unpacking, in the serial order
+                FML::COMMUNICATION::require_count(NumPart < size_t(std::numeric_limits<uint32_t>::max()),
+                                                  "[FoF] too many particles on a task for 32-bit indices");
                 double ts = now_s();
-                // Pack [patch: threaded; each thread a contiguous range of particles, in the serial order]
-                std::vector<char> sendbuf, recvbuf;
-                {
+                auto send_list = [&](size_t m, std::vector<uint32_t> * idx) {
                     int maxthreads = 1;
 #ifdef USE_OMP
                     maxthreads = omp_get_max_threads();
@@ -268,72 +301,103 @@ namespace FML {
                         {
                             for (int k = 0; k < nt; k++)
                                 tstart[k + 1] += tstart[k];
-                            nsend[m] = tstart[nt];
-                            sendbuf.resize(nsend[m] * common_bytes);
+                            if (idx)
+                                idx->resize(tstart[nt]);
                         }
-                        char * tb = sendbuf.data() + tstart[t] * common_bytes;
-                        for (size_t i = i0; i < i1; i++)
-                            if (sent_along(part[i], offsets[m], sh)) {
-                                T copy = part[i];
-                                auto * pos = FML::PARTICLE::GetPos(copy);
-                                for (int d = 0; d < NDIM; d++)
-                                    pos[d] += sh[d];
-                                FML::PARTICLE::AppendToBuffer(copy, tb);
-                                tb += common_bytes;
-                            }
+                        if (idx) {
+                            size_t k = tstart[t];
+                            for (size_t i = i0; i < i1; i++)
+                                if (sent_along(part[i], offsets[m], sh))
+                                    (*idx)[k++] = uint32_t(i);
+                        }
                     }
+                    return tstart.back() > 0 ? tstart[tstart.size() - 1] : size_t(0);
+                };
+                // The counts
+                size_t nrecv_total = 0;
+                for (size_t m = 0; m < offsets.size(); m++) {
+                    nsend[m] = 0;
+                    {
+                        std::vector<uint32_t> idx;
+                        send_list(m, &idx);
+                        nsend[m] = idx.size();
+                    }
+                    unsigned long long ns = nsend[m], nr = 0;
+                    MPI_Sendrecv(&ns,
+                                 1,
+                                 MPI_UNSIGNED_LONG_LONG,
+                                 rank_of(neighbor_send[m]),
+                                 10,
+                                 &nr,
+                                 1,
+                                 MPI_UNSIGNED_LONG_LONG,
+                                 rank_of(neighbor_recv[m]),
+                                 10,
+                                 FML::communicator,
+                                 MPI_STATUS_IGNORE);
+                    nrecv[m] = size_t(nr);
+                    recv_start[m] = nrecv_total;
+                    nrecv_total += nrecv[m];
                 }
-                char * buf = nullptr;
+                boundary_particles.resize(nrecv_total);
                 t_pack += now_s() - ts;
-                ts = now_s();
-                // Exchange the counts, then the particles
-                const int dest = rank_of(neighbor_send[m]), source = rank_of(neighbor_recv[m]);
-                unsigned long long ns = nsend[m], nr = 0;
-                MPI_Sendrecv(&ns,
-                             1,
-                             MPI_UNSIGNED_LONG_LONG,
-                             dest,
-                             10,
-                             &nr,
-                             1,
-                             MPI_UNSIGNED_LONG_LONG,
-                             source,
-                             10,
-                             FML::communicator,
-                             MPI_STATUS_IGNORE);
-                nrecv[m] = size_t(nr);
-                recvbuf.resize(nrecv[m] * common_bytes);
-                // Count in particle records rather than bytes: the byte count passes INT_MAX (2 GB) already for
-                // ~25M boundary particles per task (e.g. 1024^3 particles on 32 tasks with a few Mpc/h buffer)
+                // The particles, in pieces (the same number of pieces on all tasks)
+                const size_t piece = std::max(size_t(1), (size_t(256) << 20) / std::max(common_bytes, size_t(1)));
                 MPI_Datatype rec_type;
                 MPI_Type_contiguous(int(common_bytes), MPI_BYTE, &rec_type);
                 MPI_Type_commit(&rec_type);
-                FML::COMMUNICATION::require_count(nsend[m] <= size_t(INT_MAX) and nrecv[m] <= size_t(INT_MAX),
-                                                  "[FoF] too many boundary particles for one message");
-                MPI_Sendrecv(sendbuf.data(),
-                             int(nsend[m]),
-                             rec_type,
-                             dest,
-                             11,
-                             recvbuf.data(),
-                             int(nrecv[m]),
-                             rec_type,
-                             source,
-                             11,
-                             FML::communicator,
-                             MPI_STATUS_IGNORE);
-                MPI_Type_free(&rec_type);
-                t_mpi += now_s() - ts;
-                ts = now_s();
-                recv_start[m] = boundary_particles.size();
-                boundary_particles.resize(boundary_particles.size() + nrecv[m]);
-                buf = recvbuf.data();
+                std::vector<char> sendbuf, recvbuf;
+                for (size_t m = 0; m < offsets.size(); m++) {
+                    ts = now_s();
+                    std::vector<uint32_t> idx;
+                    send_list(m, &idx);
+                    long long npieces = (long long)((std::max(nsend[m], nrecv[m]) + piece - 1) / piece);
+                    FML::MaxOverTasks(&npieces);
+                    sendbuf.resize(std::min(nsend[m], piece) * common_bytes);
+                    recvbuf.resize(std::min(nrecv[m], piece) * common_bytes);
+                    t_pack += now_s() - ts;
+                    for (long long pc = 0; pc < npieces; pc++) {
+                        ts = now_s();
+                        const size_t s0 = std::min(nsend[m], size_t(pc) * piece), s1 = std::min(nsend[m], s0 + piece);
+                        const size_t r0 = std::min(nrecv[m], size_t(pc) * piece), r1 = std::min(nrecv[m], r0 + piece);
 #ifdef USE_OMP
 #pragma omp parallel for schedule(static)
 #endif
-                for (size_t i = 0; i < nrecv[m]; i++)
-                    FML::PARTICLE::AssignFromBuffer(boundary_particles[recv_start[m] + i], buf + i * common_bytes);
-                t_unpack += now_s() - ts;
+                        for (size_t j = s0; j < s1; j++) {
+                            std::array<double, NDIM> sh{};
+                            T copy = part[idx[j]];
+                            sent_along(copy, offsets[m], sh);
+                            auto * pos = FML::PARTICLE::GetPos(copy);
+                            for (int d = 0; d < NDIM; d++)
+                                pos[d] += sh[d];
+                            FML::PARTICLE::AppendToBuffer(copy, sendbuf.data() + (j - s0) * common_bytes);
+                        }
+                        t_pack += now_s() - ts;
+                        ts = now_s();
+                        MPI_Sendrecv(sendbuf.data(),
+                                     int(s1 - s0),
+                                     rec_type,
+                                     rank_of(neighbor_send[m]),
+                                     11,
+                                     recvbuf.data(),
+                                     int(r1 - r0),
+                                     rec_type,
+                                     rank_of(neighbor_recv[m]),
+                                     11,
+                                     FML::communicator,
+                                     MPI_STATUS_IGNORE);
+                        t_mpi += now_s() - ts;
+                        ts = now_s();
+#ifdef USE_OMP
+#pragma omp parallel for schedule(static)
+#endif
+                        for (size_t j = r0; j < r1; j++)
+                            FML::PARTICLE::AssignFromBuffer(boundary_particles[recv_start[m] + j],
+                                                            recvbuf.data() + (j - r0) * common_bytes);
+                        t_unpack += now_s() - ts;
+                    }
+                }
+                MPI_Type_free(&rec_type);
             }
 #endif
             prof_t.emplace_back("setup: pack", t_pack);
@@ -387,7 +451,11 @@ namespace FML {
                 return index;
             };
             // Counting sort of the particles (boundary first, as in FoF.h) into the cells
-            std::vector<size_t> cell_start(ncells_total + 1, 0), cell_count(ncells_total, 0),
+            // [patch] 32-bit indices (memory)
+            FML::COMMUNICATION::require_count(NumPart_total < size_t(std::numeric_limits<uint32_t>::max()),
+                                              "[FoF] too many particles (with the copies) on a task for 32-bit indices");
+            const uint32_t nofid = std::numeric_limits<uint32_t>::max();
+            std::vector<uint32_t> cell_start(ncells_total + 1, 0), cell_count(ncells_total, 0),
                 cell_particles(NumPart_total);
             if (ncells_total < size_t(std::numeric_limits<uint32_t>::max())) {
                 // [patch] the cell indices computed in parallel (the counting sort itself serial: same order)
@@ -403,7 +471,7 @@ namespace FML {
                     cell_start[cellof[g] + 1]++;
                 for (size_t k = 0; k < ncells_total; k++)
                     cell_start[k + 1] += cell_start[k];
-                std::vector<size_t> next(cell_start.begin(), cell_start.end() - 1);
+                std::vector<uint32_t> next(cell_start.begin(), cell_start.end() - 1);
                 for (size_t g = 0; g < NumPart_total; g++)
                     cell_particles[next[cellof[g]]++] = g;
                 for (size_t k = 0; k < ncells_total; k++)
@@ -414,7 +482,7 @@ namespace FML {
                     cell_start[cell_coord(particle(g), c, nullptr) + 1]++;
                 for (size_t k = 0; k < ncells_total; k++)
                     cell_start[k + 1] += cell_start[k];
-                std::vector<size_t> next(cell_start.begin(), cell_start.end() - 1);
+                std::vector<uint32_t> next(cell_start.begin(), cell_start.end() - 1);
                 for (size_t g = 0; g < NumPart_total; g++)
                     cell_particles[next[cell_coord(particle(g), c, nullptr)]++] = g;
                 for (size_t k = 0; k < ncells_total; k++)
@@ -442,7 +510,7 @@ namespace FML {
             };
             // Friends of g among the active particles of the 2^NDIM cells on its side, restricted (ca >= 0) to the
             // cells with coordinate in [clo, chi) along the axis ca. The friends get the ID id and go on the stack
-            auto find_friends = [&](std::vector<size_t> & fid,
+            auto find_friends = [&](std::vector<uint32_t> & fid,
                                     size_t g,
                                     size_t id,
                                     int ca,
@@ -472,11 +540,11 @@ namespace FML {
                     }
                     if (skip)
                         continue;
-                    size_t * list = cell_particles.data() + cell_start[index];
-                    size_t & n_active = cell_count[index];
+                    uint32_t * list = cell_particles.data() + cell_start[index];
+                    uint32_t & n_active = cell_count[index];
                     for (size_t ii = 0; ii < n_active;) {
                         const size_t h = list[ii];
-                        if (fid[h] != no_FoF_ID) {
+                        if (fid[h] != nofid) {
                             std::swap(list[ii], list[n_active - 1]);
                             n_active--;
                             continue;
@@ -493,9 +561,9 @@ namespace FML {
                             dist2 += dx * dx;
                         }
                         if (dist2 < fof_distance2) {
-                            fid[h] = id;
-                            if (fid[g] == no_FoF_ID)
-                                fid[g] = id;
+                            fid[h] = uint32_t(id);
+                            if (fid[g] == nofid)
+                                fid[g] = uint32_t(id);
                             stack.push_back(h);
                         }
                     }
@@ -520,7 +588,7 @@ namespace FML {
             };
 
             // The serial linking (unchanged)
-            auto link_serial = [&](std::vector<size_t> & fid,
+            auto link_serial = [&](std::vector<uint32_t> & fid,
                                    std::vector<FoFHaloClass> & groups,
                                    std::vector<char> & kept_group,
                                    size_t & nid,
@@ -529,7 +597,7 @@ namespace FML {
                 nid = 0;
                 nedge = 0;
                 for (size_t g = 0; g < NumPart_total; g++) {
-                    if (fid[g] != no_FoF_ID)
+                    if (fid[g] != nofid)
                         continue;
                     stack.clear();
                     find_friends(fid, g, nid, -1, 0, 0, stack);
@@ -559,7 +627,7 @@ namespace FML {
 
             // The threaded linking
             std::vector<std::pair<std::string, double>> omp_prof;
-            auto link_parallel = [&](std::vector<size_t> & fid,
+            auto link_parallel = [&](std::vector<uint32_t> & fid,
                                      std::vector<FoFHaloClass> & groups,
                                      std::vector<char> & kept_group,
                                      size_t & nid,
@@ -610,7 +678,7 @@ namespace FML {
                             }
                         std::sort(plist.begin(), plist.end());
                         for (const size_t g : plist) {
-                            if (fid[g] != no_FoF_ID)
+                            if (fid[g] != nofid)
                                 continue;
                             stack.clear();
                             find_friends(fid, g, g, ca, chunk_lo[c], chunk_lo[c + 1], stack);
@@ -623,7 +691,7 @@ namespace FML {
                     }
                 }
                 lap("omp: chunks");
-                auto label = [&](size_t g) { return fid[g] == no_FoF_ID ? g : fid[g]; };
+                auto label = [&](size_t g) { return fid[g] == nofid ? g : size_t(fid[g]); };
 
                 // (2) Join across the chunk faces: the particles of the last cell layer of a chunk (within a linking
                 // distance of the face) with the 3^(NDIM-1) cells next to them in the first layer of the next chunk.
@@ -751,7 +819,7 @@ namespace FML {
                     const size_t l = label(g);
                     const auto it = root.find(l);
                     const size_t r = it == root.end() ? l : it->second;
-                    fid[g] = r;
+                    fid[g] = uint32_t(r);
                     if (r != g) {
 #ifdef USE_OMP
 #pragma omp atomic write
@@ -759,30 +827,30 @@ namespace FML {
                         multi[r] = 1;
                     }
                 }
-                std::vector<size_t> & gidmap = cell_particles; // not needed any more
+                std::vector<uint32_t> & gidmap = cell_particles; // not needed any more
                 nid = 0;
                 for (size_t g = 0; g < NumPart_total; g++)
                     if (multi[g])
-                        gidmap[g] = nid++;
+                        gidmap[g] = uint32_t(nid++);
 #ifdef USE_OMP
 #pragma omp parallel for schedule(static)
 #endif
                 for (size_t g = 0; g < NumPart_total; g++)
-                    fid[g] = multi[fid[g]] ? gidmap[fid[g]] : no_FoF_ID;
+                    fid[g] = multi[fid[g]] ? gidmap[fid[g]] : nofid;
                 std::vector<char>().swap(multi);
                 // The members of each group, in increasing index
                 std::vector<size_t> gstart(nid + 1, 0);
                 for (size_t g = 0; g < NumPart_total; g++)
-                    if (fid[g] != no_FoF_ID)
+                    if (fid[g] != nofid)
                         gstart[fid[g] + 1]++;
                 for (size_t i = 0; i < nid; i++)
                     gstart[i + 1] += gstart[i];
-                std::vector<size_t> & members = cell_particles;
+                std::vector<uint32_t> & members = cell_particles;
                 {
                     std::vector<size_t> next(gstart.begin(), gstart.end() - 1);
                     for (size_t g = 0; g < NumPart_total; g++)
-                        if (fid[g] != no_FoF_ID)
-                            members[next[fid[g]]++] = g;
+                        if (fid[g] != nofid)
+                            members[next[fid[g]]++] = uint32_t(g);
                 }
                 lap("omp: number groups");
                 // (4) The halos with at least nmin particles
@@ -822,13 +890,13 @@ namespace FML {
             const char * env_check = std::getenv("FML_FOF_CHECK");
             const bool fof_serial = env_serial and std::atoi(env_serial) != 0;
             const bool fof_check = env_check and std::atoi(env_check) != 0;
-            std::vector<size_t> fofid(NumPart_total, no_FoF_ID);
+            std::vector<uint32_t> fofid(NumPart_total, nofid);
             std::vector<char> kept_group;
             size_t FoFID = 0, nedge = 0;
             if (fof_serial) {
                 link_serial(fofid, LocalFoFGroups, kept_group, FoFID, nedge);
             } else if (fof_check) {
-                std::vector<size_t> fofid_s(NumPart_total, no_FoF_ID);
+                std::vector<uint32_t> fofid_s(NumPart_total, nofid);
                 std::vector<char> kept_s;
                 std::vector<FoFHaloClass> groups_s;
                 size_t nid_s = 0, nedge_s = 0;
@@ -898,8 +966,8 @@ namespace FML {
 
             // The FoF IDs in the particles (the copies' IDs back to the tasks they came from, in the same order)
             if constexpr (FML::PARTICLE::has_set_fofid<T>()) {
-                auto global_id = [&](size_t localid) {
-                    return (localid != no_FoF_ID and kept_group[localid]) ? localid + add : no_FoF_ID;
+                auto global_id = [&](uint32_t localid) {
+                    return (localid != nofid and kept_group[localid]) ? size_t(localid) + add : no_FoF_ID;
                 };
                 for (size_t i = 0; i < NumPart; i++)
                     FML::PARTICLE::SetFoFID(part[i], global_id(fofid[NumPart_boundary + i]));
@@ -968,8 +1036,9 @@ namespace FML {
             }
 
             tick("ids+finalize+id exchange");
-            const char * env_prof = std::getenv("FML_FOF_PROFILE");
-            if (env_prof and std::atoi(env_prof) != 0) for (auto & [label, t] : prof_t) {
+            for (auto & x : mem_t)
+                prof_t.push_back(x);
+            if (fof_profile) for (auto & [label, t] : prof_t) {
                 double tmax = t, tmean = t, tmin = t;
                 FML::MaxOverTasks(&tmax);
                 FML::MinOverTasks(&tmin);
