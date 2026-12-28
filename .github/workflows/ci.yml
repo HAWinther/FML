@@ -51,6 +51,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - uses: ./.github/actions/setup
+        timeout-minutes: 25
         with:
           cache-key: examples
       - name: Build the examples
@@ -64,6 +65,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - uses: ./.github/actions/setup
+        timeout-minutes: 25
         with:
           cache-key: library-tests
       - name: Library tests (1 and 4 MPI tasks)
@@ -75,6 +77,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - uses: ./.github/actions/setup
+        timeout-minutes: 25
         with:
           cache-key: module-tests
       # Every FML/*/tests directory except the long ones, which run in the nightly workflow (nightly.yml): the
@@ -96,6 +99,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - uses: ./.github/actions/setup
+        timeout-minutes: 25
         with:
           cache-key: analysis-and-simulation
           extra-packages: libcgal-dev python3-h5py

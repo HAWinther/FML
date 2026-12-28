@@ -16,8 +16,20 @@ runs:
     - name: Install dependencies
       shell: bash
       run: |
-        sudo apt-get update
-        sudo apt-get install -y --no-install-recommends g++ make ccache openmpi-bin libopenmpi-dev \
+        # A stalled mirror or package install must not use up the whole job: each try is stopped after a few minutes
+        # (exit code 124) and repeated
+        apt_try() {
+          for try in 1 2 3; do
+            sudo DEBIAN_FRONTEND=noninteractive timeout -k 10 "$1" apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 \
+              -o Acquire::https::Timeout=30 -o DPkg::Lock::Timeout=60 "${@:2}" && return 0
+            echo "::warning::apt-get $2 failed or stalled (try $try of 3)"
+            sudo timeout -k 10 120 dpkg --configure -a || true
+            sleep 5
+          done
+          return 1
+        }
+        apt_try 120 update
+        apt_try 300 install -y --no-install-recommends g++ make ccache openmpi-bin libopenmpi-dev \
           libfftw3-dev libfftw3-mpi-dev libgsl-dev liblua5.4-dev libhdf5-dev python3-numpy python3-venv \
           ${{ inputs.extra-packages }}
         cp .github/ci/Makefile.local FML/Makefile.local
