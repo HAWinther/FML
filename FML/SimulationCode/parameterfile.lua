@@ -789,6 +789,10 @@ fof_massfunction_Mmax = 1e16
 -- (<Delta>m: Delta times the mean CDM+baryon density, <Delta>c: times the critical density,
 -- vir: Bryan & Norman 1998). Empty: none. The spheres must fit in fof_buffer_length_mpch
 fof_so_definitions = {}
+-- Grow the SO spheres to this times their starting radius (1.5 R_200m of the FoF mass), doubled while the mean
+-- density inside is above Delta (up to the buffer). 0: the whole buffer (slow, and small halos next to clusters
+-- can get the cluster's mass)
+fof_so_grow_radius_factor = 2.0
 -- Relaxed FoF instead of standard FoF (Dai et al. 2019, as FastPM's RFOF; see FriendsOfFriends/RelaxedFoF.md):
 -- a longer linking length for small halos (better halos in low-resolution simulations) and rejection of fake
 -- halos by their velocity dispersion. fof_linking_length and fof_nmin_per_halo are then not used

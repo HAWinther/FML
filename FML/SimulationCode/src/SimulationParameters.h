@@ -918,6 +918,7 @@ namespace SIMCODE {
         double massfunction_Mmin;      // ...and the range (Msun/h)
         double massfunction_Mmax;
         std::vector<std::string> so_definitions; // Spherical overdensity masses around the halos (e.g. 200m, 500c, vir)
+        double so_grow_radius_factor{2.0};       // SO spheres grown to this times the starting radius (0: the buffer)
         // Relaxed FoF (FriendsOfFriends/RelaxedFoF.h; Dai et al. 2019, FastPM's RFOF): instead of standard FoF
         bool relaxed{false};
         std::string relaxed_mode{"fastpm"};
@@ -978,6 +979,11 @@ namespace SIMCODE {
                                   "\"vir\"} (<Delta>m: Delta times the mean CDM+baryon density, <Delta>c: the critical "
                                   "density, vir: Bryan & Norman 1998). Empty: none. The spheres must fit in "
                                   "fof_buffer_length_mpch");
+                f.always_optional("fof_so_grow_radius_factor",
+                                  so_grow_radius_factor,
+                                  2.0,
+                                  "fof: Spherical overdensity: grow each sphere to this factor times its starting radius (1.5 R_200m of the FoF mass), doubled while the mean density inside is still above Delta, up to fof_buffer_length_mpch, and take the outermost crossing within it. 0: the whole buffer (then a small halo next to a cluster can get a mass larger than the cluster's, and it is much slower)",
+                                  check::non_negative());
                 f.always_optional("fof_relaxed",
                                   relaxed,
                                   false,

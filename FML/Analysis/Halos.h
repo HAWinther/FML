@@ -56,6 +56,7 @@ namespace FML {
             double massfunction_Mmax;
             std::vector<std::string> so_definitions;
             int so_nmin_center;
+            double so_grow_radius_factor;
             // Relaxed FoF (fof_relaxed; the same names and defaults as SimulationCode's)
             bool relaxed;
             std::string relaxed_mode;
@@ -97,6 +98,10 @@ namespace FML {
                   so_nmin_center,
                   20,
                   "Stop the shrinking sphere when fewer particles than this are left");
+                f("so_grow_radius_factor",
+                  so_grow_radius_factor,
+                  2.0,
+                  "Spherical overdensity: grow each sphere to this factor times its starting radius (1.5 R_200m of the FoF mass), doubled while the mean density inside is still above Delta, up to the buffer, and take the outermost crossing within it. 0: the whole buffer (then a small halo next to a cluster can get a mass larger than the cluster's, and it is much slower)");
                 // The relaxed FoF defaults are FastPM's (fitted at 0.3 Mpc/h). For PM/COLA runs at 1-2 Mpc/h mean
                 // particle separation (2x CIC force grid, 40 steps) use the settings of
                 // RelaxedFoFParameters::pm_calibrated (FriendsOfFriends/RelaxedFoF.md): relaxed_velocity_rejection =
@@ -208,6 +213,8 @@ namespace FML {
                 throw std::runtime_error("Invalid fof_massfunction_nbins, fof_massfunction_Mmin or fof_massfunction_Mmax");
             if (so_nmin_center < 0)
                 throw std::runtime_error("fof_so_nmin_center must be >= 0");
+            if (not(so_grow_radius_factor >= 0.0) or not std::isfinite(so_grow_radius_factor))
+                throw std::runtime_error("fof_so_grow_radius_factor must be >= 0");
             for (auto & def : so_definitions)
                 parse_so_definition(def);
             if (relaxed) {
@@ -348,7 +355,9 @@ namespace FML {
                                                                   initial_radius,
                                                                   so_thresholds,
                                                                   settings.buffer_length_mpch / boxsize,
-                                                                  settings.so_nmin_center);
+                                                                  settings.so_nmin_center,
+                                                                  8 * 1024 * 1024,
+                                                                  settings.so_grow_radius_factor);
                 for (size_t i = 0; i < halos.size(); i++) {
                     auto & h = halos[i];
                     h.so_pos = so[i].pos;
@@ -832,14 +841,17 @@ namespace FML {
             write_mass_function(folder + "/massfunc_z" + z + ".txt", mf, "# FoF mass function\n");
             for (size_t id = 0; id < cat.so_definitions.size(); id++) {
                 auto mfso = compute_mass_function<NDIM>(cat.halos,
-                                                        [id](const Halo & g) { return g.so_mass[id]; },
+                                                        // not the halos flagged as overlapping (their sphere is
+                                                        // mostly that of a more massive halo)
+                                                        [id](const Halo & g) { return g.so_overlap ? 0.0 : g.so_mass[id]; },
                                                         settings.massfunction_nbins,
                                                         settings.massfunction_Mmin,
                                                         settings.massfunction_Mmax,
                                                         context.boxsize);
                 std::ostringstream header;
                 header << "# Spherical overdensity " << cat.so_definitions[id] << " (Delta = " << cat.so_thresholds[id]
-                       << " times the mean density of the particles) around the FoF halos\n";
+                       << " times the mean density of the particles) around the FoF halos, without the halos "
+                          "flagged as overlapping\n";
                 write_mass_function(folder + "/massfunc_so" + cat.so_definitions[id] + "_z" + z + ".txt",
                                     mfso,
                                     header.str());

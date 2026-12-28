@@ -12,6 +12,10 @@
 #include <iostream>
 #include <limits>
 #include <map>
+#include <unordered_map>
+#ifdef USE_OMP
+#include <omp.h>
+#endif
 #include <stdexcept>
 #include <utility>
 #include <vector>
@@ -337,7 +341,8 @@ namespace FML {
         ///      initial_radius[i], move to the center of mass of the particles inside and shrink the radius by 10%
         ///      until fewer than max(nmin_center, 10% of the starting number) particles are left
         ///   2. the radius for each threshold (in units of the mean density of the particles, i.e. Delta) is the
-        ///      OUTERMOST radius where the mean enclosed density is still above the threshold (as e.g. Rockstar):
+        ///      OUTERMOST radius (within the growth radius, see grow_radius_factor) where the mean enclosed density
+        ///      is still above the threshold (as e.g. Rockstar):
         ///      with the particles sorted by distance r_i and M_i the mass of particles 0..i, the halo is particles
         ///      0..i for the largest i with M_i / (4pi/3 r_i^3) >= Delta rho_mean, and the radius is defined by
         ///      M_i / (4pi/3 R^3) = Delta rho_mean, so it lies between particle i and the first particle outside.
@@ -362,7 +367,12 @@ namespace FML {
         /// intersecting MPI slabs
         /// @param[in] nmin_center Stop the shrinking sphere when fewer particles than this are left (fiducial 20)
         /// @param[in] max_exchange_bytes Maximum serialized message bytes, including record headers (smallest rank
-        /// limit) This call is collective. Particle coordinates remain wrapped; centering can collectively expand the
+        /// limit)
+        /// @param[in] grow_radius_factor 0: the outermost crossing is searched within the whole search radius. f > 0:
+        /// within f times initial_radius[i], doubled while the mean density inside is still above the lowest
+        /// threshold. The outermost crossing within the whole buffer can lie beyond a neighboring, more massive halo
+        /// (a small halo next to a cluster then gets a mass larger than the cluster's): f = 2 with an initial radius
+        /// of 1.5 R_200m(FoF mass) avoids this and is much faster. This call is collective. Particle coordinates remain wrapped; centering can collectively expand the
         /// selectively exchanged buffer before a query would leave its coverage. See SphericalOverdensity.md.
         //========================================================================================
         template <class T, int NDIM>
@@ -374,11 +384,13 @@ namespace FML {
                                                        const std::vector<double> & thresholds,
                                                        double search_radius,
                                                        int nmin_center = 20,
-                                                       size_t max_exchange_bytes = 8 * 1024 * 1024) {
+                                                       size_t max_exchange_bytes = 8 * 1024 * 1024,
+                                                       double grow_radius_factor = 0.0) {
             static_assert(NDIM >= 1, "SphericalOverdensity: need NDIM >= 1");
             bool valid = centers.size() == initial_radius.size() && total_mass > 0 && std::isfinite(total_mass) &&
                          search_radius > 0 && std::isfinite(search_radius) &&
-                         std::isfinite(std::pow(search_radius, NDIM)) && nmin_center >= 0 && (NumPart == 0 || part);
+                         std::isfinite(std::pow(search_radius, NDIM)) && nmin_center >= 0 && (NumPart == 0 || part) &&
+                         grow_radius_factor >= 0 && std::isfinite(grow_radius_factor);
             SO_DETAIL::require(FML::default_particle_domain.is_box(),
                                "[SphericalOverdensity] Only Slab and Pencil particle domains are supported");
             {
@@ -402,29 +414,55 @@ namespace FML {
             SO_DETAIL::require(valid, "[SphericalOverdensity] Invalid centers, radii, masses or thresholds");
             std::vector<T> boundary;
             // Sparse periodic cell keys; only owned and selectively received records are stored.
-            const int ncell = int(std::max(1., std::min(512., 2. / search_radius)));
+            // Cells of about two mean particle spacings (at least as many as for cells of half the search radius),
+            // stored as one pointer array sorted by cell and a hash map cell key -> range: a query only visits the
+            // particles near its sphere, also for a large search radius
+            long long int npart_global = (long long int)NumPart;
+            FML::SumOverTasks(&npart_global);
+            const int ncell_fine = int(std::max(1., std::min(1024., 0.5 * std::cbrt(double(std::max(1LL, npart_global))))));
+            const int ncell = std::max(int(std::max(1., std::min(512., 2. / search_radius))), ncell_fine);
             const double cellsize = 1. / ncell;
             auto cell_coord = [&](const auto * pos, int dim) {
                 double x = pos[dim] - std::floor(pos[dim]);
                 return std::min(ncell - 1, int(x * ncell));
             };
             // Particle pointers per cell (sparse: only cells with particles)
-            std::map<long long int, std::vector<T *>> cells;
+            std::vector<T *> cellpart;
+            std::unordered_map<long long int, std::pair<size_t, size_t>> cells;
             auto cell_key = [&](const std::array<int, NDIM> & c) {
                 long long int key = c[0];
                 for (int idim = 1; idim < NDIM; idim++)
                     key = key * ncell + c[idim];
                 return key;
             };
-            auto add_to_cell = [&](T & p) {
+            auto key_of = [&](T & p) {
                 const auto * pos = FML::PARTICLE::GetPos(p);
                 std::array<int, NDIM> c;
                 for (int idim = 0; idim < NDIM; idim++)
                     c[idim] = cell_coord(pos, idim);
-                cells[cell_key(c)].push_back(&p);
+                return cell_key(c);
+            };
+            auto build_cells = [&]() {
+                std::vector<std::pair<long long int, T *>> kp;
+                kp.reserve(NumPart + boundary.size());
+                for (size_t i = 0; i < NumPart; ++i)
+                    kp.push_back({key_of(part[i]), &part[i]});
+                for (auto & p : boundary)
+                    kp.push_back({key_of(p), &p});
+                std::sort(kp.begin(), kp.end(), [](const auto & a, const auto & b) { return a.first < b.first; });
+                cellpart.resize(kp.size());
+                cells.clear();
+                cells.reserve(kp.size() / 4 + 16);
+                for (size_t i = 0; i < kp.size(); i++) {
+                    cellpart[i] = kp[i].second;
+                    if (i == 0 || kp[i].first != kp[i - 1].first)
+                        cells[kp[i].first] = {i, i};
+                    cells[kp[i].first].second = i + 1;
+                }
             };
             auto exchange_and_rebuild = [&](double coverage) {
                 cells.clear();
+                std::vector<T *>().swap(cellpart);
                 std::vector<T>().swap(boundary);
                 boundary =
                     fetch_boundary_particles(part,
@@ -432,10 +470,7 @@ namespace FML {
                                              std::min(.5, coverage + 32 * std::numeric_limits<double>::epsilon()),
                                              max_exchange_bytes,
                                              false);
-                for (size_t i = 0; i < NumPart; ++i)
-                    add_to_cell(part[i]);
-                for (auto & p : boundary)
-                    add_to_cell(p);
+                build_cells();
             };
 
             // Minimum-image separation in every dimension, independent of MPI layout.
@@ -482,7 +517,8 @@ namespace FML {
                         cc[idim] = cellrange[idim][index[idim]];
                     auto it = cells.find(cell_key(cc));
                     if (it != cells.end())
-                        for (auto * p : it->second) {
+                        for (size_t ip = it->second.first; ip < it->second.second; ip++) {
+                            T * p = cellpart[ip];
                             const double r2 = separation(FML::PARTICLE::GetPos(*p), c, d);
                             if (r2 <= r2max)
                                 result.push_back({r2, p});
@@ -528,7 +564,11 @@ namespace FML {
             exchange_and_rebuild(coverage);
             for (;;) {
                 double needed = coverage;
-                for (auto & state : states) {
+#ifdef USE_OMP
+#pragma omp parallel for schedule(dynamic, 16) reduction(max : needed)
+#endif
+                for (size_t is = 0; is < states.size(); is++) {
+                    auto & state = states[is];
                     while (!state.done && state.iteration < 200) {
                         double required = requirement(state.center, state.radius);
                         if (coverage < .5 && required > coverage) {
@@ -576,6 +616,9 @@ namespace FML {
 
             std::vector<SOHalo<NDIM>> halos(centers.size());
             size_t ntruncated = 0;
+#ifdef USE_OMP
+#pragma omp parallel for schedule(dynamic, 16) reduction(+ : ntruncated)
+#endif
             for (size_t ih = 0; ih < centers.size(); ih++) {
                 auto & h = halos[ih];
                 h.radius.assign(thresholds.size(), 0.0);
@@ -586,7 +629,25 @@ namespace FML {
                 h.pos = c;
 
                 // 2. Grow the sphere
-                auto all = particles_within(c, search_radius);
+                // With grow_radius_factor = f > 0 the sphere is grown to f times the initial radius, doubled while
+                // the mean density inside is still above the lowest threshold (up to the search radius). f = 0: the
+                // whole search radius
+                double rgrow = search_radius;
+                if (grow_radius_factor > 0 && initial_radius[ih] > 0)
+                    rgrow = std::min(search_radius, grow_radius_factor * initial_radius[ih]);
+                std::vector<std::pair<double, T *>> all;
+                while (true) {
+                    all = particles_within(c, rgrow);
+                    if (rgrow >= search_radius || thresholds.empty())
+                        break;
+                    double mall = 0.0;
+                    for (auto & ip : all)
+                        mall += FML::PARTICLE::GetMass(*ip.second);
+                    const double tmin = *std::min_element(thresholds.begin(), thresholds.end());
+                    if (mall / ball_volume(rgrow) < tmin * total_mass)
+                        break;
+                    rgrow = std::min(search_radius, 2 * rgrow);
+                }
                 std::sort(all.begin(), all.end(), [](const auto & a, const auto & b) { return a.first < b.first; });
                 std::vector<double> cummass(all.size());
                 double m = 0.0;
@@ -601,7 +662,7 @@ namespace FML {
                     size_t n = all.size();
                     while (n > 0 and cummass[n - 1] / ball_volume(std::sqrt(all[n - 1].first)) < rho_threshold)
                         n--;
-                    if (n == all.size() and n > 0) {
+                    if (n == all.size() and n > 0 and rgrow >= search_radius) {
                         // Still above the threshold at the last particle: did not reach it within the search radius
                         h.truncated = true;
                         h.mass[it] = cummass.back();

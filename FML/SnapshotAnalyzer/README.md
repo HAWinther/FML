@@ -214,6 +214,7 @@ fof_massfunction_Mmin = 1e10
 fof_massfunction_Mmax = 1e16
 fof_so_definitions = {} -- e.g. {"200m", "500c", "vir"}
 fof_so_nmin_center = 20
+fof_so_grow_radius_factor = 2.0 -- SO spheres grown to this x 1.5 R_200m(FoF mass), doubled while above Delta; 0: the whole buffer
 fof_relaxed = false -- relaxed FoF instead (then fof_linking_length and fof_nmin_per_halo are not used)
 fof_relaxed_mode = "fastpm" -- or "paper" (shorter linking lengths for the particles of rejected halos)
 fof_relaxed_l1 = 0.25 -- linking length of the smallest halos: l1 - a1 / (1 + z)

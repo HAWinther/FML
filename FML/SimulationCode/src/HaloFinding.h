@@ -200,7 +200,10 @@ namespace SIMCODE {
                                                               centers,
                                                               initial_radius,
                                                               so_thresholds,
-                                                              settings.buffer_length_mpch / boxsize);
+                                                              settings.buffer_length_mpch / boxsize,
+                                                              20,
+                                                              8 * 1024 * 1024,
+                                                              settings.so_grow_radius_factor);
             for (size_t i = 0; i < halos.size(); i++) {
                 auto & h = halos[i];
                 h.so_pos = so[i].pos;
@@ -556,7 +559,9 @@ void write_mass_functions(NBodySimulation<NDIM, T> & sim,
     // The SO mass functions with the Tinker fit for the same Delta
     for (size_t id = 0; id < so_definitions.size(); id++) {
         std::vector<double> nofM, dnofM;
-        mass_function([id](const Halo & g) { return g.so_mass[id]; }, nofM, dnofM);
+        // Halos whose SO center is inside a more massive halo (so_overlap) are not counted: their sphere is
+        // (mostly) the other halo's
+        mass_function([id](const Halo & g) { return g.so_overlap ? 0.0 : g.so_mass[id]; }, nofM, dnofM);
         std::vector<double> dndlogM_tinker(nbins, 0.0);
         if (have_fits)
             for (int i = 0; i < nbins; i++)
@@ -566,8 +571,8 @@ void write_mass_functions(NBodySimulation<NDIM, T> & sim,
                 snapshot_folder + "/massfunc_so" + so_definitions[id] + "_z" + redshiftstring + ".txt";
             std::ofstream fp(filename.c_str());
             fp << "# Spherical overdensity " << so_definitions[id] << " (Delta = " << so_thresholds[id]
-               << " times the mean CDM+baryon density) around the FoF halos. The Tinker fit is only given for 200 <= "
-                  "Delta <= 3200\n";
+               << " times the mean CDM+baryon density) around the FoF halos, without the halos flagged as "
+                  "overlapping. The Tinker fit is only given for 200 <= Delta <= 3200\n";
             fp << "#  M (Msun/h)         n(M) (h/Mpc)^3         dndlogM(M) (h/Mpc)^3   dndlogM Tinker08\n";
             for (int i = 0; i < nbins; i++) {
                 fp << std::setw(15) << std::exp(logM[i]) << " ";

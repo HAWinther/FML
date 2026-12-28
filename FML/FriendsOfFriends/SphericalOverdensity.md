@@ -12,6 +12,26 @@ The initial buffer covers the growth sphere around every local seed. During shri
 
 A coverage radius of half the box spans the complete periodic x axis. In that case every remote particle is needed by the slab buffer and is received once. There is no particle all-gather or special replication fallback triggered by crossing a slab width.
 
+## Growth radius and speed
+
+The radius for each threshold is the outermost crossing of the mean enclosed density within the growth sphere. With
+`grow_radius_factor = 0` (the default of the function) the growth sphere is the whole search radius. A small halo
+next to a more massive one then often gets the outermost crossing beyond the neighbor, i.e. a mass larger than the
+neighbor's (in a 250 Mpc/h, 512^3 Gadget-4 snapshot at z = 0 this gave n(>10^14 Msun/h) +76% for M_200m compared to
+SUBFIND on the same snapshot). With `grow_radius_factor = f > 0` the growth sphere is f times the initial radius,
+doubled while the mean density inside is still above the lowest threshold (up to the search radius). SimulationCode
+and SnapshotAnalyzer pass `fof_so_grow_radius_factor` (default 2 with initial radius 1.5 R_200m of the FoF mass).
+
+The cell index has cells of about two mean particle spacings (at least as fine as half the search radius) in one
+pointer array sorted by cell with a hash map from cell key to range, so a query only visits particles near its
+sphere. The centering and growth loops run over the halos with OpenMP (USE_OMP). The results do not depend on the
+cell size or the number of threads.
+
+Halos whose SO center is inside the first-definition radius of a more massive halo are flagged (`so_overlap`) by
+SimulationCode and SnapshotAnalyzer and are left out of their SO mass functions (they remain in the catalogue).
+With f = 2 and the flagged halos removed the SO mass functions agree with Gadget-4 SUBFIND on the same snapshots to
+about 0.5% (M_200m, M_200c, M_500c; 512^3 and 768^3, z = 0-1).
+
 ## Serialization and message bounds
 
 The optional final SO argument `max_exchange_bytes` defaults to 8 MiB. The collective minimum of the rank limits, capped at `INT_MAX`, bounds each serialized MPI message. Each complete record contains an unsigned-long-long byte-length header followed by its particle payload; a single framed record must fit the limit. Oversized records fail collectively instead of being split through a user serializer.
