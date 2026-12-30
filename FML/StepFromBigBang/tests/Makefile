@@ -20,4 +20,5 @@ run: test_sfbb
 	./test_sfbb lcdm 64 0.3
 	RADIATION=1 KCUT=0.25 ./test_sfbb lcdm 64 0.3
 	./test_sfbb mg 64 1e-5
+	./test_sfbb sources 32
 	./test_sfbb api 64
