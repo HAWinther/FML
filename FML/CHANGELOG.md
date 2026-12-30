@@ -5,6 +5,11 @@ The entries below are relative to upstream commit `f9f666a` (April 2026).
 
 ## [Unreleased]
 
+### `SimulationCode`: enforced LPT trajectories with scale-dependent COLA on several tasks
+- `simulation_enforce_LPT_trajectories = true` with scale-dependent COLA stopped with an error on more than one task: the
+  particles were not sent to the task of their new position. This is now done for every CDM/baryon species. With 1, 2 and
+  4 tasks P(k) is identical, and nothing changes on one task or with the usual COLA.
+
 ### `SimulationCode`: an empirical boost of the force on small scales
 - `force_correction_filter = true`: the density of the force is multiplied by a function of k and sigma8(a) with four
   numbers, fitted to a better simulation (`ForceCorrection.h`). Off by default.

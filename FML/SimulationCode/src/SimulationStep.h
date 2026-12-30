@@ -481,8 +481,10 @@ void NBodySimulation<NDIM, T>::drift_and_lightcone(const Step & s) {
             else
                 cola.kick_drift(particles, s.apos, s.apos_new, delta_time_kick_cola, s.delta_time_drift);
         });
-        if (not make_lightcone and not cola.scaledependent and sim.enforce_LPT_trajectories)
-            part.communicate_particles();
+        // Without the normal drift, which does this
+        if (not make_lightcone and sim.enforce_LPT_trajectories)
+            for_each_cb_species(
+                [](MPIParticles & particles, const SIMCODE::SpeciesInfo &) { particles.communicate_particles(); });
         timer.EndTiming("COLA");
     }
 
@@ -514,8 +516,9 @@ void NBodySimulation<NDIM, T>::drift_and_lightcone(const Step & s) {
         timer.StartTiming("COLA");
         for_each_cb_species(
             [&](MPIParticles & particles, const SIMCODE::SpeciesInfo &) { cola.drift(particles, s.apos, s.apos_new); });
-        if (not cola.scaledependent and sim.enforce_LPT_trajectories)
-            part.communicate_particles();
+        if (sim.enforce_LPT_trajectories)
+            for_each_cb_species(
+                [](MPIParticles & particles, const SIMCODE::SpeciesInfo &) { particles.communicate_particles(); });
         timer.EndTiming("COLA");
     }
 
