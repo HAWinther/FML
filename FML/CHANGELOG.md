@@ -5,6 +5,13 @@ The entries below are relative to upstream commit `f9f666a` (April 2026).
 
 ## [Unreleased]
 
+### BullFrog converged to a wrong answer with massive neutrinos and DGP-type models
+- `SimulationCode`: the kick of BullFrog is built from D1 and D2 and assumes that both have the same source. With massive
+  neutrinos (1 - f_nu at second order, ~1 for the large-scale D1) and a nonlinear 2LPT source (DGP, Galileons,
+  Horndeski) the nonlinear P(k) converged to a wrong answer (0.4 eV: -6% at k = 0.8 h/Mpc, z = 0, for 10 to 160 steps;
+  now +0.03% with 40). BullFrog gets a D2 with the source of D1. Unchanged: IC, COLA, Quinn, Tassev, FastPM, PowerFrog
+  (D1 only), and BullFrog in LCDM, w0wa and f(R) without neutrinos.
+
 ### `coupled_quintessence_general`: coupled quintessence with V and the CDM coupling given as expressions
 - `Cosmology`: V = V0 u(phi) coupled to the CDM through m ~ A(phi), with u and A expressions in phi and p0 ... p9
   (`cq_V`, `cq_A`, `cqg_p0` ...; Background/Expression.h), beta(phi) = -dlnA/dphi and its derivative in the

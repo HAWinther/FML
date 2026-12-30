@@ -84,6 +84,13 @@ class GravityModel {
         return Dmnu_1LPT_of_logkoverH0_loga(std::log(koverH0), std::log(a));
     }
     double get_D_2LPT(double a, double koverH0 = 0.0) const { return lpt_growth().D2(std::log(a), koverH0); }
+    /// D2 and its rate for the BullFrog coefficients (consistent with the source of the large-scale D1)
+    double get_D_2LPT_timestepping(double a) const {
+        return growth_timestepping ? growth_timestepping->D2(std::log(a), 0.0) : get_D_2LPT(a);
+    }
+    double get_f_2LPT_timestepping(double a) const {
+        return growth_timestepping ? growth_timestepping->f2(std::log(a), 0.0) : get_f_2LPT(a);
+    }
     double get_D_3LPTa(double a, double koverH0 = 0.0) const { return lpt_growth().D3a(std::log(a), koverH0); }
     double get_D_3LPTb(double a, double koverH0 = 0.0) const { return lpt_growth().D3b(std::log(a), koverH0); }
 
@@ -596,6 +603,35 @@ class GravityModel {
         growth = std::make_shared<const LPTGrowthFactors>(eq, gs);
         alow = growth->a_min();
 
+        // BullFrog builds its kick from D1 and D2, assuming D2'' = source (D2 - D1^2) with the source of
+        // D1 (PowerFrog uses D1 only). Then the kick converges to the force of the simulation when the steps go to zero. The physical D2 does not
+        // satisfy this with massive neutrinos (source_2LPT = 1 - f_nu, but the large-scale D1 has ~1) or with a
+        // nonlinear 2LPT source (DGP and the Galileons): the linear growth is still exact, but the nonlinear evolution
+        // converges to a wrong answer (0.4 eV: P(k) -6% at k = 0.8 h/Mpc, z = 0). It gets a D2 with the source of D1
+        bool nonlinear_source = false;
+        for (int i = 0; i <= 20; i++) {
+            const double x = std::log(alow) + (std::log(ahigh) - std::log(alow)) * i / 20.0;
+            nonlinear_source = nonlinear_source or std::fabs(nonlinear_source_factor_2LPT(std::exp(x)) - 1.0) > 1e-10;
+        }
+        growth_timestepping = nullptr;
+        if (nonlinear_source or cosmo->get_fMNu() > 0.0) {
+            const double klow = scaledependent_growth ? koverH0low : 0.0;
+            auto eqt = eq;
+            eqt.mu = [this, klow](double x, double) { return GeffOverG(std::exp(x), klow); };
+            eqt.second_order_source = [](double, double) { return 1.0; };
+            eqt.source_1 = [this, klow](double x, double) { return source_factor_1LPT(std::exp(x), klow); };
+            eqt.source_2 = eqt.source_1;
+            if (use_neutrino_transfer)
+                eqt.initial_rate_1 = [this, klow](double x, double) {
+                    return transfers->density_growth_rate(
+                        SIMCODE::TransferSpecies::CDMBaryon, klow * H0_hmpc, std::exp(x));
+                };
+            auto gst = gs;
+            gst.a_min = alow;
+            // (gst.scale_dependent as for growth: the initial rate of the tables is only used for k > 0)
+            growth_timestepping = std::make_shared<const LPTGrowthFactors>(eqt, gst);
+        }
+
         // The massive neutrino growth D1mnu(k, a) = T_nu(k, a) / T_cb(k, aini) from the transfer functions (else
         // get_Dmnu_1LPT is D1: the neutrinos as CDM)
         if (scaledependent_growth and has_neutrino_transfers() and not supereasy_neutrinos) {
@@ -691,6 +727,8 @@ class GravityModel {
 
     // The growth factors (compute_growth_factors)
     std::shared_ptr<const FML::COSMOLOGY::GROWTH::LPTGrowthFactors> growth;
+    /// D2 with the source of the large-scale D1, for BullFrog (nullptr: the D2 of growth)
+    std::shared_ptr<const FML::COSMOLOGY::GROWTH::LPTGrowthFactors> growth_timestepping;
     // The massive neutrino growth from the transfer functions (only with scale-dependent growth and neutrino transfers)
     Spline2D Dmnu_1LPT_of_logkoverH0_loga{"[Dmnu1LPT(log(k/H0),log(a)) not yet created]"};
 

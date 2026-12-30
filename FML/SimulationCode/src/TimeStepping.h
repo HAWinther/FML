@@ -16,8 +16,8 @@ namespace SIMCODE {
             throw std::invalid_argument("[TimeStepping] Gravity model is required");
         return {[grav](double a) { return grav->get_D_1LPT(a); },
                 [grav](double a) { return grav->get_f_1LPT(a); },
-                [grav](double a) { return grav->get_D_2LPT(a); },
-                [grav](double a) { return grav->get_f_2LPT(a); }};
+                [grav](double a) { return grav->get_D_2LPT_timestepping(a); },
+                [grav](double a) { return grav->get_f_2LPT_timestepping(a); }};
     }
     template <int NDIM>
     class TimeStepping : public FML::NBODY::TimeStepping {
