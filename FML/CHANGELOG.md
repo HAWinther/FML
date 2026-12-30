@@ -5,6 +5,13 @@ The entries below are relative to upstream commit `f9f666a` (April 2026).
 
 ## [Unreleased]
 
+### `SnapshotAnalyzer`: halo power spectra, halo profiles and the shot noise of a lattice
+- `halopofk = true`: P_hh and P_hm of halo samples selected by particle number or number density. `haloprofile = true`:
+  stacked density, radial velocity and velocity dispersion profiles (`FML/Analysis/HaloStatistics.h`). The halos of `fof`,
+  or of a catalogue (`halo_catalogue`).
+- `shotnoise = true`: the shot noise of particles that started on a lattice, measured with a sublattice and estimated
+  with a checkerboard (`FML/Analysis/LatticeNoise.h`).
+
 ### `SnapshotAnalyzer`: comparison with a reference snapshot (`compare`), halo counts (`fof_count_npart`)
 - `compare = true`: P, P_ref, the cross spectrum, P / P_ref - 1 and 1 - r^2 of a snapshot and a reference with the same
   initial phases (`FML/Analysis/Comparison.h`). Different particle numbers and file formats are fine. The offset of each

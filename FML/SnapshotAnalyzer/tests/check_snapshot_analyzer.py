@@ -17,6 +17,7 @@ a spherical hole of radius 15 Mpc/h (a void). Checks:
   - the largest void (voxel, spherical and ZOBOV finders) is the hole; with CGAL, ZOBOV and the DTFE on CGAL's
     tessellation equal the native (default) ones;
   - with an HDF5 build (and h5py): the same snapshot in HDF5 with per-particle masses gives the same results;
+  - the shot noise of a lattice, halo power spectra and halo profiles against numpy (halo_statistics_check)
   - comparison with a reference snapshot (compare = true): spectra, 1 - r^2, lattice offsets and matched particles
     equal numpy's, for lattices of different size, offset and ID order;
   - errors stop every task with a clear message (no hang): old parameter names, a missing snapshot.
@@ -269,6 +270,135 @@ def comparison_check(r, tasks):
     check(code == 0 and '1-correlation = 0.0' not in bad.split('Velocity')[0], 'comparison: a wrong ID order is visible')
     code, out = r.run('cmp_noref', {**base, 'compare_reference_snapshot': 'nothing', 'output_folder': 'cmp_bad'}, tasks[-1])
     check(code not in (0, 'timeout') and 'nothing' in out, 'comparison: a missing reference stops with an error')
+
+
+def halo_statistics_check(r, tasks):
+    """shotnoise, halopofk and haloprofile: a perturbed 32^3 lattice and a catalogue of random halos, against numpy; the
+    halos of fof = true against the catalogue it writes"""
+    box, N, nmesh = 100.0, 32, 32
+    rng = np.random.default_rng(11)
+    i = np.stack(np.meshgrid(*[np.arange(N)] * 3, indexing='ij'), axis=-1).reshape(-1, 3)
+    # half of the particles in 40 clumps
+    x = (i + 0.25) / N + 0.01 * rng.standard_normal((N**3, 3))
+    centers, clump = rng.uniform(size=(40, 3)), rng.integers(0, 40, N**3)
+    centers[0] = (0.001, 0.999, 0.5)  # across the edges of the box
+    move = rng.uniform(size=N**3) < 0.5
+    x[move] = centers[clump[move]] + 0.004 * rng.standard_normal((move.sum(), 3))
+    pos = ((x % 1.0) * box).astype(np.float32) % np.float32(box)
+    vel = (300 * rng.standard_normal((N**3, 3))).astype(np.float32)
+    order = rng.permutation(N**3)
+    write_gadget(str(r.workdir / 'hs'), pos[order], vel[order], order.astype(np.uint32),
+                 OMEGA_M * RHO_CRIT * box**3 / N**3 / 1e10, nfiles=3)
+    pos, vel = pos.astype(float), vel.astype(float)
+
+    k = np.fft.fftfreq(nmesh) * nmesh
+    kx, ky, kz = np.meshgrid(k, k, np.arange(nmesh // 2 + 1), indexing='ij')
+    bins = np.floor(np.sqrt(kx**2 + ky**2 + kz**2) - 1 + 0.5).astype(int).ravel()
+    weight = np.where((kz == 0) | (kz == nmesh // 2), 1, 2).ravel()
+    nk = 12
+    use = (bins >= 0) & (bins < nk)
+
+    def density(p):
+        out = 0
+        for shift in (0.0, 0.5):
+            y = p / box * nmesh + shift
+            c = np.floor(y).astype(int)
+            w, grid = y - c, np.zeros((nmesh,) * 3)
+            for d in np.ndindex(2, 2, 2):
+                np.add.at(grid, tuple(((c + d) % nmesh).T), np.prod(np.where(d, w, 1 - w), axis=1))
+            out = out + 0.5 * np.fft.rfftn(grid) * np.exp(2j * np.pi * shift * (kx + ky + kz) / nmesh)
+        return out / len(p) / (np.sinc(kx / nmesh) * np.sinc(ky / nmesh) * np.sinc(kz / nmesh))**2
+
+    def power(a, b):
+        return np.bincount(bins[use], (weight * (a * b.conj()).real.ravel())[use]) / np.bincount(
+            bins[use], weight[use]) * box**3
+
+    # A catalogue: np, M, pos, vel, vel_rms
+    nh = 300
+    hpos, hvel = rng.uniform(size=(nh, 3)) * box, 200 * rng.standard_normal((nh, 3))
+    hpos[:40] = centers * box
+    hnp = rng.permutation(np.arange(20, 20 + nh))
+    hmass = hnp * 1e11
+    np.savetxt(r.workdir / 'hs_halos.txt', np.column_stack([hnp, hmass, hpos, hvel, hvel]), fmt='%.12g', header='halos')
+
+    edges = [12.0, 13.0, 14.0]
+    base = {'snapshot_input': 'hs', 'pofk': False, 'shotnoise': True, 'shotnoise_nmesh': nmesh,
+            'shotnoise_density_assignment_method': 'CIC', 'halo_catalogue': 'hs_halos.txt', 'halopofk': True,
+            'halopofk_nmesh': nmesh, 'halopofk_density_assignment_method': 'CIC', 'halopofk_npart_min': [100],
+            'halopofk_number_density': [1e-4], 'haloprofile': True, 'haloprofile_log10mass_edges': edges,
+            'haloprofile_radius_unit': 'mpch', 'haloprofile_rmin': 0.3, 'haloprofile_rmax': 9.0, 'haloprofile_nbins': 6}
+    res = {}
+    for n in tasks:
+        code, out = r.run(f'hs_np{n}', {**base, 'output_folder': f'hs_np{n}'}, n)
+        if not check(code == 0, f'halo statistics on {n} task(s): runs'):
+            print(out[-3000:])
+            return
+        res[n] = [table(r.workdir / f'hs_np{n}' / f'{name}_z0.000.txt') for name in ('shotnoise', 'halopofk', 'haloprofile')]
+    noise, spectra, profiles = res[tasks[0]]
+    scale = noise[:, 2].max()
+    check(all(same(a, b, max(1e-6, ROUNDOFF), max(1e-9, ROUNDOFF) * scale) for n in tasks
+              for a, b in zip(res[n], res[tasks[0]])), f'halo statistics: the same on {tasks} tasks')
+
+    even = (i % 2 == 0).all(1)
+    parity, half = i.sum(1) % 2, (i // 2).sum(1) % 2
+    f, s = density(pos), density(pos[even])
+    a, b = density(pos[parity == 0]), density(pos[parity == 1])
+    sa, sb = density(pos[even & (half == 0)]), density(pos[even & (half == 1)])
+    expected = [power(f, f), power(s, s), power(s - f, s - f), power(sa - sb, sa - sb) / 4, power(a - b, a - b) / 4]
+    err = max(np.abs(noise[:nk, 2 + c] / e - 1).max() for c, e in enumerate(expected))
+    check(err < 1e-3, f'shotnoise: the spectra, the noise and the checkerboards are those of numpy ({err:.1e})')
+
+    err = 0.0
+    for c, keep in enumerate((hnp >= 100, hnp >= np.sort(hnp)[::-1][99])):  # 1e-4 (100 Mpc/h)^3 = 100 halos
+        h = density(hpos[keep])
+        phh, phm = power(h, h), power(h, f)
+        err = max(err, np.abs(spectra[:nk, 3 + 2 * c] + box**3 / keep.sum() - phh).max() / phh.max(),
+                  np.abs(spectra[:nk, 4 + 2 * c] - phm).max() / np.abs(phm).max())
+    check(err < 1e-3, f'halopofk: P_hh and P_hm of both samples are those of numpy ({err:.1e})')
+
+    rbins = 0.3 * (9.0 / 0.3)**(np.arange(7) / 6)
+    volume, err = 4 * np.pi / 3 * np.diff(rbins**3), 0.0
+    for m in range(2):
+        rows = profiles[profiles[:, 0] == m]
+        chosen = np.flatnonzero((np.log10(hmass) >= edges[m]) & (np.log10(hmass) < edges[m + 1]))
+        counts, vr, vt = np.zeros((len(chosen), 6)), [[] for _ in range(6)], [[] for _ in range(6)]
+        for j, h in enumerate(chosen):
+            d = (pos - hpos[h] + box / 2) % box - box / 2
+            q = np.sqrt((d**2).sum(1))
+            near = np.flatnonzero((q >= rbins[0]) & (q < rbins[-1]))
+            u = vel[near] - hvel[h]
+            ur = (u * d[near]).sum(1) / q[near]
+            ib = np.digitize(q[near], rbins) - 1
+            counts[j] = np.bincount(ib, minlength=6)
+            for c in range(6):
+                vr[c].append(ur[ib == c])
+                vt[c].append(((u**2).sum(1) - ur**2)[ib == c])
+        rho = counts / volume / (N**3 / box**3)
+        vr, vt = [np.concatenate(v) for v in vr], [np.concatenate(v) for v in vt]
+        for c, e, unit in ((3, rho.mean(0), rho.mean(0)), (4, rho.std(0) / np.sqrt(len(chosen) - 1), rho.mean(0)),
+                           (5, [v.mean() for v in vr], 300), (6, [v.std() for v in vr], 300),
+                           (7, [np.sqrt(v.mean() / 2) for v in vt], 300), (8, counts.sum(0), counts.sum(0))):
+            err = max(err, np.abs((rows[:, c] - e) / unit).max())
+    check(err < 2e-3, f'haloprofile: density, its error, velocities and counts are those of numpy ({err:.1e})')
+
+    fof = {**base, 'shotnoise': False, 'fof': True, 'fof_so_definitions': ['200m'], 'fof_buffer_length_mpch': 5.0,
+           'halopofk_mass_definition': 'so', 'haloprofile_mass_definition': 'so', 'haloprofile_radius_unit': 'r200m',
+           'halopofk_number_density': [2e-5], 'haloprofile_rmin': 0.1, 'haloprofile_rmax': 3.0,
+           'haloprofile_log10mass_edges': [13.0, 16.0]}
+    del fof['halo_catalogue']
+    n = tasks[-1]
+    code1, out = r.run('hs_fof', {**fof, 'output_folder': 'hs_fof'}, n)
+    code2, _ = r.run('hs_cat', {**fof, 'fof': False, 'halo_catalogue': 'hs_fof/halos_z0.000.txt', 'output_folder': 'hs_cat'}, n)
+    ok = check(code1 == 0 and code2 == 0, 'halo statistics: with fof = true, and from the catalogue it wrote')
+    if ok:
+        pair = [[table(r.workdir / d / f'{name}_z0.000.txt') for name in ('halopofk', 'haloprofile')] for d in ('hs_fof', 'hs_cat')]
+        # (the catalogue has 10 digits)
+        check(all(np.allclose(a, b, rtol=1e-4, atol=1e-4 * np.abs(a).max()) for a, b in zip(*pair)) and
+              pair[0][1][:, 3].max() > 200, 'halo statistics: the halos of fof and of its catalogue give the same')
+    code, out = r.run('hs_none', {**fof, 'fof': False, 'output_folder': 'hs_cat'}, n)
+    check(code not in (0, 'timeout') and 'halo_catalogue' in out, 'halo statistics: without halos stops with an error')
+    code, out = r.run('hs_dens', {**base, 'halopofk_number_density': [1.0], 'output_folder': 'hs_cat'}, n)
+    check(code not in (0, 'timeout') and 'needs' in out, 'halopofk: more halos than there are stops with an error')
 
 
 def read_gadget(files):
@@ -621,6 +751,7 @@ def main():
         print('scipy not available: skipping the comparison with the independent relaxed FoF')
 
     comparison_check(r, tasks)
+    halo_statistics_check(r, tasks)
     hybrid_bias_check(r, tasks)
 
     # Errors stop every task with a clear message

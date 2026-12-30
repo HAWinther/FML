@@ -11,7 +11,9 @@
 #include <FML/Analysis/Comparison.h>
 #include <FML/Analysis/CosmicWeb.h>
 #include <FML/Analysis/DTFE.h>
+#include <FML/Analysis/HaloStatistics.h>
 #include <FML/Analysis/Halos.h>
+#include <FML/Analysis/LatticeNoise.h>
 #include <FML/Analysis/HybridBias.h>
 #include <FML/Analysis/Images.h>
 #include <FML/Analysis/Minkowski.h>
@@ -188,6 +190,14 @@ namespace FML {
             bool fof{false};
             FML::ANALYSIS::HaloSettings fof_settings;
             std::vector<int> fof_count_npart;
+            // The halos for halopofk and haloprofile: a catalogue halos_z<z>.txt, or (empty) those of fof
+            std::string halo_catalogue;
+            bool halopofk{false};
+            FML::ANALYSIS::HaloPowerSpectrumSettings halopofk_settings;
+            bool haloprofile{false};
+            FML::ANALYSIS::HaloProfileSettings haloprofile_settings;
+            bool shotnoise{false};
+            FML::ANALYSIS::LatticeNoiseSettings shotnoise_settings;
             bool baryonification{false};
             FML::ANALYSIS::BaryonificationSettings baryonification_settings;
             double baryonification_baryon_fraction{0.157};
@@ -232,6 +242,13 @@ namespace FML {
                 get("fof", fof);
                 r.read(fof_settings);
                 get("fof_count_npart", fof_count_npart);
+                get("halo_catalogue", halo_catalogue);
+                get("halopofk", halopofk);
+                r.read(halopofk_settings);
+                get("haloprofile", haloprofile);
+                r.read(haloprofile_settings);
+                get("shotnoise", shotnoise);
+                r.read(shotnoise_settings);
                 get("baryonification", baryonification);
                 r.read(baryonification_settings);
                 get("baryonification_baryon_fraction", baryonification_baryon_fraction);
@@ -275,10 +292,11 @@ namespace FML {
                     throw std::runtime_error("cosmology_Omega_r must be >= 0");
                 if (not pofk and not pofk_multipole and not bispectrum and not compare and not hybridbias and
                     not cosmicweb and not minkowski and not fof and not voids and not spherical_voids and not zobov_voids and not dtfe and
-                    not baryonification and not images)
+                    not baryonification and not images and not halopofk and not haloprofile and not shotnoise)
                     throw std::runtime_error("Enable at least one analysis: pofk, pofk_multipole, bispectrum, compare, "
                                              "hybridbias, cosmicweb, minkowski, fof, baryonification, voids, "
-                                             "spherical_voids, zobov_voids, dtfe or images");
+                                             "spherical_voids, zobov_voids, dtfe, images, halopofk, haloprofile or "
+                                             "shotnoise");
                 if (pofk or baryonification)
                     pofk_settings.validate();
                 if (pofk_multipole)
@@ -295,6 +313,14 @@ namespace FML {
                     minkowski_settings.validate();
                 if (fof)
                     fof_settings.validate();
+                if ((halopofk or haloprofile) and not fof and halo_catalogue.empty())
+                    throw std::runtime_error("halopofk and haloprofile need fof = true or a halo_catalogue");
+                if (halopofk)
+                    halopofk_settings.validate();
+                if (haloprofile)
+                    haloprofile_settings.validate();
+                if (shotnoise)
+                    shotnoise_settings.validate();
                 if (baryonification) {
                     baryonification_settings.validate();
                     if (not(baryonification_baryon_fraction > 0.0 and baryonification_baryon_fraction < 1.0))
@@ -341,8 +367,13 @@ namespace FML {
                     classify_cosmic_web();
                 if (options.minkowski)
                     measure_minkowski_functionals();
+                if (options.shotnoise)
+                    measure_shotnoise();
                 if (options.fof)
                     find_halos();
+                if ((options.halopofk or options.haloprofile) and not options.halo_catalogue.empty())
+                    measure_halo_statistics(ANALYSIS::read_halo_points(options.halo_catalogue, context),
+                                            options.halo_catalogue);
                 if (options.voids)
                     find_voids();
                 if (options.spherical_voids)
@@ -724,6 +755,45 @@ namespace FML {
                     std::cout << "P_ell(k) written: " << filename << "\n";
             }
 
+            /// Halo spectra and profiles (FML/Analysis/HaloStatistics.h)
+            void measure_halo_statistics(const ANALYSIS::HaloPoints & points, const std::string & source) {
+                const std::string from = " of " + options.snapshot_input + ", halos: " + source + "\n";
+                if (options.halopofk) {
+                    const auto r = ANALYSIS::measure_halo_power_spectra(mpiparticles.get_particles_ptr(),
+                                                                        mpiparticles.get_npart(),
+                                                                        points,
+                                                                        options.halopofk_settings,
+                                                                        context);
+                    const auto filename = output_path("halopofk_z" + redshift_label() + ".txt");
+                    ANALYSIS::write_halo_power_spectra(filename, r, "# Halo power spectra" + from);
+                    if (FML::ThisTask == 0)
+                        std::cout << "Halo power spectra written: " << filename << "\n";
+                }
+                if (options.haloprofile) {
+                    const auto r = ANALYSIS::measure_halo_profiles(mpiparticles.get_particles_ptr(),
+                                                                   mpiparticles.get_npart(),
+                                                                   points,
+                                                                   options.haloprofile_settings,
+                                                                   context);
+                    const auto filename = output_path("haloprofile_z" + redshift_label() + ".txt");
+                    ANALYSIS::write_halo_profiles(filename, r, "# Halo profiles" + from);
+                    if (FML::ThisTask == 0)
+                        std::cout << "Halo profiles written: " << filename << "\n";
+                }
+            }
+
+            /// The shot noise of particles from a lattice (FML/Analysis/LatticeNoise.h)
+            void measure_shotnoise() {
+                const auto r = ANALYSIS::measure_lattice_noise(mpiparticles.get_particles_ptr(),
+                                                               mpiparticles.get_npart(),
+                                                               options.shotnoise_settings,
+                                                               context);
+                const auto filename = output_path("shotnoise_z" + redshift_label() + ".txt");
+                ANALYSIS::write_lattice_noise(filename, r, "# Shot noise of " + options.snapshot_input + "\n");
+                if (FML::ThisTask == 0)
+                    std::cout << "Shot noise written: " << filename << "\n";
+            }
+
             // Friends-of-Friends grouping follows Davis et al. (1985), doi:10.1086/163168.
             void find_halos() {
                 const auto catalogue = ANALYSIS::find_halos<3>(mpiparticles.get_particles_ptr(),
@@ -733,6 +803,8 @@ namespace FML {
                 ANALYSIS::write_halo_outputs<3>(options.output_folder, catalogue, options.fof_settings, context);
                 if (not options.fof_count_npart.empty())
                     write_halo_counts(catalogue);
+                if ((options.halopofk or options.haloprofile) and options.halo_catalogue.empty())
+                    measure_halo_statistics(ANALYSIS::halo_points(catalogue, context), "the FoF halos");
                 long long nhalos = (long long)catalogue.halos.size();
                 FML::SumOverTasks(&nhalos);
                 if (FML::ThisTask == 0)

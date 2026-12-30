@@ -227,11 +227,11 @@ namespace FML {
             }
 
             /// delta(k) of the particles shifted by -offset, window deconvolved. Collective
-            template <class P>
+            template <class P, class Settings>
             AnalysisGrid<3> shifted_density_fourier(P * part,
                                                     size_t npart,
                                                     const std::array<double, 3> & offset,
-                                                    const ComparisonSettings & settings,
+                                                    const Settings & settings,
                                                     double & shotnoise) {
                 std::vector<ComparisonParticle> copy(npart);
 #ifdef USE_OMP

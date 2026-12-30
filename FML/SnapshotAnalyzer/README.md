@@ -52,6 +52,18 @@ and output files as SimulationCode, so the two give the same result for the same
   `compare_particles = true` the displacements and velocities of the particles on common lattice points are compared
   (rms, largest difference, correlation; in the header of the file). See FML/Analysis/Comparison.h.
 - Halo counts above given particle numbers (`fof_count_npart`, `halo_counts_z<z>.txt`).
+- Halo power spectra (`halopofk = true`, `halopofk_z<z>.txt`): P_hh (1/n subtracted) and the cross spectrum P_hm with
+  the particles, for the halos with at least `halopofk_npart_min` particles and for the most massive ones with a number
+  density `halopofk_number_density` (e.g. for the bias at fixed abundance). See FML/Analysis/HaloStatistics.h.
+- Halo profiles (`haloprofile = true`, `haloprofile_z<z>.txt`): stacked in mass bins the density, its error from the
+  scatter between the halos, the mean radial velocity and the radial and tangential velocity dispersion. Radii in units
+  of the halo radius or in Mpc/h; around the SO centers if `fof_so_definitions` is set.
+  Both use the halos of `fof = true`, or of a catalogue written earlier (`halo_catalogue`): e.g. with
+  `particle_types = {3}` the neutrinos around the halos of the cold matter.
+- Shot noise of particles from a lattice (`shotnoise = true`, `shotnoise_z<z>.txt`): the noise of the sublattice of every
+  `shotnoise_step`-th particle, <|delta_sub - delta|^2>, and the estimate <|delta_A - delta_B|^2>/4 from the halves of a
+  checkerboard, for the sublattice and for all the particles. It is far below 1/n at early times. Not
+  for a glass, whose parts are noisy. See FML/Analysis/LatticeNoise.h.
 - Hybrid bias spectra (Modi, Chen & White 2020; Kokron et al. 2021): the 15 cross spectra P_ab(k) of the Lagrangian
   bias operators 1, delta_L, delta_L^2 - <delta_L^2>, s^2 - <s^2>, nabla^2 delta_L, evaluated on the particle lattice
   and advected with the particles (`hybridbias_z<z>.txt`, SimulationCode's columns plus `Plinear(k)`, the linear
@@ -234,6 +246,33 @@ fof_massfunction_Mmin = 1e10
 fof_massfunction_Mmax = 1e16
 fof_so_definitions = {} -- e.g. {"200m", "500c", "vir"}
 fof_count_npart = {} -- e.g. {50, 100}: also halo_counts_z<z>.txt, the number of halos with >= n particles
+
+halo_catalogue = "" -- halos_z<z>.txt for halopofk and haloprofile; empty: the halos of fof = true
+halopofk = false
+halopofk_nmesh = 256
+halopofk_interlacing = true
+halopofk_density_assignment_method = "PCS"
+halopofk_nbins = 0
+halopofk_log_binning = false
+halopofk_npart_min = {} -- e.g. {100, 300}
+halopofk_number_density = {} -- (h/Mpc)^3, e.g. {3e-4}
+halopofk_mass_definition = "fof" -- or "so": the mass for halopofk_number_density
+haloprofile = false
+haloprofile_log10mass_edges = {12, 13, 14, 15}
+haloprofile_mass_definition = "fof" -- or "so"
+haloprofile_radius_unit = "r200m" -- the radius of the halo (first SO definition), or "mpch"
+haloprofile_rmin = 0.05
+haloprofile_rmax = 4.0
+haloprofile_nbins = 20
+
+shotnoise = false
+shotnoise_nmesh = 256
+shotnoise_interlacing = true
+shotnoise_density_assignment_method = "PCS"
+shotnoise_nbins = 0
+shotnoise_log_binning = false
+shotnoise_step = 2
+shotnoise_id_tile = 0 -- as compare_id_tile
 fof_so_nmin_center = 20
 fof_so_grow_radius_factor = 2.0 -- SO spheres grown to this x 1.5 R_200m(FoF mass), doubled while above Delta; 0: the whole buffer
 fof_relaxed = false -- relaxed FoF instead (then fof_linking_length and fof_nmin_per_halo are not used)
