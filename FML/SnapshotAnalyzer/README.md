@@ -132,6 +132,11 @@ and output files as SimulationCode, so the two give the same result for the same
 - Position-only baryonification with M200c hosts around FoF halos and the FML finite-support profile transport:
   the host catalogue (`baryonification_z<z>.txt`), P(k) before and after (`pofk_baryonified_z<z>.txt`) and, with
   `baryonification_output_particles = true`, the corrected Gadget snapshot (`gadget_baryonified_z<z>.*`).
+- The Newtonian gauge (`newtonian_gauge = true`, `pofk_newtonian_gauge_z<z>.txt`): the particles (whose positions are
+  those of the N-body gauge) are moved to their positions in the Newtonian gauge; P(k) before, of the counts after, and
+  of the density in the Newtonian gauge, delta_counts + 3 Phi. Late times (radiation neglected in the displacement);
+  matters for k < 0.01 h/Mpc only. Not together with baryonification: both move the particles. See
+  FML/Analysis/NewtonianGauge.h.
 
 The files are written to `output_folder` with SimulationCode's names (z with three decimals). The reader currently
 loads Gadget binary and HDF5 snapshots.
@@ -322,6 +327,14 @@ dtfe_weighting = "volume" -- or "mass"
 dtfe_nsub = 2 -- samples per dimension for cell_average
 dtfe_nbins = 40 -- logarithmic k-bins of the spectra
 dtfe_write_fields = false
+
+newtonian_gauge = false
+newtonian_gauge_nmesh = 256
+newtonian_gauge_interlacing = true
+newtonian_gauge_density_assignment_method = "PCS"
+newtonian_gauge_nbins = 0
+newtonian_gauge_log_binning = false
+newtonian_gauge_growth_rate = 0.0 -- f = dlnD/dlna; 0: Omega_m(a)^0.55
 
 baryonification = false -- uses the pofk_* settings for P(k) before/after
 baryonification_baryon_fraction = 0.157 -- Omega_b / Omega_m; illustrative, set to the intended model value

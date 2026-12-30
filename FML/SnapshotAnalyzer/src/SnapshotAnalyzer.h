@@ -17,6 +17,7 @@
 #include <FML/Analysis/HybridBias.h>
 #include <FML/Analysis/Images.h>
 #include <FML/Analysis/Minkowski.h>
+#include <FML/Analysis/NewtonianGauge.h>
 #include <FML/Analysis/Output.h>
 #include <FML/Analysis/ParticleUtils.h>
 #include <FML/Analysis/PowerSpectrum.h>
@@ -198,6 +199,8 @@ namespace FML {
             FML::ANALYSIS::HaloProfileSettings haloprofile_settings;
             bool shotnoise{false};
             FML::ANALYSIS::LatticeNoiseSettings shotnoise_settings;
+            bool newtonian_gauge{false};
+            FML::ANALYSIS::NewtonianGaugeSettings newtonian_gauge_settings;
             bool baryonification{false};
             FML::ANALYSIS::BaryonificationSettings baryonification_settings;
             double baryonification_baryon_fraction{0.157};
@@ -249,6 +252,8 @@ namespace FML {
                 r.read(haloprofile_settings);
                 get("shotnoise", shotnoise);
                 r.read(shotnoise_settings);
+                get("newtonian_gauge", newtonian_gauge);
+                r.read(newtonian_gauge_settings);
                 get("baryonification", baryonification);
                 r.read(baryonification_settings);
                 get("baryonification_baryon_fraction", baryonification_baryon_fraction);
@@ -292,11 +297,12 @@ namespace FML {
                     throw std::runtime_error("cosmology_Omega_r must be >= 0");
                 if (not pofk and not pofk_multipole and not bispectrum and not compare and not hybridbias and
                     not cosmicweb and not minkowski and not fof and not voids and not spherical_voids and not zobov_voids and not dtfe and
-                    not baryonification and not images and not halopofk and not haloprofile and not shotnoise)
+                    not baryonification and not images and not halopofk and not haloprofile and not shotnoise and
+                    not newtonian_gauge)
                     throw std::runtime_error("Enable at least one analysis: pofk, pofk_multipole, bispectrum, compare, "
                                              "hybridbias, cosmicweb, minkowski, fof, baryonification, voids, "
-                                             "spherical_voids, zobov_voids, dtfe, images, halopofk, haloprofile or "
-                                             "shotnoise");
+                                             "spherical_voids, zobov_voids, dtfe, images, halopofk, haloprofile, "
+                                             "shotnoise or newtonian_gauge");
                 if (pofk or baryonification)
                     pofk_settings.validate();
                 if (pofk_multipole)
@@ -321,6 +327,10 @@ namespace FML {
                     haloprofile_settings.validate();
                 if (shotnoise)
                     shotnoise_settings.validate();
+                if (newtonian_gauge)
+                    newtonian_gauge_settings.validate();
+                if (newtonian_gauge and baryonification)
+                    throw std::runtime_error("newtonian_gauge and baryonification both move the particles: use one");
                 if (baryonification) {
                     baryonification_settings.validate();
                     if (not(baryonification_baryon_fraction > 0.0 and baryonification_baryon_fraction < 1.0))
@@ -384,7 +394,9 @@ namespace FML {
                     analyze_dtfe();
                 if (options.images)
                     make_images();
-                // Last: it moves the particles
+                // Last: they move the particles
+                if (options.newtonian_gauge)
+                    convert_to_newtonian_gauge();
                 if (options.baryonification)
                     baryonify_snapshot();
             }
@@ -792,6 +804,14 @@ namespace FML {
                 ANALYSIS::write_lattice_noise(filename, r, "# Shot noise of " + options.snapshot_input + "\n");
                 if (FML::ThisTask == 0)
                     std::cout << "Shot noise written: " << filename << "\n";
+            }
+
+            void convert_to_newtonian_gauge() {
+                const auto r = ANALYSIS::to_newtonian_gauge(mpiparticles, options.newtonian_gauge_settings, context);
+                const auto filename = output_path("pofk_newtonian_gauge_z" + redshift_label() + ".txt");
+                ANALYSIS::write_newtonian_gauge(filename, r, "# Newtonian gauge: " + options.snapshot_input + "\n");
+                if (FML::ThisTask == 0)
+                    std::cout << "P(k) in the Newtonian gauge written: " << filename << "\n";
             }
 
             // Friends-of-Friends grouping follows Davis et al. (1985), doi:10.1086/163168.

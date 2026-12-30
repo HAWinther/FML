@@ -19,6 +19,7 @@ a spherical hole of radius 15 Mpc/h (a void). Checks:
   - with an HDF5 build (and h5py): the same snapshot in HDF5 with per-particle masses gives the same results;
   - the shot noise of a lattice, halo power spectra and halo profiles against numpy (halo_statistics_check)
   - the same with SO masses, radii and overlap flags (so_statistics_check)
+  - the Newtonian-gauge positions and densities against linear theory (newtonian_gauge_check)
   - comparison with a reference snapshot (compare = true): spectra, 1 - r^2, lattice offsets and matched particles
     equal numpy's, for lattices of different size, offset and ID order;
   - errors stop every task with a clear message (no hang): old parameter names, a missing snapshot.
@@ -271,6 +272,43 @@ def comparison_check(r, tasks):
     check(code == 0 and '1-correlation = 0.0' not in bad.split('Velocity')[0], 'comparison: a wrong ID order is visible')
     code, out = r.run('cmp_noref', {**base, 'compare_reference_snapshot': 'nothing', 'output_folder': 'cmp_bad'}, tasks[-1])
     check(code not in (0, 'timeout') and 'nothing' in out, 'comparison: a missing reference stops with an error')
+
+
+def newtonian_gauge_check(r, tasks):
+    """newtonian_gauge: a lattice with small random displacements in a box near the horizon size, against linear theory"""
+    box, N, f = 8000.0, 32, 0.5
+    rng = np.random.default_rng(5)
+    i = np.stack(np.meshgrid(*[np.arange(N)] * 3, indexing='ij'), axis=-1).reshape(-1, 3)
+    k = np.stack(np.meshgrid(*[np.fft.fftfreq(N) * N] * 2, np.arange(N // 2 + 1), indexing='ij'))
+    k2 = (k**2).sum(0)
+    phi = np.fft.rfftn(rng.standard_normal((N,) * 3)) * ((k2 > 0) & (k2 < 40)) / np.maximum(k2, 1)
+    psi = np.stack([np.fft.irfftn(1j * k[c] * phi, (N,) * 3).ravel() for c in range(3)], axis=1)
+    pos = ((i + 0.5) / N + psi * 1e-3 / psi.std()) * box
+    write_gadget(str(r.workdir / 'ng'), pos.astype(np.float32), np.zeros((N**3, 3), np.float32),
+                 np.arange(N**3, dtype=np.uint32), OMEGA_M * RHO_CRIT * box**3 / N**3 / 1e10, box=box)
+    base = {'snapshot_input': 'ng', 'pofk': False, 'newtonian_gauge': True, 'newtonian_gauge_nmesh': 2 * N,
+            'newtonian_gauge_growth_rate': f}
+    res = {}
+    for n in tasks:
+        code, out = r.run(f'ng_np{n}', {**base, 'output_folder': f'ng_np{n}'}, n)
+        if not check(code == 0, f'newtonian_gauge on {n} task(s): runs'):
+            print(out[-3000:])
+            return
+        res[n] = table(r.workdir / f'ng_np{n}' / 'pofk_newtonian_gauge_z0.000.txt')[:5]
+    p = res[tasks[0]]
+    check(all(np.allclose(res[n], p, rtol=max(1e-5, ROUNDOFF)) for n in tasks), f'newtonian_gauge: the same on {tasks} tasks')
+    # The first bin holds |k| = 1, sqrt 2 (weights from the power of the modes)
+    q2 = (2 * np.pi / box * 2997.92458)**2
+    k2f, power = k2.ravel(), (np.abs(phi)**2 * k2**2 * np.where((k[2] == 0) | (k[2] == N // 2), 1, 2)).ravel()
+    b = np.floor(np.sqrt(k2f) - 1 + 0.5).astype(int)
+    for c, A, name in ((3, 4.5 * OMEGA_M + 3 * f, 'counts'), (4, 3 * f, 'density')):
+        err = 0.0
+        for j in range(5):
+            m = (b == j) & (k2f > 0)
+            err = max(err, abs(p[j, c] / p[j, 2] / ((power * (1 + A / q2 / np.maximum(k2f, 1))**2)[m].sum() / power[m].sum()) - 1))
+        check(err < 5e-3, f'newtonian_gauge: the {name} change as in linear theory ({err:.1e}; the change is {p[0, c] / p[0, 2] - 1:.2f})')
+    code, out = r.run('ng_both', {**base, 'baryonification': True, 'output_folder': 'ng_np1'}, 1)
+    check(code not in (0, 'timeout') and 'use one' in out, 'newtonian_gauge: with baryonification stops with an error')
 
 
 def halo_statistics_check(r, tasks):
@@ -876,6 +914,7 @@ def main():
     comparison_check(r, tasks)
     halo_statistics_check(r, tasks)
     so_statistics_check(r, tasks)
+    newtonian_gauge_check(r, tasks)
     hybrid_bias_check(r, tasks)
 
     # Errors stop every task with a clear message

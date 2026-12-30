@@ -5,6 +5,11 @@ The entries below are relative to upstream commit `f9f666a` (April 2026).
 
 ## [Unreleased]
 
+### `SnapshotAnalyzer`: the Newtonian gauge
+- `newtonian_gauge = true`: moves the particles from the coordinates of the simulation (N-body gauge) to those of the
+  Newtonian gauge and measures P(k) before and after (`FML/Analysis/NewtonianGauge.h`). Agrees with CLASS to 0.3% for
+  5e-4 < k < 2e-3 h/Mpc at z = 0, 1 and 3 (0.45% for the density at z = 0).
+
 ### SO halos: which of two halos on the same SO center is kept, `halopofk` at the SO centers
 - The SO sphere of a small FoF halo next to a big one can move to the center of the big one. Both then have the same SO
   mass and the one with the lower ID was kept (`so_overlap`), also if it was the small one. Now the one with more FoF
