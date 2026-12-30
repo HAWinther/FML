@@ -97,6 +97,10 @@ namespace SIMCODE {
             return "";
         }
 
+        /// The default of the solver parameter ncdm_fluid_k_min [1/Mpc] here (the solver's is 0, the fluid of CLASS): the
+        /// simulation uses the density of the massive neutrinos itself (IC, linear neutrinos), not only P_cb and P_m
+        constexpr double default_ncdm_fluid_k_min = 0.2;
+
         /// The settings of the solver: those of the .ini file r.filename (or the defaults) and of
         /// ic_internal_solver_parameters, with the cosmology of the simulation (its background parameters, model and
         /// model parameters, the primordial spectrum) and a k- and a-range that covers the request
@@ -106,13 +110,17 @@ namespace SIMCODE {
             if (r.model.empty())
                 throw std::invalid_argument("the cosmology_model has no model of the solver (Tabulated)");
             const std::string where = "ic_internal_solver_parameters";
+            bool default_fluid = true;
             for (const auto & e : FML::COSMOLOGY::ParameterFile::entries(r.filename, r.solver_parameters, where)) {
+                default_fluid = default_fluid and e.name != "ncdm_fluid_k_min";
                 const auto by = set_by_simulation(e.name, r.model);
                 if (not by.empty())
                     throw std::invalid_argument(e.where + ": the solver parameter " + e.name +
                                                 " is set by the simulation (" + by + "): remove it");
             }
             auto settings = FML::COSMOLOGY::ParameterFile::read(r.filename, r.solver_parameters, where);
+            if (default_fluid)
+                settings.pert.ncdm_fluid_k_min = default_ncdm_fluid_k_min / Mpc;
             const auto & b = r.background;
             auto & c = settings.cosmo;
             c.h = b.h;
@@ -446,7 +454,8 @@ namespace SIMCODE {
     //=============================================================================
     void write_internal_solver_defaults(std::ostream & os) {
         using FML::COSMOLOGY::ParameterFile::describe;
-        const auto defaults = FML::COSMOLOGY::ParameterFile::read("");
+        auto defaults = FML::COSMOLOGY::ParameterFile::read("");
+        defaults.pert.ncdm_fluid_k_min = default_ncdm_fluid_k_min / FML::COSMOLOGY::Constants::Mpc;
         std::vector<FML::COSMOLOGY::ParameterFile::Description> params;
         for (const auto & p : describe(defaults))
             if ((p.section == "Recombination" or p.section == "Background" or p.section == "Perturbations") and
@@ -457,7 +466,7 @@ namespace SIMCODE {
             w = std::max(w, p.name.size() + 3 + p.value.size());
         os << "# Settings of FML's Einstein-Boltzmann solver for SimulationCode (ic_type_of_input = \"internal\"):\n"
            << "#   ic_input_filename = \"internal_solver_default.ini\" (or a copy of it)\n"
-           << "# These are the solver's defaults (the same as ic_input_filename = \"\"): change the ones you need and "
+           << "# These are the defaults of the simulation (the solver's, but ncdm_fluid_k_min = 0.2; the same as ic_input_filename = \"\"): change the ones you need and "
               "remove\n"
            << "# the rest. ic_internal_solver_parameters = {\"name=value\", ...} in the parameter file is applied "
               "after this.\n"

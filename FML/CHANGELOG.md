@@ -5,6 +5,14 @@ The entries below are relative to upstream commit `f9f666a` (April 2026).
 
 ## [Unreleased]
 
+### Accurate density of the massive neutrinos: `ncdm_fluid_k_min`
+- `Cosmology`: the fluid approximation of the massive neutrinos (as CLASS, above k eta = `ncdm_fluid_trigger`) has the
+  adiabatic sound speed, which makes delta_nu up to a factor 2.7 too small at large k (P_cb and P_m are right to 0.5%).
+  `ncdm_fluid_k_min` > 0 keeps the full hierarchy below this k [1/Mpc] and uses a fluid with the sound speed of
+  free-streaming neutrinos above it. Default 0 in the solver (no change), 0.2 in `SimulationCode`, which uses delta_nu itself
+  (IC, linear neutrinos): its runs with massive neutrinos and `ic_type_of_input = "internal"` change.
+- Table of the accuracy against CLASS in `EinsteinBoltzmannSolver/OPTIONS.md`; checks in `test_massive_neutrinos`.
+
 ### Background: universes that recollapse in the future
 - A closed universe with dark energy that decays (w0wa with Omega_K < 0 and wa < 0) has E^2 < 0 after its turnaround. The
   times and distances are tabulated to a = e^5 (`SimulationCode`: a = 100), so this put nan in their splines and with it at

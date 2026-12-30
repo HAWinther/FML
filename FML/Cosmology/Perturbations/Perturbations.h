@@ -124,6 +124,10 @@ namespace FML::COSMOLOGY {
         int n_q_ncdm = 8;   // Momentum nodes (Gauss-Laguerre) for the massive neutrinos
         double ncdm_fluid_trigger = 31.0; // k eta above which the massive neutrinos are a fluid (CLASS default;
                                           // 1e30: always the full hierarchy, much slower)
+        double ncdm_fluid_k_min = 0.0;    // If > 0, accurate massive-neutrino densities (the fluid of CLASS has delta_ncdm up to
+                                          // a factor 2.7 too small; P_cb is right to 0.5%): the full hierarchy below this k
+                                          // [1/m] (the cost of a mode grows as k^2; 0.2/Mpc is good), the fluid with the
+                                          // free-streaming sound speed above
     };
 
     class Perturbations {

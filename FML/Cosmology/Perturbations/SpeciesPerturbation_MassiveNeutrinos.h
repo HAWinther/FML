@@ -24,6 +24,8 @@
 //   [theta/(ck)]' = -(1 - 3 c_a^2) theta/(ck) + (ck/Hp)[c_a^2 delta/(1 + w) - sigma + Psi]
 //   sigma' = -3 [2/3 - c_a^2 - pseudo_p/(3p) + c/(Hp eta)] sigma
 //            + (8/3) c_vis^2/(1 + w) s_2 (ck/Hp theta/(ck) + 6 Phi'),   c_vis^2 = 3 w c_a^2
+// (with ncdm_fluid_k_min > 0 the hierarchy is kept for k < ncdm_fluid_k_min, and the c_a^2 delta of the theta equation is
+// c_s^2 delta, free_streaming_sound_speed2)
 // with c_a^2 = w (5 - pseudo_p/p) / (3 (1 + w)) the adiabatic sound speed and pseudo_p the pseudo-pressure
 // (dp/dx = -(5p - pseudo_p)); delta p = c_a^2 delta rho. (As in the solver, the c/(Hp eta) term is the flat-space
 // one, also with curvature.)
@@ -107,6 +109,8 @@ namespace FML::COSMOLOGY::PERTURBATIONS {
         std::vector<double> switch_points(double k) const override {
             const auto & s = ctx.settings;
             const double trig = s.ncdm_fluid_trigger;
+            if (k < s.ncdm_fluid_k_min)
+                return {};
             if (k * ctx.eta(s.x_end) <= trig)
                 return {};
             if (k * ctx.eta(s.x_start) >= trig)
@@ -131,7 +135,26 @@ namespace FML::COSMOLOGY::PERTURBATIONS {
             return sum != 0.0 ? 3.0 * (fd.I_rho(M) + fd.I_p(M)) / sum : 1.0;
         }
 
-        enum { M_, C_, RHO, P_, W, CA2, PSEUDO, SCALE, N_CACHE };
+        /// The sound speed^2 of the fluid (ncdm_fluid_k_min > 0) that gives it the density of free-streaming neutrinos.
+        /// In a static potential Psi_0 = (eps/q)^2 dlnf0/dlnq Psi, so delta rho = -(rho + p) Psi / c_s^2 with
+        ///   c_s^2 = (I_rho + I_p) / sum_i w_i eps_i^3 (-dlnf0_i):   1/3 if relativistic, 1 / <1/v^2> = 2.60 / M^2 if not
+        /// (the adiabatic c_a^2 -> 7.19 / M^2 makes delta_nu a factor 0.36 too small at large k). The potential grows, and
+        /// the neutrinos lag behind: delta_nu / delta_cb = (1 + k/k_fs)^-2 instead of (k_fs/k)^2 (Ringwald & Wong 2004),
+        /// with k_fs^2 = (3/2) Omega_cb(a) (a H / c_s)^2, hence the factor (1 + k_fs/k)^2. Against the full hierarchy
+        /// delta_nu is within ~6% for k > 0.2/Mpc and z <= 1 (0.03 and 0.13 eV; 0.3 eV: 7-19% too small at 0.2-0.3/Mpc). It
+        /// is too small at k < k_fs: use the hierarchy there
+        double free_streaming_sound_speed2(const ModeAtX & b, double M) const {
+            double sum = 0.0;
+            for (int i = 0; i < nq; i++)
+                sum += wq[i] * std::pow(q[i] * q[i] + M * M, 1.5) * (-dlnf0[i]);
+            const auto & fd = BACKGROUND::FermiDiracIntegrals::get();
+            const double cs2 = (fd.I_rho(M) + fd.I_p(M)) / sum;
+            const double rho_cb = b.H0a2 * ctx.background.rho(BACKGROUND::Component::CDM, b.x) + b.H0a2_rho_b;
+            const double kfs_over_k = std::sqrt(1.5 * rho_cb / cs2) / (b.Hp * b.ckH);
+            return cs2 * (1.0 + kfs_over_k) * (1.0 + kfs_over_k);
+        }
+
+        enum { M_, C_, RHO, P_, W, CA2, PSEUDO, SCALE, CS2, N_CACHE };
         int cache_size() const override { return N_CACHE; }
         void update_cache(const ModeAtX & b, double * cc) const override {
             const double x = b.x;
@@ -144,6 +167,7 @@ namespace FML::COSMOLOGY::PERTURBATIONS {
             cc[PSEUDO] = species.pseudo_p(x) / p;
             cc[CA2] = cc[W] / (3.0 * (1.0 + cc[W])) * (5.0 - cc[PSEUDO]);
             cc[SCALE] = source_scale(cc[M_]);
+            cc[CS2] = ctx.settings.ncdm_fluid_k_min > 0.0 ? free_streaming_sound_speed2(b, cc[M_]) : cc[CA2];
         }
 
         void initial_conditions(const ModeAtX & b, const InitialData & ic, double * y) const override {
@@ -198,7 +222,7 @@ namespace FML::COSMOLOGY::PERTURBATIONS {
             if (mode == 1) {
                 const double w = cc[W], ca2 = cc[CA2], cvis2 = 3.0 * w * ca2;
                 dP[0] = -(1.0 + w) * (b.ckH * P[1] + 3.0 * dPhi) - 3.0 * (ca2 - w) * P[0];
-                dP[1] = -(1.0 - 3.0 * ca2) * P[1] + b.ckH * (ca2 * P[0] / (1.0 + w) - P[2] + Psi);
+                dP[1] = -(1.0 - 3.0 * ca2) * P[1] + b.ckH * (cc[CS2] * P[0] / (1.0 + w) - P[2] + Psi);
                 dP[2] = -3.0 * (2.0 / 3.0 - ca2 - cc[PSEUDO] / 3.0 + FML::UTILS::SI::c / (b.Hp * b.eta)) * P[2] +
                         8.0 / 3.0 * cvis2 / (1.0 + w) * s2 * (b.ckH * P[1] + 6.0 * dPhi);
                 return;

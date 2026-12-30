@@ -215,6 +215,20 @@ int main() {
             err = std::max(err, std::fabs(m3.pert.get_Phi(0.0, k) / m3h.pert.get_Phi(0.0, k) - 1.0));
         check_close(err, 0.0, 3e-3, "m_nu = 0.3 eV: fluid approximation vs hierarchy, Phi today");
 
+        // ncdm_fluid_k_min: the hierarchy below it, the fluid with the free-streaming sound speed above it. The density of
+        // the neutrinos below the free-streaming scale. 0.3 eV is a hard case, k_fs is close to k: 10% off at z = 0 (the
+        // fluid of CLASS: 25%); for 0.03-0.13 eV it is ~5%
+        PerturbationOptions oa = o;
+        oa.ncdm_fluid_k_min = 0.01 / Mpc; // between the second and the third mode
+        Run m3a(p3, oa);
+        for (double x : {0.0, -std::log(2.0)}) {
+            const std::string at = x == 0.0 ? ", z = 0" : ", z = 1";
+            check_rel(m3a.pert.get_delta_ncdm(x, ks[1]), m3h.pert.get_delta_ncdm(x, ks[1]), 1e-5,
+                      "ncdm_fluid_k_min: hierarchy below it" + at);
+            check_rel(m3a.pert.get_delta_ncdm(x, ks.back()), m3h.pert.get_delta_ncdm(x, ks.back()), 0.12,
+                      "ncdm_fluid_k_min: delta_ncdm at k = 0.3/Mpc vs hierarchy" + at);
+        }
+
         // Free streaming: neutrinos cluster like CDM on large scales but not below the free-streaming scale
         const double kl = ks.front(), kh = ks.back();
         check_rel(m3.pert.get_delta_ncdm(0.0, kl),

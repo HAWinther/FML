@@ -81,6 +81,27 @@ from the pivot mass (10⁻²⁶ eV) it can fail (the run then suggests the basic
 table equals AxionHMcode's total/linear total for the same input; for m = 10⁻²² eV (CDM-like) P_NL/P_L is within ~5%
 of HMcode-2020 for ΛCDM up to k = 0.6 h/Mpc.
 
+## Density of the massive neutrinos
+
+By default massive neutrinos become a fluid at k η = `ncdm_fluid_trigger`, as in CLASS. P_cb and P_m are then right to
+0.5%, but δ_ν is too small: its sound speed is the adiabatic one, and δ_ν → 0.36 of the free-streaming solution at large
+k. `ncdm_fluid_k_min = 0.2` keeps the full hierarchy for k < 0.2/Mpc and uses, above it, a fluid with the sound speed of
+free-streaming neutrinos, (1 + k_fs/k)² (ρ + p) / (C Σ w ε³ |dln f₀/dln q|). δ_ν/δ_cdm relative to CLASS without the fluid
+(`l_max_ncdm = 60`), three neutrinos of 0.0335 / 0.133 eV:
+
+| k [1/Mpc] | z = 0, default | z = 0, `ncdm_fluid_k_min = 0.2` | z = 1, default | z = 1, `ncdm_fluid_k_min = 0.2` |
+|---|---|---|---|---|
+| 0.02 | 0.85 / 1.03 | 1.00 / 1.00 | 0.79 / 1.02 | 0.99 / 1.00 |
+| 0.12 | 0.53 / 0.77 | 1.00 / 1.00 | 0.47 / 0.69 | 1.00 / 1.00 |
+| 0.4 | 0.42 / 0.55 | 1.05 / 1.04 | 0.40 / 0.49 | 1.01 / 1.03 |
+| 2 | 0.37 / 0.40 | 0.99 / 1.02 | 0.36 / 0.38 | 0.98 / 1.00 |
+
+One species of 0.3 eV is harder (k_fs is larger): 14–19% too small at k = 0.2/Mpc, 12% at 0.3/Mpc (z = 0; default: 17%
+and 25%); use `ncdm_fluid_k_min = 0.3` or more if that matters. At z = 19 the fluid part is still ~27% too small for 0.0335 eV (default: 57%) and 2–6% for 0.133 eV. The run time is the
+same within a few percent; a mode of the full hierarchy costs ∝ k² (0.6 s at 0.07/Mpc, 7 s at 0.27/Mpc, 42 s at 0.67/Mpc),
+so do not use a much larger value (or `ncdm_fluid_trigger = 1e30` with a large `pert_k_max`). Below ~0.1/Mpc the corrected
+fluid is worse than the default one: do not use a much smaller value either. SimulationCode uses 0.2 by default.
+
 ## Tensor modes
 
 `r = 0.05` (tensor-to-scalar ratio at `k_pivot`) adds gravitational waves; the tilt is

@@ -118,7 +118,7 @@ remains supported without a Boltzmann solve.
     | `alpha_s` | 0 (the primordial spectrum of the simulation has no running): an error if given |
     | `pert_k_min`, `pert_k_max`, `pert_n_k`, `pert_dk_max` | The k-grid below, set from the IC grid: an error if given |
     | Recombination and reionization (`Yp`, `Yp_bbn`, `reionization`, `z_reion`, `recombination`, `rec_*`, ...) | Yours |
-    | Precision (`precision = fast`, `ode_abserr`, `ode_relerr`, `lmax`, `lmax_nu`, `lmax_ncdm`, `n_q_ncdm`, `ncdm_fluid_trigger`, `tc_*`, `method_*`, `pert_x_start`, `pert_n_x_*`, `bg_*`, ...) | Yours (`bg_x_end` is raised past the last output if needed) |
+    | Precision (`precision = fast`, `ode_abserr`, `ode_relerr`, `lmax`, `lmax_nu`, `lmax_ncdm`, `n_q_ncdm`, `ncdm_fluid_trigger`, `ncdm_fluid_k_min` (0.2 here, 0 in the solver: accurate δ_ν, see `Cosmology/EinsteinBoltzmannSolver/OPTIONS.md`), `tc_*`, `method_*`, `pert_x_start`, `pert_n_x_*`, `bg_*`, ...) | Yours (`bg_x_end` is raised past the last output if needed) |
     | Isocurvature (`f_cdi`, ...) | An error when the solver starts (adiabatic IC only) |
     | Tensors, line of sight, lensing, outputs (`r`, `lensing`, `ells`, `los_*`, `output_dir`, `write_*`, ...) | Accepted but unused (only the perturbations are solved) |
 

@@ -34,6 +34,7 @@ namespace FML::COSMOLOGY {
         settings.lmax_ncdm = options.lmax_ncdm;
         settings.n_q_ncdm = options.n_q_ncdm;
         settings.ncdm_fluid_trigger = options.ncdm_fluid_trigger;
+        settings.ncdm_fluid_k_min = options.ncdm_fluid_k_min;
         settings.x_start = options.x_start;
         settings.x_end = options.x_end;
         ctx = std::make_unique<PERTURBATIONS::PerturbationContext>(cosmo.background(), settings);

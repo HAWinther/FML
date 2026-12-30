@@ -474,6 +474,12 @@ namespace FML::COSMOLOGY {
                   "ncdm_fluid_trigger",
                   "k eta above which massive neutrinos are a fluid (1e30 = never)",
                   REF(double, pert.ncdm_fluid_trigger)),
+                D("Perturbations",
+                  "ncdm_fluid_k_min",
+                  "if > 0, accurate massive-neutrino densities: full hierarchy below this k [1/Mpc] (cost of a mode ~ k^2; 0.2 is "
+                  "good), fluid with the free-streaming sound speed above",
+                  REF(double, pert.ncdm_fluid_k_min),
+                  1.0 / Mpc),
                 D("Perturbations", "tc_tau_min", "end tight coupling when |tau'| < this", REF(double, pert.tc_tau_min)),
                 D("Perturbations",
                   "tc_k_over_tau",

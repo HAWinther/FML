@@ -100,6 +100,7 @@ namespace FML::COSMOLOGY::PERTURBATIONS {
         int lmax_ncdm = 17;               ///< Highest massive-neutrino multipole (CLASS default 17)
         int n_q_ncdm = 8;                 ///< Momentum nodes (Gauss-Laguerre) for the massive neutrinos
         double ncdm_fluid_trigger = 31.0; ///< k eta above which the massive neutrinos are a fluid (CLASS default)
+        double ncdm_fluid_k_min = 0.0;    ///< If > 0: hierarchy below this k [1/m], corrected fluid above
         double x_start = -18.0;           ///< The range the perturbations are integrated on (where the switch points
         double x_end = 0.0;               ///< of the species are searched)
     };
