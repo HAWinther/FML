@@ -199,7 +199,8 @@ std::pair<double, double> compare(const std::string & model,
     std::ostringstream label;
     label << model;
     for (const auto & [key, v] : mp)
-        label << " " << key << "=" << v;
+        if (key != "w0wa_perturbations") // (newer than the table, which has smooth dark energy)
+            label << " " << key << "=" << v;
     label << " m_nu=" << (p.m_nu_eV.empty() ? 0.0 : p.m_nu_eV[0]);
     if (p.Omega_k != 0.0)
         label << " Omega_k=" << p.Omega_k;
@@ -783,8 +784,9 @@ int main() {
     run("lcdm", planck(0.0), {});
     run("jbd", planck(0.06), {{"bd_omega", 100.0}}, true, 1e-6);
     run("jbd", planck(0.1), {{"bd_omega", 1000.0}}, true, 1e-6);
-    run("w0wa", planck(0.06, 0.02), {{"w0", -0.9}, {"wa", 0.1}});
-    run("w0wa", planck(0.1, -0.02), {{"w0", -1.05}, {"wa", 0.2}});
+    // (the solver had smooth dark energy; PPF and the fluid: EinsteinBoltzmannSolver/tests/test_w0wa.cpp)
+    run("w0wa", planck(0.06, 0.02), {{"w0", -0.9}, {"wa", 0.1}, {"w0wa_perturbations", 0.0}});
+    run("w0wa", planck(0.1, -0.02), {{"w0", -1.05}, {"wa", 0.2}, {"w0wa_perturbations", 0.0}});
     run("musigma", planck(0.06), {{"mu0", 0.3}, {"Sigma0", 0.1}});
     run("musigma", planck(0.1), {{"mu0", -0.2}, {"Sigma0", 0.3}});
     run("dgp", planck(0.06), {{"Omega_rc", 0.25}});

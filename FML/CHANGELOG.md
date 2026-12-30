@@ -5,6 +5,23 @@ The entries below are relative to upstream commit `f9f666a` (April 2026).
 
 ## [Unreleased]
 
+### `w0wa`: dark-energy perturbations (default changed: PPF)
+- `Cosmology`: the model `w0wa` had smooth dark energy. `w0wa_perturbations = 1` (new default): PPF (Hu 2008,
+  arXiv:0801.2433; Fang, Hu & Lewis 2008, arXiv:0808.3125; f_zeta = 0, c_Gamma = 0.4 c_s as CAMB), for any w(a), also
+  crossing -1; `= 2`: a fluid (an error if w reaches -1); `= 0`: smooth, the old results. `w0wa_cs2` (1): the rest-frame
+  sound speed squared. Outputs `delta_de` and `q_de` (PPF) or `v_de` (fluid). w0 = -1, wa = 0 is LCDM to the last digit.
+- P(k)/P_LCDM at z = 0 for k = 2e-4 to 1e-2/Mpc within 5e-5 of CAMB 2 (PPF, also crossing -1; fluid, also cs2 = 0.1), TT within
+  ~3e-4. Smooth dark energy was off by tens of % at k = 2e-4 h/Mpc, 0.2 - 0.5% at 1e-3 and ~0.5% in TT at ell = 2; nothing
+  changes for k > 0.05/Mpc (3e-9).
+- Everything that uses the solver's `w0wa` gets it: `CosmologyFitting` and the internal transfer functions of
+  `SimulationCode`, where the options are `cosmology_w0wa_perturbations` (0 for the old ones) and `cosmology_w0wa_cs2`
+  (new parameters: with w0waCDM parameter files without default values need them, and `tables` made before for w0waCDM
+  must be made again). The N-body gauge source includes the dark energy.
+- `tests/test_w0wa` (30): CAMB, LCDM limit, constant-w fluid = `dark_scattering` with ds_xi = 0 (4e-14), the Poisson and
+  momentum constraints (< 1e-6, with curvature and massive neutrinos), the N-body gauge growth, errors.
+- Known, not new: with Omega_K < 0 and wa < 0 the solver stops with an ODE error, as the background is tabulated to
+  a = e^5, after the recollapse, and the conformal time is then nan everywhere.
+
 ### BullFrog converged to a wrong answer with massive neutrinos and DGP-type models
 - `SimulationCode`: the kick of BullFrog is built from D1 and D2 and assumes that both have the same source. With massive
   neutrinos (1 - f_nu at second order, ~1 for the large-scale D1) and a nonlinear 2LPT source (DGP, Galileons,

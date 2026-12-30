@@ -88,7 +88,7 @@ The implementation includes:
 
 Auxiliary collapse/concentration growth excludes radiation and treats neutrinos as matter, as in
 HMcode. Actual linear spectra are evaluated separately at every requested time and retain
-scale-dependent growth. The supported backgrounds are `lcdm` and smooth `w0wa` (including
+scale-dependent growth. The supported backgrounds are `lcdm` and `w0wa` (including
 curvature). Other models are rejected: replacing the linear spectrum does not specify screening,
 interactions, axion profiles or other nonlinear physics. The baryonic-feedback variant
 `HMcode2020_feedback` is not included.

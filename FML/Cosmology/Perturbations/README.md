@@ -58,13 +58,14 @@ Presets.h                    the model registry (built on the background registr
 ```
 
 Baryons and photons are not species here: they are coupled by Thomson scattering and stay in the solver's core.
-Smooth species (Lambda, w0wa dark energy) get no perturbations; a species whose perturbations belong to another block
+Smooth species (Lambda) get no perturbations; w0wa dark energy has them from the field equations by default (PPF,
+PerturbedFieldEquation_PPFDarkEnergy.h, which needs the momentum of all other species), or as a species (fluid); a species whose perturbations belong to another block
 (the CDM of dark scattering, coupled quintessence and IDE) is skipped by StandardSpeciesPerturbations. A species object
 is shared by all modes and threads (no per-mode state); the model keeps typed pointers to the background objects it
 needs, found once at construction (nothing is looked up or cast when the equations are evaluated). The perturbation-only
 parameters (mu0, Sigma0, fR0, fR_n, sym_*, dil_*, mb_*, hd_* but hd_w0/hd_wa, ds_xi, ds_cs2, ide_cs2, ide_stability_check) are listed
-(with defaults and descriptions) in the registry of Presets.h, the others in the background registry; the solver's checks and warnings come with the models (w0wa: no dark-energy
-perturbations, warned once per process; dgp: Omega_Lambda < 0 warned; musigma, fr, symmetron, dilaton, mbeta: flat,
+(with defaults and descriptions) in the registry of Presets.h, the others in the background registry; the solver's checks and warnings come with the models (w0wa: w0wa_perturbations = 0,
+no dark-energy perturbations, warned once per process, and the fluid with w reaching -1 is an error; dgp: Omega_Lambda < 0 warned; musigma, fr, symmetron, dilaton, mbeta: flat,
 dark energy,
 1 + 2 Sigma0 - mu0 >= 0; horndeski: flat, ghost / gradient / stiffness checks, D = 0 with alpha_M rejected; IDE: the
 doom factor; dark scattering: w != -1, cs2 > 0, xi >= 0).

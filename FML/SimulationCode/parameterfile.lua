@@ -84,6 +84,10 @@ cosmology_kpivot_mpc = 0.05
 if cosmology_model == "w0waCDM" then 
   cosmology_w0 = -1.0
   cosmology_wa = 0.0
+  -- Dark-energy perturbations (only for ic_type_of_input = "internal"): 1 PPF, 2 fluid (w must not reach -1), 0 none,
+  -- and the rest-frame sound speed squared
+  cosmology_w0wa_perturbations = 1
+  cosmology_w0wa_cs2 = 1.0
 end
 
 -- Quintessence

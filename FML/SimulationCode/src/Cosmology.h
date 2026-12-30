@@ -34,7 +34,8 @@
 ///
 /// The model is selected by cosmology_model and built from the background registry:
 ///   LCDM          -> lcdm
-///   w0waCDM       -> w0wa (cosmology_w0, cosmology_wa)
+///   w0waCDM       -> w0wa (cosmology_w0, cosmology_wa; cosmology_w0wa_perturbations, _cs2 only for the internal
+///                    Einstein-Boltzmann solver)
 ///   DGP           -> dgp on the self-accelerating branch (cosmology_dgp_OmegaRC; Lambda from E(0) = 1, with a
 ///                    warning if it is not zero)
 ///   JBD           -> jbd (cosmology_JBD_wBD, _GeffG_today, _density_parameter_definition)
@@ -118,7 +119,8 @@ class Cosmology {
         std::vector<double> neutrino_masses_eV;
         double JBD_wBD, JBD_GeffG_today;
         std::string JBD_density_parameter_definition;
-        double w0, wa;
+        double w0, wa, w0wa_cs2;
+        int w0wa_perturbations;
         std::string quintessence_potential;
         double quintessence_phi_ini, quintessence_dphidlna_ini, quintessence_lambda, quintessence_alpha, quintessence_f,
             quintessence_mu, quintessence_p;
@@ -167,6 +169,16 @@ class Cosmology {
             f.for_cosmology({"w0waCDM"}, [&]() {
                 f.required("cosmology_w0", w0, -1.0, "Dark energy equation of state w(a) = w0 + wa(1-a): w0");
                 f.required("cosmology_wa", wa, 0.0, "Dark energy equation of state w(a) = w0 + wa(1-a): wa");
+                f.optional("cosmology_w0wa_perturbations",
+                           w0wa_perturbations,
+                           1,
+                           "The dark-energy perturbations: 1 PPF (any w(a)), 2 fluid (w must not reach -1), 0 none "
+                           "(smooth) (only for the IC and the N-body gauge source from the internal Einstein-Boltzmann "
+                           "solver)");
+                f.optional("cosmology_w0wa_cs2",
+                           w0wa_cs2,
+                           1.0,
+                           "The rest-frame sound speed squared of the dark energy (as cosmology_w0wa_perturbations)");
             });
             f.for_cosmology({"Quintessence"}, [&]() {
                 f.required("cosmology_quintessence_potential",
@@ -778,7 +790,15 @@ class Cosmology {
         registry_name = "w0wa";
         w0 = settings.w0;
         wa = settings.wa;
-        model_parameters = {{"w0", w0}, {"wa", wa}};
+        // (the perturbations: only for the internal Einstein-Boltzmann solver)
+        const int perturbations = settings.w0wa_perturbations;
+        const double cs2 = settings.w0wa_cs2;
+        if (perturbations < 0 or perturbations > 2)
+            throw std::runtime_error("w0waCDM: cosmology_w0wa_perturbations must be 0 (none), 1 (PPF) or 2 (fluid)");
+        if (not(cs2 > 0.0))
+            throw std::runtime_error("w0waCDM: need cosmology_w0wa_cs2 > 0");
+        model_parameters = {
+            {"w0", w0}, {"wa", wa}, {"w0wa_perturbations", double(perturbations)}, {"w0wa_cs2", cs2}};
     }
     void read_dark_scattering() {
         registry_name = "dark_scattering";

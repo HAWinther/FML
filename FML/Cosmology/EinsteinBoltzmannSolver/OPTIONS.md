@@ -16,7 +16,7 @@ table, the CLASS default; 2e-5 from CLASS, which uses ΔN = N_eff − 3.046 with
 
 `nonlinear = halofit_bird` adds the updated Bird massive-neutrino correction; `nonlinear = hmcode2020`
 selects gravity-only HMcode-2020 with cold-matter variances, neutrinos and BAO damping. Both use the same
-nonlinear output and lensing paths. HMcode-2020 supports `lcdm` and smooth `w0wa` backgrounds (with curvature)
+nonlinear output and lensing paths. HMcode-2020 supports `lcdm` and `w0wa` backgrounds (with curvature)
 and rejects other models. `nonlinear = hmcode2016` selects HMcode-2016 (as CAMB `mead2016`, same backgrounds;
 the general halo model in `FML/HaloModel`); its baryonic feedback is set by `hmcode2016_A` (halo concentration
 amplitude, 3.13 = dark matter only) and `hmcode2016_eta0` (bloating η = η_0 − 0.3σ_8(z), 0.603), as CAMB's

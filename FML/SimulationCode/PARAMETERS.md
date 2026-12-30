@@ -41,6 +41,8 @@ Parameters marked *optional* take the default value if they are not in the param
 | `cosmology_JBD_density_parameter_definition` | string | `"hi-class"` | cosmology_model = JBD | Definition of the density parameters Omega = 8pi G_* rho / 3H0^2 (which G_* to use). Options: `Gbare`, `Gnewton`, `Gtoday`, `hi-class` |
 | `cosmology_w0` | double | *required* | cosmology_model = w0waCDM | Dark energy equation of state w(a) = w0 + wa(1-a): w0 |
 | `cosmology_wa` | double | *required* | cosmology_model = w0waCDM | Dark energy equation of state w(a) = w0 + wa(1-a): wa |
+| `cosmology_w0wa_perturbations` | int | `1` | cosmology_model = w0waCDM | The dark-energy perturbations: 1 PPF (any w(a)), 2 fluid (w must not reach -1), 0 none (smooth) (only for the IC and the N-body gauge source from the internal Einstein-Boltzmann solver) |
+| `cosmology_w0wa_cs2` | double | `1` | cosmology_model = w0waCDM | The rest-frame sound speed squared of the dark energy (as cosmology_w0wa_perturbations) |
 | `cosmology_quintessence_potential` | string | *required* | cosmology_model = Quintessence | The potential V = V0 u(phi), phi in units of Mpl: exponential u = exp(-lambda phi), inverse_power_law u = phi^-alpha, pngb u = 1 + cos(phi/f), hilltop u = (1 - (phi/mu)^p)^2. V0 is found so that OmegaDE today = 1 - OmegaM - OmegaR - OmegaK. Options: `exponential`, `inverse_power_law`, `pngb`, `hilltop` |
 | `cosmology_quintessence_phi_ini` | double | `0` | cosmology_model = Quintessence | The initial value of the field (units of Mpl; deep in the radiation era) |
 | `cosmology_quintessence_dphidlna_ini` | double | `0` | cosmology_model = Quintessence | The initial dphi/dlna (0: frozen) |

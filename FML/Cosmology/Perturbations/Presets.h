@@ -9,7 +9,7 @@
 // (here), each listed once with its default and description (model_parameters(name); parameter files, --write-defaults
 // of the Einstein-Boltzmann solver):
 //   lcdm                                   PerturbationModel_LCDM.h
-//   w0wa                                   PerturbationModel_w0wa.h                  (smooth dark energy, warns)
+//   w0wa                                   PerturbationModel_w0wa.h                  (dark energy: PPF, fluid or smooth)
 //   musigma                                PerturbationModel_MuSigma.h               mu0, Sigma0
 //   dgp                                    PerturbationModel_DGP.h
 //   fr                                     PerturbationModel_HuSawicky.h             fR0, fR_n
@@ -109,9 +109,17 @@ namespace FML::COSMOLOGY::PERTURBATIONS {
              {},
              [](BG bg, M) { return std::make_shared<const PerturbationModel_LCDM>(std::move(bg)); }},
             {"w0wa",
-             "dark energy with w(a) = w0 + wa (1 - a), smooth (no perturbations: for background data); GR",
-             {},
-             [](BG bg, M) { return std::make_shared<const PerturbationModel_w0wa>(std::move(bg)); }},
+             "dark energy with w(a) = w0 + wa (1 - a), with its perturbations (PPF: w may cross -1); GR",
+             {{"w0wa_perturbations",
+               1.0,
+               "dark-energy perturbations: 1 PPF (any w(a)), 2 fluid (w must not cross -1), 0 none (smooth)"},
+              {"w0wa_cs2", 1.0, "rest-frame sound speed squared of the dark energy"}},
+             [](BG bg, M m) {
+                 return std::make_shared<const PerturbationModel_w0wa>(
+                     std::move(bg),
+                     PerturbationModel_w0wa::perturbations_from_parameter(m.at("w0wa_perturbations")),
+                     m.at("w0wa_cs2"));
+             }},
             {"musigma",
              "LCDM background, perturbations with mu(a), Sigma(a) of Planck/DES (flat)",
              {{"mu0", 0.0, "mu = 1 + mu0 Omega_DE(a)/Omega_DE,0: modified growth (Psi)"},

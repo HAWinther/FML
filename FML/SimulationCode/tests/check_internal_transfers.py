@@ -68,6 +68,7 @@ run("solver_ini_cosmology", solver=ini + "h=.7\n", error="solver parameter h is 
 run("solver_parameters_k", {"ic_internal_solver_parameters": ["pert_k_max=1"]},
     error="solver parameter pert_k_max is set by the simulation")
 run("solver_parameters_model", {"cosmology_model": "w0waCDM", "cosmology_w0": -0.9, "cosmology_wa": 0.1,
+                                "cosmology_w0wa_perturbations": 1, "cosmology_w0wa_cs2": 1.0,
                                 "ic_internal_solver_parameters": ["w0=-0.8"]},
     error="solver parameter w0 is set by the simulation (the parameters of cosmology_model)")
 run("solver_parameters_syntax", {"ic_internal_solver_parameters": ["Yp"]},
@@ -77,7 +78,8 @@ log = run("neutrino_particles", {"cosmology_OmegaMNu": 0.0095, "cosmology_OmegaC
                                  "force_linear_massive_neutrinos": False, "timestep_method": "Quinn"})
 # 3 degenerate species (as in the simulation)
 assert re.search(r"# Massive neutrinos: ([0-9.]+), \1, \1 eV", log), "neutrino_particles: see its log.txt"
-run("w0wa_curved", {"cosmology_model": "w0waCDM", "cosmology_w0": -0.9, "cosmology_wa": 0.1, "cosmology_OmegaK": 0.02})
+run("w0wa_curved", {"cosmology_model": "w0waCDM", "cosmology_w0": -0.9, "cosmology_wa": 0.1, "cosmology_OmegaK": 0.02,
+                    "cosmology_w0wa_perturbations": 1, "cosmology_w0wa_cs2": 1.0})
 run("tabulated", {"cosmology_model": "Tabulated", "cosmology_tabulated_filename": cases.INPUT + "/class_background_w0wa.dat",
                   "cosmology_tabulated_format": "CLASS"}, error="has no model of the solver")
 run("simple_pk", {"ic_type_of_input": "powerspectrum", "ic_input_filename": cases.INPUT + "/example_power_spectrum_cb_z0.000.txt", "ic_input_redshift": 0.0})
@@ -131,7 +133,8 @@ print(f"[PASS] axion_ic: P/P_LCDM from {ratio[0]:.3f} to {ratio[-1]:.3f}", flush
 run("axion_ic_too_light", dict(small, ic_axion_fraction=0.1, ic_axion_log10_m=-28.0),
     error="the axion is a matter-like fluid only from")
 run("axion_ic_w0wa", dict(small, ic_axion_fraction=0.1, cosmology_model="w0waCDM", cosmology_w0=-0.9,
-                          cosmology_wa=0.1), error="ic_axion_fraction > 0 needs cosmology_model = LCDM")
+                          cosmology_wa=0.1, cosmology_w0wa_perturbations=1, cosmology_w0wa_cs2=1.0),
+    error="ic_axion_fraction > 0 needs cosmology_model = LCDM")
 run("axion_ic_nbody_gauge", dict(small, ic_axion_fraction=0.1, force_nbody_gauge=True),
     error="not implemented with force_nbody_gauge")
 axtables = str(root / "tables_axion.txt")

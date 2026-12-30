@@ -275,7 +275,8 @@ With `ic_type_of_input = "internal"` nothing else is needed: the Einstein-Boltzm
 gauge transfer functions and the source directly, for LCDM, w0waCDM, quintessence and EDE (with GR). The
 source is computed from the comoving Poisson equation as a sum of small terms, with smoothed time
 derivatives; integrating the linear growth with it reproduces the solver's N-body gauge delta_cb to
-about 1e-5 (LCDM, with and without massive neutrinos) and 1e-3 at k = 2e-4 h/Mpc for w0wa.
+about 1e-5 (LCDM, with and without massive neutrinos) and 1e-4 to 4e-4 at k = 3e-4 h/Mpc for w0waCDM (1e-3 with smooth
+dark energy, `cosmology_w0wa_perturbations = 0`).
 
 With `ic_type_of_input = "camb"` the input is made with CLASS (`pip install classy`) for the cosmology in
 the parameterfile:

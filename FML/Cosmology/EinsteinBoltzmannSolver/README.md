@@ -63,7 +63,7 @@ its parameter file in `params/` and in `./cmb --write-defaults`.
 | Model (`model =`) | Parameters | Physics |
 |---|---|---|
 | `lcdm` | – | ΛCDM in GR (with curvature, massive neutrinos) |
-| `w0wa` | `w0`, `wa` | Dark energy with w(a) = w₀ + w_a(1 − a), smooth (no perturbations, so gauge-inconsistent for w ≠ −1: 2e-3 in P(k) at k = 0.001/Mpc); for background data. A wCDM fluid with perturbations: `dark_scattering` with `ds_xi = 0` |
+| `w0wa` | `w0`, `wa`, `w0wa_perturbations`, `w0wa_cs2` | Dark energy with w(a) = w₀ + w_a(1 − a) and its perturbations: `w0wa_perturbations = 1` (default) PPF (Hu 2008; Fang, Hu & Lewis 2008, as CAMB's `ppf`), w may cross −1; `2` a fluid (an error if w reaches −1); `0` smooth (gauge-inconsistent for w ≠ −1). `w0wa_cs2`: the rest-frame sound speed squared (1). P(k)/P_ΛCDM within 5e-5 of CAMB 2 for k = 2e-4 to 1e-2/Mpc (`tests/test_w0wa.cpp`) |
 | `musigma` | `mu0`, `Sigma0` | Planck/DES μ(a) = 1 + μ₀ Ω_DE(a)/Ω_DE,0 (growth) and Σ(a) (lensing); ΛCDM background; flat |
 | `dgp` | `Omega_rc`, `dgp_branch`, `dgp_lcdm_background` | DGP braneworld: modified Friedmann equation (normal branch + Λ, or self-accelerating), quasi-static μ = 1 + 1/(3β), Σ = 1; optionally ΛCDM expansion; flat |
 | `quintessence` | `quint_lambda` | Scalar field with V ∝ e^(−λφ), thawing from rest, with its perturbations; λ = 0 is ΛCDM |
