@@ -14,7 +14,9 @@ The entries below are relative to upstream commit `f9f666a` (April 2026).
 - Table of the accuracy against CLASS in `EinsteinBoltzmannSolver/OPTIONS.md`; checks in `test_massive_neutrinos`.
 - `SimulationCode/input/transfer_tables/lcdm_nu0.1`, `0.2` and `0.4` remade with it: delta_nu up to 2.8 times larger, delta_cb
   up to 0.2%. The regression cases with massive neutrinos change. With linear neutrinos of 0.4 eV P(k) at z = 0 changes by
-  0.1 - 0.4%. Tables with massive neutrinos made before have to be remade by hand: the files do not say which fluid they used.
+  0.1 - 0.4%.
+- `--write-transfers` writes `ncdm_fluid_k_min` in the header of tables with massive neutrinos, and reading tables of the
+  internal solver without it gives a warning: they were made before and have to be remade (`check_internal_transfers.py`).
 
 ### Background: universes that recollapse in the future
 - A closed universe with dark energy that decays (w0wa with Omega_K < 0 and wa < 0) has E^2 < 0 after its turnaround. The

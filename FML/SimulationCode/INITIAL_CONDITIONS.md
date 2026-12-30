@@ -153,7 +153,8 @@ remains supported without a Boltzmann solve.
   settings of the solver and the column names, then one row per (a, k) with delta/R and theta/(aH R) of every
   species (and the N-body gauge source). When it is read the cosmology, the primordial spectrum and the gauge are
   checked against the simulation (an error if they differ), and the tables must reach the initial redshift (they
-  start at half the scale factor of the `ic_initial_redshift` they were written for). A run from the file gives the
+  start at half the scale factor of the `ic_initial_redshift` they were written for). With massive neutrinos the header
+  has `ncdm_fluid_k_min`; a warning is printed if it is missing (tables from before, with a too small delta_nu). A run from the file gives the
   same results as `internal` (the particles and P(k) were identical in the test; the values are written with 10
   digits). The tests use `input/transfer_tables` (LCDM with 0, 0.1, 0.2 and 0.4 eV and in the N-body gauge, written
   for zini = 20; `tests/make_transfer_tables.py` remakes them).

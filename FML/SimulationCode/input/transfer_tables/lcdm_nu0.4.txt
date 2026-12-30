@@ -3,6 +3,7 @@
 # written_by = FML SimulationCode: nbody --write-transfers (the internal Einstein-Boltzmann solver)
 # solver_ini_file = none
 # solver_parameters = none
+# ncdm_fluid_k_min = 0.2
 # cosmology_model = lcdm
 # cosmology_h = 0.67100000000000004
 # cosmology_Omega_b = 0.049000000000000002

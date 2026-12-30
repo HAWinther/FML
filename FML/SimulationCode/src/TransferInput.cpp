@@ -252,6 +252,9 @@ namespace SIMCODE {
             return tables;
         }
 
+        /// The start of written_by of the tables files of --write-transfers
+        const std::string internal_writer = "FML SimulationCode: nbody --write-transfers";
+
         /// The cosmology of the request as metadata of a tables file (the values with 17 digits): written with the
         /// tables and compared when they are read
         std::vector<std::pair<std::string, std::string>> cosmology_metadata(const TransferInputRequest & r) {
@@ -317,6 +320,19 @@ namespace SIMCODE {
                     r.model_parameters.count(key.substr(std::string("cosmology_model_").size())) == 0)
                     throw std::runtime_error(msg + "Made with the model parameter " + key +
                                              ", which the simulation does not have" + remake);
+            // How the massive neutrinos were solved: not an error, but tables of the internal solver without it were made
+            // before ncdm_fluid_k_min, when delta_nu was too small
+            std::string fluid = file.get("ncdm_fluid_k_min");
+            if (fluid.empty() and not r.background.m_nu_eV.empty() and
+                file.get("written_by").rfind(internal_writer, 0) == 0) {
+                fluid = "not in the file";
+                if (FML::ThisTask == 0)
+                    std::cout << "Warning: " << msg
+                              << "The file has no ncdm_fluid_k_min: it was made with the old fluid approximation of the "
+                                 "massive neutrinos, whose delta_nu is up to a factor 2.8 too small below the "
+                                 "free-streaming scale (delta_cb is right to ~0.2%)"
+                              << remake << "\n";
+            }
             const auto & t = file.tables;
             if (not matches(t.A_s, r.As, 1e-12) or not matches(t.n_s, r.ns, 1e-12) or
                 not matches(t.k_pivot_mpc, r.kpivot_mpc, 1e-12))
@@ -344,6 +360,7 @@ namespace SIMCODE {
                           << (t.density_gauge == Gauge::NBody ? "N-body (with the N-body gauge source)" :
                                                                 "CDM-synchronous")
                           << "\n"
+                          << (fluid.empty() ? "" : "# Massive neutrinos: ncdm_fluid_k_min [1/Mpc] = " + fluid + "\n")
                           << "# k = " << t.k_hmpc.front() << " - " << t.k_hmpc.back() << " h/Mpc (" << t.k_hmpc.size()
                           << "), z = " << 1.0 / t.a.back() - 1.0 << " - " << 1.0 / t.a.front() - 1.0 << " ("
                           << t.a.size() << ")\n"
@@ -505,12 +522,17 @@ namespace SIMCODE {
                 std::string solver_parameters;
                 for (const auto & p : r.solver_parameters)
                     solver_parameters += (solver_parameters.empty() ? "" : " ") + p;
-                metadata.insert(metadata.begin(),
-                                {{"written_by",
-                                  "FML SimulationCode: nbody --write-transfers (the internal "
-                                  "Einstein-Boltzmann solver)"},
-                                 {"solver_ini_file", r.filename.empty() ? "none" : r.filename},
-                                 {"solver_parameters", solver_parameters.empty() ? "none" : solver_parameters}});
+                std::vector<std::pair<std::string, std::string>> writer{
+                    {"written_by", internal_writer + " (the internal Einstein-Boltzmann solver)"},
+                    {"solver_ini_file", r.filename.empty() ? "none" : r.filename},
+                    {"solver_parameters", solver_parameters.empty() ? "none" : solver_parameters}};
+                // How the massive neutrinos were solved (tables_transfers warns if a file does not have it)
+                if (not r.background.m_nu_eV.empty()) {
+                    std::ostringstream o;
+                    o << internal_settings(r).pert.ncdm_fluid_k_min * FML::COSMOLOGY::Constants::Mpc;
+                    writer.push_back({"ncdm_fluid_k_min", o.str()});
+                }
+                metadata.insert(metadata.begin(), writer.begin(), writer.end());
                 FML::INITIALCONDITIONS::write_transfer_tables(filename, tables, metadata);
                 std::cout << "Wrote the transfer tables to " << filename << "\n";
             } catch (const std::exception & e) {

@@ -109,6 +109,19 @@ run("tables_other_h", dict(from_file, cosmology_h=0.7), error="Made for cosmolog
 run("tables_other_neutrinos", dict(from_file, cosmology_OmegaMNu=0.0048),
     error="Made for cosmology_m_nu_eV = none")
 run("tables_other_As", dict(from_file, cosmology_As=2.0e-9), error="another primordial spectrum")
+# Massive neutrinos: the file has ncdm_fluid_k_min (0.2/Mpc by default); without it (older files) a warning, not an error
+neutrinos = {"cosmology_OmegaMNu": 0.0048, "cosmology_OmegaCDM": 0.2637}
+nutables = root / "tables_neutrinos.txt"
+run("write_transfers_neutrinos", neutrinos, args=["--write-transfers", "params.lua", str(nutables)])
+line = "# ncdm_fluid_k_min = 0.2\n"
+text = nutables.read_text()
+assert line in text[:3000] and "ncdm_fluid_k_min" not in header, "write_transfers_neutrinos: the header of " + str(nutables)
+log = run("tables_neutrinos", dict(neutrinos, ic_type_of_input="tables", ic_input_filename=str(nutables)))
+assert "ncdm_fluid_k_min [1/Mpc] = 0.2" in log and "has no ncdm_fluid_k_min" not in log, "tables_neutrinos: see its log.txt"
+oldtables = root / "tables_neutrinos_old.txt"
+oldtables.write_text(text.replace(line, "", 1))
+log = run("tables_neutrinos_old", dict(neutrinos, ic_type_of_input="tables", ic_input_filename=str(oldtables)))
+assert "has no ncdm_fluid_k_min" in log, "tables_neutrinos_old: no warning, see its log.txt"
 run("tables_nbody_gauge", dict(from_file, force_nbody_gauge=True), error="needs N-body gauge tables")
 run("tables_zini", dict(from_file, ic_initial_redshift=199.0, ic_input_redshift=199.0, output_redshifts=[199.0]),
     error="The tables start at z = ")
