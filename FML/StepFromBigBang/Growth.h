@@ -28,6 +28,8 @@
 #include <FML/Spline/Spline.h>
 #include <FML/Units/Units.h>
 
+#include <algorithm>
+#include <array>
 #include <cmath>
 #include <functional>
 #include <memory>
@@ -93,10 +95,42 @@ namespace FML::STEPFROMBIGBANG {
     /// From the library's growth solver. The equations (E, dlnE/dx, rho_m, mu, N, source_1) must stay valid as long
     /// as the model is used (they are copied, but may refer to a background). r3c is not computed by LPTGrowthFactors:
     /// it is integrated here from its equation, at k = 0 (it only enters at third order).
+    ///
+    /// The steps combine the growth factors with the force kappa(a) (that of D1) and assume the equations at the top of
+    /// this file, where every order has the source of D1: then the kick converges to the force when the steps go to
+    /// zero. The physical D2 and D3 do not satisfy them if source_2, source_3a or source_3b differ from source_1
+    /// (massive neutrinos: 1 - f_nu, but ~1 for the large-scale D1), and the nonlinear evolution would converge to a
+    /// wrong answer. They are then solved again with the source of D1. (The factor N of the second order is part of the
+    /// steps, but the third order is only that of GR: with N != 1 lpt3 is refused.)
     inline GrowthModel growth_from_LPTGrowthFactors(std::shared_ptr<const FML::COSMOLOGY::GROWTH::LPTGrowthFactors> lpt,
                                                     const FML::COSMOLOGY::GROWTH::LPTGrowthEquations & eq) {
         using FML::INTERPOLATION::SPLINE::Spline;
         GrowthModel g;
+        {
+            using FunctionK = FML::COSMOLOGY::GROWTH::LPTGrowthEquations::FunctionK;
+            // Do two factors (not set: 1) differ somewhere on the grid of the growth factors?
+            const auto & x = lpt->x_grid();
+            std::vector<double> ks{0.0};
+            for (const double lk : lpt->logk_grid())
+                ks.push_back(std::exp(lk));
+            auto differ = [&](const FunctionK & f, const FunctionK & h) {
+                if (not f and not h)
+                    return false;
+                const size_t dx = std::max<size_t>(1, x.size() / 50), dk = std::max<size_t>(1, ks.size() / 20);
+                for (size_t i = 0; i < x.size(); i += dx)
+                    for (size_t j = 0; j < ks.size(); j += dk)
+                        if (std::abs((f ? f(x[i], ks[j]) : 1.0) - (h ? h(x[i], ks[j]) : 1.0)) > 1e-10)
+                            return true;
+                return false;
+            };
+            if (differ(eq.source_2, eq.source_1) or differ(eq.source_3a, eq.source_1) or
+                differ(eq.source_3b, eq.source_1)) {
+                auto eqs = eq;
+                eqs.source_2 = eqs.source_3a = eqs.source_3b = eq.source_1;
+                lpt = std::make_shared<const FML::COSMOLOGY::GROWTH::LPTGrowthFactors>(eqs, lpt->settings());
+            }
+            g.gr_third_order = not differ(eq.second_order_source, nullptr);
+        }
         g.scale_dependent = lpt->scale_dependent();
         g.a_min = lpt->a_min();
         g.a_max = lpt->a_max();

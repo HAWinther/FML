@@ -5,6 +5,8 @@
 //   test_sfbb lcdm N sigma        : LCDM (LPTGrowthFactors) to z = 19: linear exactness at sigma -> 0 and the errors
 //   test_sfbb mg   N sigma        : a scale-dependent toy model (f(R)-like mu(a, k)): linear exactness per k of the
 //                                   scale-dependent steps (hybrid) and the hybrid errors
+//   test_sfbb sources N           : growth factors with other sources at second order than at first (massive neutrinos,
+//                                   DGP): the schemes follow the force (checks, exit code 1 if one fails)
 //
 // kcut: the linear spectrum P ~ k^-2 is cut at kcut k_Ny. sigma: rms of the linear delta on the lattice at a_end.
 #include <FML/FFTWGrid/FFTWGrid.h>
@@ -529,6 +531,76 @@ int main(int argc, char ** argv) {
         std::cout << "  one step - 3LPT (no curl), / |3LPT|: bullfrog " << rms_diff(b1.d, l3.d) / rms_diff(l3.d, zero)
                   << "  lpt3 " << rms_diff(t1.d, l3.d) / rms_diff(l3.d, zero) << "\n";
         return 0;
+    }
+
+    if (mode == "sources") {
+        // Growth factors whose second order does not have the source of D1 (massive neutrinos: 1 - f_nu, here an
+        // exaggerated 0.9), with the plain force: every scheme must converge to the run with the growth of that force.
+        // And N != 1 (DGP-like): no effect on the converged BullFrog, and lpt3 (GR third order) must refuse it
+        const double Om = 0.3, OL = 0.7, box = 200.0;
+        FML::COSMOLOGY::GROWTH::LPTGrowthEquations eq;
+        eq.E = [=](double x) { return std::sqrt(Om * std::exp(-3 * x) + OL); };
+        eq.dlogEdx = [=](double x) { return -1.5 * Om * std::exp(-3 * x) / (Om * std::exp(-3 * x) + OL); };
+        eq.matter_density = [=](double x) { return Om * std::exp(-3 * x); };
+        FML::COSMOLOGY::GROWTH::LPTGrowthSettings gs;
+        gs.a_min = 1e-7;
+        gs.a_max = 2.0;
+        gs.n_a = 2000;
+        gs.a_normalize = 1.0 / 20.0;
+        gs.start_in_radiation_era = false;
+        auto model = [&](double source_2, double N) {
+            auto e = eq;
+            if (source_2 != 1.0)
+                e.source_2 = e.source_3a = e.source_3b = [=](double, double) { return source_2; };
+            if (N != 1.0)
+                e.second_order_source = [=](double, double) { return N; };
+            return growth_from_LPTGrowthFactors(
+                std::make_shared<const FML::COSMOLOGY::GROWTH::LPTGrowthFactors>(e, gs), e);
+        };
+        auto force = make_force([=](double a) {
+            const double x = std::log(a), e = eq.E(x);
+            return a * a * e * 1.5 * eq.matter_density(x) / (e * e);
+        });
+        auto delta = make_delta(0.5, 0.3);
+        auto run = [&](const GrowthModel & g, const std::string & scheme, int n) {
+            Settings s;
+            s.verbose = false;
+            s.a_start = 1e-6;
+            s.a_end = 1.0 / 20.0;
+            s.boxsize = box;
+            s.scheme = scheme;
+            s.nsteps = n;
+            s.a_switch = 1.0 / 101.0;
+            return run_scheme(g, force, s, delta, s.a_end);
+        };
+        const auto gr = model(1.0, 1.0), nu = model(0.9, 1.0), dgp = model(1.0, 0.9);
+        int nfail = 0;
+        auto check = [&](bool ok, const std::string & what, double value) {
+            if (FML::ThisTask == 0)
+                std::cout << (ok ? "[PASS] " : "[FAIL] ") << what << ": " << value << "\n";
+            nfail += not ok;
+        };
+        const State za = lpt_state(delta, 1);
+        const std::vector<std::array<double, 3>> zero(za.d.size(), {0, 0, 0});
+        for (auto & [scheme, n] : std::vector<std::pair<std::string, int>>{{"bullfrog", 16}, {"lpt3", 4}, {"hybrid", 8}}) {
+            const State ref = run(gr, scheme, n), x = run(nu, scheme, n);
+            const double scale = rms_diff(ref.d, za.d);
+            const double err = rms_diff(x.d, ref.d) / scale, errv = rms_diff(x.v, ref.v) / rms_diff(ref.v, zero);
+            check(err < 1e-6 and errv < 1e-6, scheme + " with source_2 = 0.9 follows the force (position error / beyond-Zel'dovich)", err);
+        }
+        {
+            const State ref = run(gr, "bullfrog", 16), x = run(dgp, "bullfrog", 16);
+            const double err = rms_diff(x.d, ref.d) / rms_diff(ref.d, za.d);
+            check(err < 1e-3, "bullfrog with N = 0.9 converges to the force (position error / beyond-Zel'dovich)", err);
+        }
+        bool refused = false;
+        try {
+            run(dgp, "lpt3", 1);
+        } catch (const std::invalid_argument &) {
+            refused = true;
+        }
+        check(refused, "lpt3 refuses N = 0.9 (its third order is that of GR)", refused);
+        return nfail == 0 ? 0 : 1;
     }
 
     if (mode == "lcdm" or mode == "mg") {

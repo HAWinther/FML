@@ -173,5 +173,10 @@ displacement, against 64 BullFrog steps.
 - `lpt3` with growth other than EdS treats the longitudinal third order of the later steps as one field
   (¼ Ψ₃a + ¾ Ψ₃b). This is exact in EdS; elsewhere the error is set by how much D₃a/D₁³ and D₃b/D₁³ change over a step.
 - `hybrid` follows one reference k after `a_switch`.
+- The steps need the second and third order growth with the source of D₁. If the growth equations have another
+  `source_2`, `source_3a` or `source_3b` than `source_1` (massive neutrinos: 1 − f_ν against ~1 for the large-scale D₁),
+  `growth_from_LPTGrowthFactors` solves them again with `source_1`. With the physical D₂ the steps converge to a wrong
+  answer: 4% of the displacement beyond Zel'dovich at z = 19 for f_ν = 0.03, for any number of steps.
+- `lpt3` refuses a second-order source N ≠ 1 (DGP and the Galileons): its third order is that of GR. `bullfrog` has N.
 - There is no velocity friction (interacting dark energy with a drag) and no two-fluid start (CDM and baryons with
   different growth).

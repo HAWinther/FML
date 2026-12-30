@@ -11,6 +11,9 @@ The entries below are relative to upstream commit `f9f666a` (April 2026).
   Horndeski) the nonlinear P(k) converged to a wrong answer (0.4 eV: -6% at k = 0.8 h/Mpc, z = 0, for 10 to 160 steps;
   now +0.03% with 40). BullFrog gets a D2 with the source of D1. Unchanged: IC, COLA, Quinn, Tassev, FastPM, PowerFrog
   (D1 only), and BullFrog in LCDM, w0wa and f(R) without neutrinos.
+- `StepFromBigBang`: the same bug in `bullfrog`, `lpt3` and `hybrid` when the growth equations have another source at
+  second or third order than at first; `growth_from_LPTGrowthFactors` now solves them with `source_1`. `lpt3` refuses a
+  second-order source N != 1 (its third order is that of GR). `test_sfbb sources`: 5 checks (4 fail on the old code).
 
 ### `coupled_quintessence_general`: coupled quintessence with V and the CDM coupling given as expressions
 - `Cosmology`: V = V0 u(phi) coupled to the CDM through m ~ A(phi), with u and A expressions in phi and p0 ... p9
