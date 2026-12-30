@@ -12,6 +12,9 @@ The entries below are relative to upstream commit `f9f666a` (April 2026).
   free-streaming neutrinos above it. Default 0 in the solver (no change), 0.2 in `SimulationCode`, which uses delta_nu itself
   (IC, linear neutrinos): its runs with massive neutrinos and `ic_type_of_input = "internal"` change.
 - Table of the accuracy against CLASS in `EinsteinBoltzmannSolver/OPTIONS.md`; checks in `test_massive_neutrinos`.
+- `SimulationCode/input/transfer_tables/lcdm_nu0.1`, `0.2` and `0.4` remade with it: delta_nu up to 2.8 times larger, delta_cb
+  up to 0.2%. The regression cases with massive neutrinos change. With linear neutrinos of 0.4 eV P(k) at z = 0 changes by
+  0.1 - 0.4%. Tables with massive neutrinos made before have to be remade by hand: the files do not say which fluid they used.
 
 ### Background: universes that recollapse in the future
 - A closed universe with dark energy that decays (w0wa with Omega_K < 0 and wa < 0) has E^2 < 0 after its turnaround. The
