@@ -18,6 +18,7 @@ a spherical hole of radius 15 Mpc/h (a void). Checks:
     tessellation equal the native (default) ones;
   - with an HDF5 build (and h5py): the same snapshot in HDF5 with per-particle masses gives the same results;
   - the shot noise of a lattice, halo power spectra and halo profiles against numpy (halo_statistics_check)
+  - the same with SO masses, radii and overlap flags (so_statistics_check)
   - comparison with a reference snapshot (compare = true): spectra, 1 - r^2, lattice offsets and matched particles
     equal numpy's, for lattices of different size, offset and ID order;
   - errors stop every task with a clear message (no hang): old parameter names, a missing snapshot.
@@ -401,6 +402,128 @@ def halo_statistics_check(r, tasks):
     check(code not in (0, 'timeout') and 'needs' in out, 'halopofk: more halos than there are stops with an error')
 
 
+def so_statistics_check(r, tasks):
+    """The SO masses in halopofk and haloprofile against numpy: compact clumps, some of them inside the radius of a more
+    massive one (overlap). The catalogue: M, R, N, velocity and the overlap flag of the first definition from the
+    particles around its centers. Then the samples (SO mass, no overlaps) and the profiles in units of the SO radius"""
+    box, nmesh, npart = 100.0, 32, 32**3
+    rng = np.random.default_rng(5)
+    grid = np.stack(np.meshgrid(*[np.arange(4)] * 3, indexing='ij'), axis=-1).reshape(-1, 3)
+    main = (grid[:40] * 25.0 + 0.1 + rng.uniform(0, 5, (40, 3))) % box  # well separated, some at the edges of the box
+    main[0] = (0.05, 99.95, 0.05)
+    n_main = rng.permutation(np.arange(300, 700, 10))
+    u = rng.standard_normal((12, 3))
+    sub = (main[:12] + 1.7 * u / np.sqrt((u**2).sum(1))[:, None]) % box
+    centers, number = np.concatenate([main, sub]), np.concatenate([n_main, np.arange(60, 180, 10)])
+    bulk = 300 * rng.standard_normal((52, 3))
+    clump = np.repeat(np.arange(52), number)
+    pos = np.concatenate([centers[clump] + 0.15 * rng.standard_normal((len(clump), 3)),
+                          rng.uniform(size=(npart - len(clump), 3)) * box])
+    vel = 100 * rng.standard_normal((npart, 3))
+    vel[:len(clump)] += bulk[clump]
+    pos, vel = (pos % box).astype(np.float32) % np.float32(box), vel.astype(np.float32)
+    mass = OMEGA_M * RHO_CRIT * box**3 / npart
+    order = rng.permutation(npart)
+    write_gadget(str(r.workdir / 'so'), pos[order], vel[order], order.astype(np.uint32), mass / 1e10, nfiles=3)
+    pos, vel = pos.astype(float), vel.astype(float)
+    # The first definition is not 200m: the radius unit and the mass have to be those of 500c
+    edges, density = [14.0, 15.0, 15.1, 16.0], 3e-5
+    options = {'snapshot_input': 'so', 'pofk': False, 'fof': True, 'fof_nmin_per_halo': 20,
+               'fof_so_definitions': ['500c', '200m'], 'fof_buffer_length_mpch': 5.0, 'halopofk': True,
+               'halopofk_nmesh': nmesh, 'halopofk_density_assignment_method': 'CIC', 'halopofk_interlacing': False,
+               'halopofk_number_density': [density], 'halopofk_mass_definition': 'so', 'haloprofile': True,
+               'haloprofile_mass_definition': 'so', 'haloprofile_log10mass_edges': edges, 'haloprofile_rmin': 0.2,
+               'haloprofile_rmax': 4.0, 'haloprofile_nbins': 5}
+    res = {}
+    for n in tasks:
+        code, out = r.run(f'so_np{n}', {**options, 'output_folder': f'so_np{n}'}, n)
+        if not check(code == 0, f'SO statistics on {n} task(s): runs'):
+            print(out[-3000:])
+            return
+        res[n] = [table(r.workdir / f'so_np{n}' / f'{name}_z0.000.txt') for name in ('halopofk', 'haloprofile')]
+    check(all(same(a, b, max(1e-5, ROUNDOFF), max(1e-6, ROUNDOFF) * np.abs(b).max()) for n in tasks
+              for a, b in zip(res[n], res[tasks[0]])), f'SO statistics: the same on {tasks} tasks')
+    halos = table(r.workdir / f'so_np{tasks[0]}' / 'halos_z0.000.txt')
+    fof_np, center, svel, overlap = halos[:, 0], halos[:, 11:14], halos[:, 14:17], halos[:, 21] > 0
+    M, R, N = halos[:, 22:25].T
+
+    def separation(a, b):
+        return (a - b + box / 2) % box - box / 2
+
+    # The catalogue. The mean enclosed density is Delta: M = N m, within the one particle that crosses R
+    err, err_v, flag = 0.0, 0.0, np.zeros(len(halos), bool)
+    for h in range(len(halos)):
+        q = np.sqrt((separation(pos, center[h])**2).sum(1))
+        inside = q < R[h] * (1 + 1e-6)
+        delta = M[h] / (4 * np.pi / 3 * R[h]**3) / (500 * RHO_CRIT)
+        err = max(err, abs(delta - 1), abs(inside.sum() * mass / M[h] - 1) - 1.5 / N[h], abs(N[h] - inside.sum()) / N[h] - 1.5 / N[h])
+        err_v = max(err_v, np.abs(vel[inside].mean(0) - svel[h]).max() * np.sqrt(N[h]) / 100)
+        d = np.sqrt((separation(center, center[h])**2).sum(1))
+        # (two FoF halos can end on the same SO halo: equal masses, the one with more FoF particles is kept)
+        flag[h] = np.any(((M > M[h]) | ((M == M[h]) & (fof_np > fof_np[h]))) & (d < R))
+    check(err < 1e-2, f'SO: M and N inside R, with a mean density of 500 times the critical one ({err:.1e})')
+    check(err_v < 0.3, f'SO: the velocity is the mean of the particles inside R ({err_v:.1e} of its error)')
+    check(np.array_equal(flag, overlap) and overlap.sum() >= 5, f'SO: the overlap flags ({overlap.sum()} of {len(halos)} halos)')
+
+    # The samples: the 30 largest SO masses without the overlapping halos
+    spectra, profiles = res[tasks[0]]
+    k = np.fft.fftfreq(nmesh) * nmesh
+    kx, ky, kz = np.meshgrid(k, k, np.arange(nmesh // 2 + 1), indexing='ij')
+    bins = np.floor(np.sqrt(kx**2 + ky**2 + kz**2) - 0.5).astype(int).ravel()
+    weight, nk = np.where((kz == 0) | (kz == nmesh // 2), 1, 2).ravel(), 12
+    use = (bins >= 0) & (bins < nk)
+
+    def field(p):
+        y = p / box * nmesh
+        c = np.floor(y).astype(int)
+        w, grid = y - c, np.zeros((nmesh,) * 3)
+        for d in np.ndindex(2, 2, 2):
+            np.add.at(grid, tuple(((c + d) % nmesh).T), np.prod(np.where(d, w, 1 - w), axis=1))
+        return np.fft.rfftn(grid) / len(p) / (np.sinc(kx / nmesh) * np.sinc(ky / nmesh) * np.sinc(kz / nmesh))**2
+
+    def power(a, b):
+        return np.bincount(bins[use], (weight * (a * b.conj()).real.ravel())[use]) / np.bincount(
+            bins[use], weight[use]) * box**3
+
+    keep = np.where(overlap, 0.0, M)
+    keep = keep >= np.sort(keep)[::-1][int(round(density * box**3)) - 1]
+    h, f = field(center[keep]), field(pos)
+    err = max(np.abs(spectra[:nk, 3] + box**3 / keep.sum() - power(h, h)).max() / power(h, h).max(),
+              np.abs(spectra[:nk, 4] - power(h, f)).max() / np.abs(power(h, f)).max())
+    check(err < 1e-3, f'halopofk: the sample by SO mass is that of numpy, {keep.sum()} halos ({err:.1e})')
+    offset = np.sqrt((separation(halos[~overlap, 2:5], center[~overlap])**2).sum(1)).max()
+    check(offset < 0.5, f'SO: the halos kept are the big ones, FoF and SO centers within {offset:.2f} Mpc/h')
+
+    # The profiles around the SO centers in units of R, relative to the SO velocity
+    x, err, total = 0.2 * (4.0 / 0.2)**(np.arange(6) / 5), 0.0, 0
+    for m in range(3):
+        rows = profiles[profiles[:, 0] == m]
+        chosen = np.flatnonzero(~overlap & (np.log10(M) >= edges[m]) & (np.log10(M) < edges[m + 1]))
+        total += len(chosen)
+        if len(chosen) < 2:
+            continue
+        counts, rho, ur, ut = np.zeros((len(chosen), 5)), [], [[] for _ in range(5)], [[] for _ in range(5)]
+        for j, h in enumerate(chosen):
+            d = separation(pos, center[h])
+            q = np.sqrt((d**2).sum(1))
+            near = np.flatnonzero((q / R[h] >= x[0]) & (q / R[h] < x[-1]))
+            v = vel[near] - svel[h]
+            vr = (v * d[near]).sum(1) / q[near]
+            ib = np.digitize(q[near] / R[h], x) - 1
+            counts[j] = np.bincount(ib, minlength=5)
+            rho.append(counts[j] / (4 * np.pi / 3 * np.diff(x**3) * R[h]**3) / (npart / box**3))
+            for c in range(5):
+                ur[c].append(vr[ib == c])
+                ut[c].append(((v**2).sum(1) - vr**2)[ib == c])
+        rho = np.array(rho)
+        ur, ut = [np.concatenate(v) for v in ur], [np.concatenate(v) for v in ut]
+        for c, e, unit in ((3, rho.mean(0), rho.mean(0)), (4, rho.std(0) / np.sqrt(len(chosen) - 1), rho.mean(0)),
+                           (5, [v.mean() for v in ur], 300), (6, [v.std() for v in ur], 300),
+                           (7, [np.sqrt(v.mean() / 2) for v in ut], 300), (8, counts.sum(0), counts.sum(0))):
+            err = max(err, np.abs((rows[:, c] - e) / unit).max())
+    check(err < 5e-3 and total > 30, f'haloprofile: bins of SO mass, radii in units of R, {total} halos ({err:.1e})')
+
+
 def read_gadget(files):
     """Positions, velocities, ids and masses (header table) of a binary Gadget snapshot"""
     pos, vel, ids, masses = [], [], [], set()
@@ -752,6 +875,7 @@ def main():
 
     comparison_check(r, tasks)
     halo_statistics_check(r, tasks)
+    so_statistics_check(r, tasks)
     hybrid_bias_check(r, tasks)
 
     # Errors stop every task with a clear message

@@ -5,6 +5,14 @@ The entries below are relative to upstream commit `f9f666a` (April 2026).
 
 ## [Unreleased]
 
+### SO halos: which of two halos on the same SO center is kept, `halopofk` at the SO centers
+- The SO sphere of a small FoF halo next to a big one can move to the center of the big one. Both then have the same SO
+  mass and the one with the lower ID was kept (`so_overlap`), also if it was the small one. Now the one with more FoF
+  particles is kept (`SnapshotAnalyzer`, `SimulationCode`). Only the overlap flags change: for 1 pair in two boxes of
+  80 Mpc/h with 96^3 particles (~2100 halos each).
+- `SnapshotAnalyzer`: `halopofk` samples by SO mass are at the SO centers (they were at the FoF positions).
+- `check_snapshot_analyzer.py`: SO masses, overlap flags, spectra and profiles by SO mass against numpy.
+
 ### `SnapshotAnalyzer`: halo power spectra, halo profiles and the shot noise of a lattice
 - `halopofk = true`: P_hh and P_hm of halo samples selected by particle number or number density. `haloprofile = true`:
   stacked density, radial velocity and velocity dispersion profiles (`FML/Analysis/HaloStatistics.h`). The halos of `fof`,

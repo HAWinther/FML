@@ -29,6 +29,7 @@ cell size or the number of threads.
 
 Halos whose SO center is inside the first-definition radius of a more massive halo are flagged (`so_overlap`) by
 SimulationCode and SnapshotAnalyzer and are left out of their SO mass functions (they remain in the catalogue).
+If two FoF halos end on the same SO halo (equal masses) the one with more FoF particles is kept.
 With f = 2 and the flagged halos removed the SO mass functions agree with Gadget-4 SUBFIND on the same snapshots to
 about 0.5% (M_200m, M_200c, M_500c; 512^3 and 768^3, z = 0-1).
 

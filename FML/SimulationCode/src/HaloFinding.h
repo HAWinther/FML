@@ -232,7 +232,8 @@ namespace SIMCODE {
     }
 
     /// Flag the halos whose SO center lies inside the radius (of the first definition) of a more massive halo (on
-    /// any task). Positions and radii in box units
+    /// any task; for equal SO masses the one with more FoF particles, then the lower ID, is the main halo: a small FoF
+    /// halo's SO sphere can move to the center of its big neighbor). Positions and radii in box units
     template <int NDIM>
     void flag_overlapping_so_halos(std::vector<HaloRecord<NDIM>> & halos) {
         // All halos (center, radius, mass) on all tasks
@@ -242,9 +243,10 @@ namespace SIMCODE {
                 local.push_back(h.so_pos[idim]);
             local.push_back(h.so_radius.empty() ? 0.0 : h.so_radius[0]);
             local.push_back(h.so_mass.empty() ? 0.0 : h.so_mass[0]);
+            local.push_back(double(h.np));
             local.push_back(double(h.id));
         }
-        const int stride = NDIM + 3;
+        const int stride = NDIM + 4;
         std::vector<double> all = local;
 #ifdef USE_MPI
         all = FML::COMMUNICATION::gather_records_checked(local, true);
@@ -293,8 +295,9 @@ namespace SIMCODE {
                         for (auto j : it->second) {
                             const double * o = &all[j * stride];
                             const double mo = o[NDIM + 1];
-                            // More massive (ties: the lower ID is the main halo)
-                            if (not(mo > m or (mo == m and o[NDIM + 2] < double(h.id))))
+                            // More massive (ties: more FoF particles, then the lower ID)
+                            const double np = double(h.np), npo = o[NDIM + 2];
+                            if (not(mo > m or (mo == m and (npo > np or (npo == np and o[NDIM + 3] < double(h.id))))))
                                 continue;
                             double r2 = 0.0;
                             for (int idim = 0; idim < NDIM; idim++) {

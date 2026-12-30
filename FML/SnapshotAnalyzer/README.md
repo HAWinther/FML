@@ -54,7 +54,8 @@ and output files as SimulationCode, so the two give the same result for the same
 - Halo counts above given particle numbers (`fof_count_npart`, `halo_counts_z<z>.txt`).
 - Halo power spectra (`halopofk = true`, `halopofk_z<z>.txt`): P_hh (1/n subtracted) and the cross spectrum P_hm with
   the particles, for the halos with at least `halopofk_npart_min` particles and for the most massive ones with a number
-  density `halopofk_number_density` (e.g. for the bias at fixed abundance). See FML/Analysis/HaloStatistics.h.
+  density `halopofk_number_density` (e.g. for the bias at fixed abundance; with `halopofk_mass_definition = "so"` at the
+  SO centers and without overlapping halos). See FML/Analysis/HaloStatistics.h.
 - Halo profiles (`haloprofile = true`, `haloprofile_z<z>.txt`): stacked in mass bins the density, its error from the
   scatter between the halos, the mean radial velocity and the radial and tangential velocity dispersion. Radii in units
   of the halo radius or in Mpc/h; around the SO centers if `fof_so_definitions` is set.

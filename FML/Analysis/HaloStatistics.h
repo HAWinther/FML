@@ -173,7 +173,8 @@ namespace FML {
                 f("mass_definition",
                   mass_definition,
                   std::string("fof"),
-                  "The mass for number_density: fof or so (the first of fof_so_definitions, without overlapping halos)");
+                  "The mass for number_density: fof or so (the first of fof_so_definitions, without overlapping halos, at "
+                  "the SO centers)");
             }
 
             void validate() const {
@@ -225,18 +226,21 @@ namespace FML {
                 long long int count{0};
             };
             std::vector<Selection> selections;
-            auto select = [&](const std::string & text, auto && keep) {
+            // At the position of the FoF halo, or (samples by SO mass) at the SO center
+            auto select = [&](const std::string & text, bool at_center, auto && keep) {
                 Selection s;
                 s.text = text;
                 for (const auto & h : points.halos)
-                    if (keep(h))
-                        s.halos.push_back({{h.pos[0], h.pos[1], h.pos[2]}, 1.0});
+                    if (keep(h)) {
+                        const auto & x = at_center ? h.center : h.pos;
+                        s.halos.push_back({{x[0], x[1], x[2]}, 1.0});
+                    }
                 s.count = (long long int)s.halos.size();
                 FML::SumOverTasks(&s.count);
                 selections.push_back(std::move(s));
             };
             for (int n : settings.npart_min)
-                select("np >= " + std::to_string(n), [&](const HaloPoint & h) { return h.np >= n; });
+                select("np >= " + std::to_string(n), false, [&](const HaloPoint & h) { return h.np >= n; });
             if (not settings.number_density.empty()) {
                 std::vector<double> mass;
                 for (const auto & h : points.halos)
@@ -253,7 +257,7 @@ namespace FML {
                     const double Mmin = mass[size_t(want - 1)];
                     std::ostringstream text;
                     text << settings.mass_definition << " mass >= " << Mmin << " Msun/h (n = " << n << ")";
-                    select(text.str(), [&](const HaloPoint & h) {
+                    select(text.str(), so, [&](const HaloPoint & h) {
                         return so ? not h.overlap and h.mass_so >= Mmin : h.mass_fof >= Mmin;
                     });
                 }
