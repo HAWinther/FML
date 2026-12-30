@@ -217,11 +217,11 @@ namespace FML::COSMOLOGY {
             throw std::invalid_argument("BackgroundCosmology::solve: need x_end > x_start");
         const int ppx = std::max(default_points_per_unit_x, int(std::ceil(n_points / (x_end_in - x_start_in))));
         if (explicit_pmodel) {
-            if (x_start_in < bg->x_min() || x_end_in > bg->x_max())
+            if (x_start_in < bg->x_min() || (x_end_in > bg->x_max() && !std::isfinite(bg->x_turnaround())))
                 throw std::invalid_argument("BackgroundCosmology::solve: [" + std::to_string(x_start_in) + ", " +
                                             std::to_string(x_end_in) + "] outside the range of the background of " +
                                             "the perturbation model");
-        } else if (x_start_in < bg->x_min() || x_end_in > bg->x_max() || ppx > range.points_per_unit_x) {
+        } else if (x_start_in < range.x_min || x_end_in > range.x_max || ppx > range.points_per_unit_x) {
             range.x_min = std::min(x_start_in, default_x_min);
             range.x_max = std::max(x_end_in, default_x_max);
             range.points_per_unit_x = ppx;
@@ -229,7 +229,10 @@ namespace FML::COSMOLOGY {
             find_massive_neutrinos();
         }
         x_start = x_start_in;
-        x_end = x_end_in;
+        // A universe that recollapses has no E(a) after the turnaround
+        x_end = std::min(x_end_in, bg->x_max());
+        if (!(x_end > x_start))
+            throw std::invalid_argument("BackgroundCosmology::solve: the universe recollapses before x_start");
         solved = true;
         timer.print();
     }
@@ -347,6 +350,9 @@ namespace FML::COSMOLOGY {
                 std::cout << "  t = " << t_of_x(x) / yr << " yr";
             std::cout << "\n";
         };
+        if (std::isfinite(bg->x_turnaround()))
+            std::cout << "  The universe recollapses: the maximum scale factor is a = " << std::exp(bg->x_turnaround())
+                      << " (the background is given up to a = " << std::exp(bg->x_max()) << ")\n";
         print_epoch("Matter-radiation eq.:", x_matter_radiation_equality());
         print_epoch("Matter-DE equality:", x_matter_DE_equality());
         print_epoch("Acceleration onset:", x_acceleration_onset());

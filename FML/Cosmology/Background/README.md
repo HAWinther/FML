@@ -58,6 +58,9 @@ parameters are those of its background followed by those of its perturbations: `
 (`d2rhodx2`, analytic for the species here, a 5-point difference of drho/dx by default), a scalar field d2v/dphi2
 (`v_phiphi`) and d2phi/dx2 (`ddphidx`), and ComponentBackground the sums `d2rho_total`, `d2rhodx2(component)`.
 
+A universe that recollapses (closed with dark energy that decays) has no E(a) after its turnaround: the range then ends
+shortly before it (`x_max()`, `x_turnaround()`). E^2 <= 0 before today is an error.
+
 Units: E dimensionless, conformal time and distances in Mpc/h, cosmic time in Gyr (`t_H0`: units of 1/H0);
 `sinK(chi)`, `cotK(chi)` take chi in Mpc/h (curvature `K_hmpc2()` = -Omega_k (H0/c)^2).
 The linear perturbations are built on top of this module in `Cosmology/Perturbations` (this module does not depend on

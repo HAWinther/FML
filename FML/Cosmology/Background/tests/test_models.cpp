@@ -320,10 +320,53 @@ void test_limits_and_errors() {
                 "jbd and coupled quintessence on a wider range a in [1e-12, 30]");
 }
 
+// Universes that recollapse: the range ends before the turnaround and nothing else changes
+void test_recollapse() {
+    // w0wa with wa < 0: the dark energy decays in the future, and the curvature of a closed universe wins
+    auto p = planck(0.0, -0.02);
+    const BackgroundRange full{-25.0, 5.0, 200}, today{-25.0, 0.5, 200};
+    const auto a = make_w0wa(p, -0.75, -0.9, full), b = make_w0wa(p, -0.75, -0.9, today);
+    double e = 0.0;
+    for (double x : {-20.0, -8.0, -3.0, -1.0, -0.1, 0.0, 0.4})
+        e = std::max({e, rel(a->eta(x), b->eta(x)), rel(a->t_H0(x), b->t_H0(x)), rel(a->E(x), b->E(x))});
+    check_local(std::isfinite(a->x_turnaround()) and a->x_max() < a->x_turnaround() and
+                    std::isfinite(a->eta(a->x_max())) and std::isfinite(a->t_H0(a->x_max())) and
+                    std::abs(a->field_equations().E2(a->x_turnaround(), *a)) < 1e-12 and
+                    not std::isfinite(b->x_turnaround()) and b->x_max() == 0.5,
+                "closed w0wa with wa < 0 recollapses at a = " + num(std::exp(a->x_turnaround()), 4) +
+                    ": the tables end before it");
+    check_local(e < 1e-9, "eta, t, E up to a = 1.5 as with a range that ends before the recollapse (" + num(e, 2) + ")");
+    check_local(make_w0wa(planck(0.0, 0.0), -0.75, -0.9, full)->x_max() == 5.0 and
+                    make_w0wa(p, -0.9, 0.0, full)->x_max() == 5.0,
+                "flat w0wa with wa < 0 and closed wCDM do not recollapse: the range is as asked for");
+
+    // The analytic turnaround of a closed universe with matter only (and photons, negligible)
+    BackgroundParameters m;
+    m.Omega_b = 0.1;
+    m.Omega_cdm = 1.9;
+    m.N_eff = 0.0;
+    m.T_CMB = 0.01;
+    m.Omega_k = 1.0 - density_today(standard_species(m));
+    const auto c = make_lcdm(m, full);
+    check_local(rel(std::exp(c->x_turnaround()), 2.0) < 1e-8, "closed, Omega_m = 2: a_max = Omega_m / (Omega_m - 1) = 2");
+    // t(a) of the cycloid: a = 1 - cos(th), t H0 = th - sin(th) at Omega_m = 2
+    const double th = std::acos(1.0 - 1.5);
+    check_local(rel(c->t_H0(std::log(1.5)), th - std::sin(th)) < 1e-7, "its cosmic time at a = 1.5 (cycloid)");
+
+    // No Big Bang: a bounce before today
+    BackgroundParameters n = planck(0.0, 0.0);
+    n.Omega_b = 0.001;
+    n.Omega_cdm = 0.01;
+    n.T_CMB = 0.01;
+    n.Omega_k = -0.9;
+    check_local(throws([&] { make_lcdm(n); }), "E^2 < 0 before today (a bounce) is an error");
+}
+
 int main() {
     test_vs_solver();
     test_jbd_options();
     test_limits_and_errors();
+    test_recollapse();
     if (FML::ThisTask == 0) {
         make_jbd(planck(0.06), 1000.0)->info();
         make_coupled_quintessence(planck(0.06), 0.5, 0.05)->info();

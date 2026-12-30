@@ -5,6 +5,16 @@ The entries below are relative to upstream commit `f9f666a` (April 2026).
 
 ## [Unreleased]
 
+### Background: universes that recollapse in the future
+- A closed universe with dark energy that decays (w0wa with Omega_K < 0 and wa < 0) has E^2 < 0 after its turnaround. The
+  times and distances are tabulated to a = e^5 (`SimulationCode`: a = 100), so this put nan in their splines and with it at
+  every a: the Einstein-Boltzmann solver and the internal transfer functions of `SimulationCode` stopped with an ODE error,
+  and distances were nan. `ComponentBackground` now ends its range shortly before the turnaround (`x_max()`,
+  `x_turnaround()`; `BackgroundCosmology::get_x_end()`), and `info()` of the solver prints the maximum scale factor.
+  E^2 <= 0 before today (a bounce, no Big Bang) is an error. Nothing changes for other universes (bitwise).
+- Checks: a_max and t(a) of the closed matter universe (cycloid) in `Background/tests/test_models`, the Einstein constraints
+  in `test_w0wa`. P(k)/P_LCDM and TT for (w0, wa, Omega_K) = (-0.75, -0.9, -0.02) agree with CAMB as well as closed LCDM does.
+
 ### SimulationCode: the shot noise was not subtracted from the total matter P(k) without neutrino particles
 - `pofk_*_total_z*.txt` with linear or SuperEasy massive neutrinos, or the N-body gauge source, said ShotnoiseSubtracted
   = true (`pofk_subtract_shotnoise`) but contained the noise. Now (1 - f_nu)^2 / N is subtracted, for SuperEasy the noise
@@ -25,8 +35,6 @@ The entries below are relative to upstream commit `f9f666a` (April 2026).
   must be made again). The N-body gauge source includes the dark energy.
 - `tests/test_w0wa` (30): CAMB, LCDM limit, constant-w fluid = `dark_scattering` with ds_xi = 0 (4e-14), the Poisson and
   momentum constraints (< 1e-6, with curvature and massive neutrinos), the N-body gauge growth, errors.
-- Known, not new: with Omega_K < 0 and wa < 0 the solver stops with an ODE error, as the background is tabulated to
-  a = e^5, after the recollapse, and the conformal time is then nan everywhere.
 
 ### BullFrog converged to a wrong answer with massive neutrinos and DGP-type models
 - `SimulationCode`: the kick of BullFrog is built from D1 and D2 and assumes that both have the same source. With massive

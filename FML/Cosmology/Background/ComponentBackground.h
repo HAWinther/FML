@@ -10,6 +10,8 @@
 // The species list must close the budget, E(0) = 1 (the presets put the dark energy or the theory's free parameter
 // there); the constructor checks it. The models (LCDM, w0wa, DGP, ...) are presets (Presets.h) that assemble species
 // and field equations; a new model is a new Species and/or FieldEquations plus a preset, not a new Background.
+// A universe that recollapses (E^2 = 0 at some a > 1, e.g. closed with dark energy that decays) has no E(a) after its
+// turnaround: the range then ends shortly before it (x_max(), x_turnaround()).
 // standard_species(p) gives the species every model has (baryons, CDM, photons, massless and massive neutrinos).
 // =====================================================================================================================
 
@@ -17,7 +19,9 @@
 #include <FML/Cosmology/Background/FieldEquations.h>
 #include <FML/Cosmology/Background/Species.h>
 
+#include <algorithm>
 #include <cmath>
+#include <limits>
 #include <memory>
 #include <sstream>
 #include <stdexcept>
@@ -50,6 +54,7 @@ namespace FML::COSMOLOGY::BACKGROUND {
             if (not(std::abs(E0 - 1.0) < 1e-8))
                 throw std::invalid_argument(msg + "E(0) = " + std::to_string(E0) +
                                             ": the species and the field equations do not close the budget");
+            end_range_before_turnaround();
             finalize();
         }
 
@@ -70,6 +75,10 @@ namespace FML::COSMOLOGY::BACKGROUND {
                 s << "; " << sp->info();
             return s.str();
         }
+
+        /// x of the maximum scale factor of a universe that recollapses within the range asked for (+infinity if it does
+        /// not); x_max() is then smaller than asked for
+        double x_turnaround() const { return x_turn; }
 
         // ---- Components -----------------------------------------------------------------------------------------
         const SpeciesList & species() const { return list; }
@@ -150,6 +159,32 @@ namespace FML::COSMOLOGY::BACKGROUND {
         BackgroundParameters params;
         SpeciesList list;
         std::shared_ptr<FieldEquations> eqs;
+        double x_turn = std::numeric_limits<double>::infinity();
+
+        /// End the range before the first zero of E^2 after today, if there is one: 1/E diverges there and E is not
+        /// defined after it (one nan in the tables of the times and distances makes all of their splines nan). E^2 <= 0
+        /// before today is an error
+        void end_range_before_turnaround() {
+            for (double x = 0.0; x > range.x_min; x -= 0.02)
+                if (eqs->E2(x, *this) <= 0.0)
+                    throw std::invalid_argument("[" + label + "] E^2 <= 0 at a = " + std::to_string(std::exp(x)) +
+                                                " < 1: no expansion from a Big Bang to today");
+            const int n = int(std::ceil(range.x_max * std::max(range.points_per_unit_x, 1)));
+            for (int i = 1; i <= n; i++) {
+                double hi = range.x_max * double(i) / n;
+                if (not(eqs->E2(hi, *this) <= 0.0))
+                    continue;
+                double lo = range.x_max * double(i - 1) / n;
+                for (int j = 0; j < 60; j++) {
+                    const double mid = 0.5 * (lo + hi);
+                    (eqs->E2(mid, *this) <= 0.0 ? hi : lo) = mid;
+                }
+                x_turn = lo;
+                // (the margin keeps 1/E, which goes as (x_turn - x)^(-1/2), smooth on the grid of the tables)
+                range.x_max = x_turn - std::min(0.05, 0.5 * x_turn);
+                return;
+            }
+        }
     };
 
     using BackgroundPtr = std::shared_ptr<const Background>;

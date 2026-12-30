@@ -202,6 +202,20 @@ int main() {
             check_close(eM, 0.0, 1e-5, name + ": momentum");
         }
 
+    {
+        // Closed with wa < 0: the universe recollapses in the future (its conformal time was nan at all x)
+        auto p = w0wa(-0.75, -0.9, 1.0);
+        p.OmegaK = -0.02;
+        PerturbationOptions oc;
+        oc.n_k = 6;
+        oc.k_min = 1e-3 / Mpc;
+        oc.k_max = 0.2 / Mpc;
+        double eP, eM;
+        constraints(Run(p, oc), eP, eM);
+        check_close(eP, 0.0, 1e-5, "PPF, Omega_K = -0.02, wa = -0.9 (recollapses): Poisson");
+        check_close(eM, 0.0, 1e-5, "PPF, Omega_K = -0.02, wa = -0.9 (recollapses): momentum");
+    }
+
     std::cout << "N-body gauge source: the linear growth of delta_cb, z = 19 to 0, k = 3e-4 h/Mpc\n";
     {
         const double lcdm_error = nbody_gauge_growth_error(CosmologyParameters(), 3e-4);

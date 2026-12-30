@@ -62,7 +62,8 @@ namespace FML::COSMOLOGY {
         // Make the times and distances available on [x_start, x_end] (the range checked by eta_of_x, t_of_x).
         // The ComponentBackground is built by the constructor on [-25, 5] with 200 points per unit x; it is
         // only rebuilt if [x_start, x_end] is not inside that or n_points asks for a finer table
-        // (n_points / (x_end - x_start) points per unit x).
+        // (n_points / (x_end - x_start) points per unit x). In a universe that recollapses before x_end the range ends
+        // shortly before the turnaround (get_x_end(), ComponentBackground::x_turnaround).
         void solve(double x_start = -20.0, double x_end = 5.0, int n_points = 5000);
 
         // -------------------------------------------------------------------------
