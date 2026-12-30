@@ -46,6 +46,12 @@ and output files as SimulationCode, so the two give the same result for the same
   cells as voids, sheets, filaments or knots (0-3 eigenvalues above lambda_th). `cosmicweb_z<z>.txt`: the volume and
   mass fractions of the four types for each of `cosmicweb_lambda_thresholds` (the mass fractions weight the cells by
   the unsmoothed density on the same grid).
+- Comparison with a reference snapshot of the same initial phases (`compare = true`, `compare_z<z>.txt`): P, P_ref,
+  the cross spectrum, P/P_ref - 1 and 1 - r^2 in the same bins. The two may have different particle numbers and file
+  formats. The offset of each particle lattice (the mean of x - q, q from the IDs) is subtracted; with
+  `compare_particles = true` the displacements and velocities of the particles on common lattice points are compared
+  (rms, largest difference, correlation; in the header of the file). See FML/Analysis/Comparison.h.
+- Halo counts above given particle numbers (`fof_count_npart`, `halo_counts_z<z>.txt`).
 - Hybrid bias spectra (Modi, Chen & White 2020; Kokron et al. 2021): the 15 cross spectra P_ab(k) of the Lagrangian
   bias operators 1, delta_L, delta_L^2 - <delta_L^2>, s^2 - <s^2>, nabla^2 delta_L, evaluated on the particle lattice
   and advected with the particles (`hybridbias_z<z>.txt`, SimulationCode's columns plus `Plinear(k)`, the linear
@@ -170,6 +176,20 @@ images_density_assignment_method = "CIC"
 images_colormap = "" -- "": magma for the density, coolwarm for the velocity divergence
 images_npy = false
 
+compare = false
+compare_reference_snapshot = "" -- prefix of the reference snapshot
+compare_reference_format = "" -- gadget or gadget_hdf5; empty: snapshot_format
+compare_reference_length_unit_mpch = 1.0 -- 0.001 for kpc/h
+compare_nmesh = 256
+compare_interlacing = true
+compare_density_assignment_method = "CIC"
+compare_nbins = 0
+compare_log_binning = false
+compare_lattice_offset = true -- needs IDs that are N^3 consecutive numbers; false: compare as they are
+compare_particles = false -- also particle by particle (one lattice a multiple of the other)
+compare_id_tile = 0 -- 0: id = (ix N + iy) N + iz + const; 64: 2LPTic order (blocks of 64^3)
+compare_reference_id_tile = 0
+
 hybridbias = false
 hybridbias_nmesh = 128
 hybridbias_noperators = 5 -- 1, delta, delta^2, s^2, nabla^2 delta: 15 spectra
@@ -213,6 +233,7 @@ fof_massfunction_nbins = 30
 fof_massfunction_Mmin = 1e10
 fof_massfunction_Mmax = 1e16
 fof_so_definitions = {} -- e.g. {"200m", "500c", "vir"}
+fof_count_npart = {} -- e.g. {50, 100}: also halo_counts_z<z>.txt, the number of halos with >= n particles
 fof_so_nmin_center = 20
 fof_so_grow_radius_factor = 2.0 -- SO spheres grown to this x 1.5 R_200m(FoF mass), doubled while above Delta; 0: the whole buffer
 fof_relaxed = false -- relaxed FoF instead (then fof_linking_length and fof_nmin_per_halo are not used)

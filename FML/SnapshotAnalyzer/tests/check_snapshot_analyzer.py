@@ -17,6 +17,8 @@ a spherical hole of radius 15 Mpc/h (a void). Checks:
   - the largest void (voxel, spherical and ZOBOV finders) is the hole; with CGAL, ZOBOV and the DTFE on CGAL's
     tessellation equal the native (default) ones;
   - with an HDF5 build (and h5py): the same snapshot in HDF5 with per-particle masses gives the same results;
+  - comparison with a reference snapshot (compare = true): spectra, 1 - r^2, lattice offsets and matched particles
+    equal numpy's, for lattices of different size, offset and ID order;
   - errors stop every task with a clear message (no hang): old parameter names, a missing snapshot.
 Requires numpy (and h5py for the HDF5 check).
 """
@@ -167,6 +169,106 @@ def hybrid_bias_check(r, tasks):
     # Errors: a wrong ID offset; an IC snapshot of another box
     code, out = r.run('hb_bad_offset', {**base, **runs['C'], 'hybridbias_id_offset': 8, 'output_folder': 'hb_bad'})
     check(code not in (0, 'timeout') and 'outside' in out, 'hybrid bias: IDs outside the lattice are an error')
+
+
+def comparison_check(r, tasks):
+    """compare = true: a 32^3 and a 64^3 lattice displaced by the same smooth field, with different lattice offsets, ID
+    orders (lattice and 2LPTic tiles) and first IDs, against the same measurement in numpy"""
+    box, nmesh = 100.0, 64
+    rng = np.random.default_rng(7)
+    amplitude, phase = 0.004 * rng.standard_normal((12, 3)), 2 * np.pi * rng.uniform(size=12)
+    waves = rng.integers(-3, 4, size=(12, 3))
+    waves[0] = (1, 0, 0)
+
+    def lattice(N, noise):
+        i = np.stack(np.meshgrid(*[np.arange(N)] * 3, indexing='ij'), axis=-1).reshape(-1, 3)
+        q = i / N
+        psi = np.sin(2 * np.pi * (q @ waves.T) + phase) @ amplitude + noise * rng.standard_normal(q.shape)
+        return i, q, psi - psi.mean(0)
+
+    def tile_ids(i, N, T):
+        M, b, l = N // T, i // T, i % T
+        return ((b[:, 0] * M + b[:, 1]) * M + b[:, 2]) * T**3 + (l[:, 0] * T + l[:, 1]) * T + l[:, 2]
+
+    sets = {}
+    for name, N, offset, noise in (('cmp_a', 32, (0.25, 0.25, 0.25), 1e-3), ('cmp_b', 64, (0.5, 0.0, 0.4), 0.0)):
+        i, q, psi = lattice(N, noise)
+        ids = (i[:, 0] * N + i[:, 1]) * N + i[:, 2] if name == 'cmp_a' else tile_ids(i, N, 16) + 1
+        vel = (1e4 * psi).astype(np.float32)
+        pos = (((q + psi + np.array(offset) / N) % 1.0) * box).astype(np.float32)
+        order = rng.permutation(N**3)
+        write_gadget(str(r.workdir / name), pos[order], vel[order], ids[order].astype(np.uint32),
+                     OMEGA_M * RHO_CRIT * box**3 / N**3 / 1e10, nfiles=3)
+        sets[name] = (N, q, psi, offset)
+
+    def density(q, psi):
+        """CIC, two interlaced grids, deconvolved"""
+        k = np.fft.fftfreq(nmesh) * nmesh
+        kx, ky, kz = np.meshgrid(k, k, np.arange(nmesh // 2 + 1), indexing='ij')
+        out = 0
+        for shift in (0.0, 0.5):
+            x = ((q + psi) % 1.0) * nmesh + shift
+            i = np.floor(x).astype(int)
+            w, grid = x - i, np.zeros((nmesh,) * 3)
+            for c in np.ndindex(2, 2, 2):
+                np.add.at(grid, tuple(((i + c) % nmesh).T), np.prod(np.where(c, w, 1 - w), axis=1))
+            out = out + 0.5 * np.fft.rfftn(grid) * np.exp(2j * np.pi * shift * (kx + ky + kz) / nmesh)
+        return out / len(q) / (np.sinc(kx / nmesh) * np.sinc(ky / nmesh) * np.sinc(kz / nmesh))**2, kx, ky, kz
+
+    (da, kx, ky, kz), (db, *_) = density(*sets['cmp_a'][1:3]), density(*sets['cmp_b'][1:3])
+    bins = np.floor(np.sqrt(kx**2 + ky**2 + kz**2) - 1 + 0.5).astype(int).ravel()
+    weight = np.where((kz == 0) | (kz == nmesh // 2), 1, 2).ravel()
+    use = (bins >= 0) & (bins < 20)  # below the k_x = -Nyquist planes
+
+    def binned(x):
+        return np.bincount(bins[use], (weight * x.ravel())[use]) / np.bincount(bins[use], weight[use]) * box**3
+
+    paa, pbb, pab = binned(abs(da)**2), binned(abs(db)**2), binned((da * db.conj()).real)
+    base = {'snapshot_input': 'cmp_a', 'pofk': False, 'compare': True, 'compare_reference_snapshot': 'cmp_b',
+            'compare_nmesh': nmesh, 'compare_particles': True, 'compare_reference_id_tile': 16}
+    res, text = {}, {}
+    for n in tasks:
+        code, out = r.run(f'cmp_np{n}', {**base, 'output_folder': f'cmp_np{n}'}, n)
+        if not check(code == 0, f'comparison on {n} task(s): runs'):
+            print(out[-3000:])
+            return
+        res[n] = table(r.workdir / f'cmp_np{n}' / 'compare_z0.000.txt')
+        text[n] = (r.workdir / f'cmp_np{n}' / 'compare_z0.000.txt').read_text()
+    t = res[tasks[0]]
+    # (1 - r^2 is a small difference: absolute tolerance)
+    check(all(same(t, res[n], max(1e-6, ROUNDOFF), max(1e-9, ROUNDOFF)) for n in tasks),
+          f'comparison: the same on {tasks} tasks')
+    err = max(np.abs(t[:20, c] / p - 1).max() for c, p in ((1, paa), (2, pbb), (3, pab)))
+    r2 = 1 - pab**2 / (paa * pbb)
+    check(err < 1e-3, f'comparison: P, P_ref and P_cross are those of numpy ({err:.1e})')
+    check(np.abs(t[:20, 5] - r2).max() < 1e-3 * max(1.0, r2.max()) and np.abs(t[:20, 4] - (paa / pbb - 1)).max() < 1e-3,
+          f'comparison: 1 - r^2 and P/P_ref - 1 are those of numpy')
+
+    def values(key):
+        line = next(l for l in text[tasks[0]].splitlines() if l.startswith('# ' + key))
+        out = []
+        for word in line.replace(',', ' ').split():
+            try:
+                out.append(float(word))
+            except ValueError:
+                pass
+        return np.array(out)
+
+    offsets = values('LatticeOffset')
+    check(np.allclose(offsets, sets['cmp_a'][3] + sets['cmp_b'][3], atol=1e-4), f'comparison: the lattice offsets {offsets}')
+    a, b = sets['cmp_a'][2], sets['cmp_b'][2].reshape(64, 64, 64, 3)[::2, ::2, ::2].reshape(-1, 3)
+    rms = lambda x: np.sqrt((x**2).sum(1).mean())
+    for key, unit in (('Displacement', box), ('Velocity', 1e4)):
+        expected = np.array([rms(a), rms(b), rms(a - b), np.abs(a - b).max()]) * unit
+        got = values(key)
+        corr = (a * b).sum() / np.sqrt((a**2).sum() * (b**2).sum())
+        check(np.allclose(got[:4], expected, rtol=1e-3) and abs(got[4] - (1 - corr)) < 1e-5,
+              f'comparison: {key.lower()} of matched particles (rms {got[0]:.4g}, {got[1]:.4g}, difference {got[2]:.4g})')
+    code, out = r.run('cmp_bad', {**base, 'compare_reference_id_tile': 0, 'output_folder': 'cmp_bad'}, tasks[-1])
+    bad = (r.workdir / 'cmp_bad' / 'compare_z0.000.txt').read_text() if code == 0 else ''
+    check(code == 0 and '1-correlation = 0.0' not in bad.split('Velocity')[0], 'comparison: a wrong ID order is visible')
+    code, out = r.run('cmp_noref', {**base, 'compare_reference_snapshot': 'nothing', 'output_folder': 'cmp_bad'}, tasks[-1])
+    check(code not in (0, 'timeout') and 'nothing' in out, 'comparison: a missing reference stops with an error')
 
 
 def read_gadget(files):
@@ -518,6 +620,7 @@ def main():
     except ImportError:
         print('scipy not available: skipping the comparison with the independent relaxed FoF')
 
+    comparison_check(r, tasks)
     hybrid_bias_check(r, tasks)
 
     # Errors stop every task with a clear message

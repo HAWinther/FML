@@ -5,6 +5,13 @@ The entries below are relative to upstream commit `f9f666a` (April 2026).
 
 ## [Unreleased]
 
+### `SnapshotAnalyzer`: comparison with a reference snapshot (`compare`), halo counts (`fof_count_npart`)
+- `compare = true`: P, P_ref, the cross spectrum, P / P_ref - 1 and 1 - r^2 of a snapshot and a reference with the same
+  initial phases (`FML/Analysis/Comparison.h`). Different particle numbers and file formats are fine. The offset of each
+  particle lattice is subtracted (from the IDs). `compare_particles = true`: also the rms differences of the
+  displacements and velocities particle by particle.
+- `fof_count_npart = {50, 100}`: the number of halos with at least that many particles.
+
 ### Accurate density of the massive neutrinos: `ncdm_fluid_k_min`
 - `Cosmology`: the fluid approximation of the massive neutrinos (as CLASS, above k eta = `ncdm_fluid_trigger`) has the
   adiabatic sound speed, which makes delta_nu up to a factor 2.7 too small at large k (P_cb and P_m are right to 0.5%).

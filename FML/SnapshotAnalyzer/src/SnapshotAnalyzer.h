@@ -8,6 +8,7 @@
 
 #include <FML/Analysis/AnalysisContext.h>
 #include <FML/Analysis/Baryonification.h>
+#include <FML/Analysis/Comparison.h>
 #include <FML/Analysis/CosmicWeb.h>
 #include <FML/Analysis/DTFE.h>
 #include <FML/Analysis/Halos.h>
@@ -176,6 +177,8 @@ namespace FML {
             FML::ANALYSIS::PowerSpectrumMultipoleSettings pofk_multipole_settings;
             bool bispectrum{false};
             FML::ANALYSIS::BispectrumSettings bispectrum_settings;
+            bool compare{false};
+            FML::ANALYSIS::ComparisonSettings compare_settings;
             bool hybridbias{false};
             FML::ANALYSIS::HybridBiasSettings hybridbias_settings;
             bool cosmicweb{false};
@@ -184,6 +187,7 @@ namespace FML {
             FML::ANALYSIS::MinkowskiSettings minkowski_settings;
             bool fof{false};
             FML::ANALYSIS::HaloSettings fof_settings;
+            std::vector<int> fof_count_npart;
             bool baryonification{false};
             FML::ANALYSIS::BaryonificationSettings baryonification_settings;
             double baryonification_baryon_fraction{0.157};
@@ -217,6 +221,8 @@ namespace FML {
                 r.read(pofk_multipole_settings);
                 get("bispectrum", bispectrum);
                 r.read(bispectrum_settings);
+                get("compare", compare);
+                r.read(compare_settings);
                 get("hybridbias", hybridbias);
                 r.read(hybridbias_settings);
                 get("cosmicweb", cosmicweb);
@@ -225,6 +231,7 @@ namespace FML {
                 r.read(minkowski_settings);
                 get("fof", fof);
                 r.read(fof_settings);
+                get("fof_count_npart", fof_count_npart);
                 get("baryonification", baryonification);
                 r.read(baryonification_settings);
                 get("baryonification_baryon_fraction", baryonification_baryon_fraction);
@@ -250,6 +257,8 @@ namespace FML {
 #ifndef USE_HDF5
                 if (snapshot_format == "gadget_hdf5")
                     throw std::runtime_error("snapshot_format = gadget_hdf5 needs a USE_HDF5=true build");
+                if (compare and compare_settings.reference_format == "gadget_hdf5")
+                    throw std::runtime_error("compare_reference_format = gadget_hdf5 needs a USE_HDF5=true build");
 #endif
                 if (snapshot_read_mode != "files_per_task" and snapshot_read_mode != "all_tasks")
                     throw std::runtime_error("snapshot_read_mode must be files_per_task or all_tasks");
@@ -264,10 +273,10 @@ namespace FML {
                     throw std::runtime_error("particle_allocation_factor must be >= 1");
                 if (not(cosmology_Omega_r >= 0.0))
                     throw std::runtime_error("cosmology_Omega_r must be >= 0");
-                if (not pofk and not pofk_multipole and not bispectrum and not hybridbias and not cosmicweb and
-                    not minkowski and not fof and not voids and not spherical_voids and not zobov_voids and not dtfe and
+                if (not pofk and not pofk_multipole and not bispectrum and not compare and not hybridbias and
+                    not cosmicweb and not minkowski and not fof and not voids and not spherical_voids and not zobov_voids and not dtfe and
                     not baryonification and not images)
-                    throw std::runtime_error("Enable at least one analysis: pofk, pofk_multipole, bispectrum, "
+                    throw std::runtime_error("Enable at least one analysis: pofk, pofk_multipole, bispectrum, compare, "
                                              "hybridbias, cosmicweb, minkowski, fof, baryonification, voids, "
                                              "spherical_voids, zobov_voids, dtfe or images");
                 if (pofk or baryonification)
@@ -276,6 +285,8 @@ namespace FML {
                     pofk_multipole_settings.validate();
                 if (bispectrum)
                     bispectrum_settings.validate();
+                if (compare)
+                    compare_settings.validate();
                 if (hybridbias)
                     hybridbias_settings.validate();
                 if (cosmicweb)
@@ -322,6 +333,8 @@ namespace FML {
                     measure_multipoles();
                 if (options.bispectrum)
                     measure_bispectrum();
+                if (options.compare)
+                    compare_with_reference();
                 if (options.hybridbias)
                     measure_hybrid_bias();
                 if (options.cosmicweb)
@@ -358,10 +371,11 @@ namespace FML {
 
             /// The files of a snapshot (prefix) and its header. Every task reads the header of the first file
             std::vector<std::string> snapshot_files(const std::string & prefix,
-                                                    FML::FILEUTILS::GADGET::GadgetHeader & header) {
+                                                    FML::FILEUTILS::GADGET::GadgetHeader & header,
+                                                    const std::string & format) {
                 namespace G = FML::FILEUTILS::GADGET;
                 std::vector<std::string> files;
-                if (options.snapshot_format == "gadget_hdf5") {
+                if (format == "gadget_hdf5") {
 #ifdef USE_HDF5
                     G::GadgetHDF5Reader reader(3);
                     files = reader.get_filenames(prefix);
@@ -391,11 +405,12 @@ namespace FML {
 
             /// Read one file and add its particles to the back of particles
             void read_file(const std::string & filename,
+                           const std::string & format,
                            std::vector<SnapshotParticle> & particles,
                            bool only_keep_part_in_domain,
                            bool verbose) {
                 namespace G = FML::FILEUTILS::GADGET;
-                if (options.snapshot_format == "gadget_hdf5") {
+                if (format == "gadget_hdf5") {
 #ifdef USE_HDF5
                     G::GadgetHDF5Reader reader(3);
                     reader.set_read_masses(true);
@@ -411,7 +426,7 @@ namespace FML {
             /// owning their position (each file is read once). all_tasks: every task reads every file and keeps the
             /// particles in its domain
             void read_snapshot() {
-                input_files = read_particles(options.snapshot_input, mpiparticles, header);
+                input_files = read_particles(options.snapshot_input, mpiparticles, header, options.snapshot_format);
                 family_count.fill(0);
                 for (const auto & p : mpiparticles)
                     family_count[size_t(p.get_family())]++;
@@ -424,8 +439,9 @@ namespace FML {
             /// domain). Returns the files
             std::vector<std::string> read_particles(const std::string & prefix,
                                                     FML::PARTICLE::MPIParticles<SnapshotParticle> & mpiparticles,
-                                                    FML::FILEUTILS::GADGET::GadgetHeader & header) {
-                const auto files = snapshot_files(prefix, header);
+                                                    FML::FILEUTILS::GADGET::GadgetHeader & header,
+                                                    const std::string & format) {
+                const auto files = snapshot_files(prefix, header, format);
                 if (not std::isfinite(header.BoxSize) or header.BoxSize <= 0.0)
                     throw std::runtime_error("The snapshot " + prefix + " has an invalid BoxSize");
                 const bool per_task = options.snapshot_read_mode == "files_per_task";
@@ -438,7 +454,7 @@ namespace FML {
                             continue;
                         if (FML::ThisTask == 0)
                             std::cout << "Reading " << files[i] << "\n";
-                        read_file(files[i], particles, not per_task, i == 0);
+                        read_file(files[i], format, particles, not per_task, i == 0);
                     }
                 } catch (const std::exception & e) {
                     error = "Reading the snapshot: " + std::string(e.what());
@@ -582,7 +598,7 @@ namespace FML {
                     FML::FILEUTILS::GADGET::GadgetHeader ic_header{};
                     if (FML::ThisTask == 0)
                         std::cout << "Hybrid bias: reading the initial-conditions snapshot " << s.ic_snapshot << "\n";
-                    read_particles(s.ic_snapshot, ic, ic_header);
+                    read_particles(s.ic_snapshot, ic, ic_header, options.snapshot_format);
                     if (std::abs(ic_header.BoxSize / header.BoxSize - 1.0) > 1e-6)
                         throw std::runtime_error("hybridbias_ic_snapshot has another BoxSize than the snapshot");
                     ic_redshift = 1.0 / ic_header.time - 1.0;
@@ -617,6 +633,58 @@ namespace FML {
                     if (FML::ThisTask == 0)
                         std::cout << "Hybrid bias multipoles in redshift space written: " << rsd_filename << "\n";
                 }
+            }
+
+            /// The spectra, the correlation and (compare_particles) the particles against a reference snapshot
+            /// (FML/Analysis/Comparison.h)
+            void compare_with_reference() {
+                const auto & s = options.compare_settings;
+                FML::PARTICLE::MPIParticles<SnapshotParticle> reference;
+                FML::FILEUTILS::GADGET::GadgetHeader ref_header{};
+                if (FML::ThisTask == 0)
+                    std::cout << "Comparison: reading the reference snapshot " << s.reference_snapshot << "\n";
+                read_particles(s.reference_snapshot,
+                               reference,
+                               ref_header,
+                               s.reference_format.empty() ? options.snapshot_format : s.reference_format);
+                if (std::abs(ref_header.BoxSize * s.reference_length_unit_mpch / context.boxsize - 1.0) > 1e-6)
+                    throw std::runtime_error("compare_reference_snapshot has another BoxSize than the snapshot");
+                if (FML::ThisTask == 0 and std::abs(ref_header.time / header.time - 1.0) > 1e-3)
+                    std::cout << "Warning: comparison of snapshots at different redshifts, z = " << context.redshift()
+                              << " and " << 1.0 / ref_header.time - 1.0 << "\n";
+                const auto r = ANALYSIS::compare_particles(mpiparticles.get_particles_ptr(),
+                                                           mpiparticles.get_npart(),
+                                                           reference.get_particles_ptr(),
+                                                           reference.get_npart(),
+                                                           s,
+                                                           context);
+                const auto filename = output_path("compare_z" + redshift_label() + ".txt");
+                ANALYSIS::write_comparison(filename,
+                                           r,
+                                           "# Comparison of " + options.snapshot_input + " with " +
+                                               s.reference_snapshot + "\n");
+                if (FML::ThisTask == 0)
+                    std::cout << "Comparison written: " << filename << "\n";
+            }
+
+            /// fof_count_npart = {n1, ...}: the number of halos with at least n particles, halo_counts_z<z>.txt
+            void write_halo_counts(const ANALYSIS::HaloCatalogue<3> & catalogue) {
+                std::vector<long long> counts;
+                for (int n : options.fof_count_npart) {
+                    long long count = 0;
+                    for (const auto & h : catalogue.halos)
+                        count += h.np >= n;
+                    FML::SumOverTasks(&count);
+                    counts.push_back(count);
+                }
+                ANALYSIS::write_on_root(output_path("halo_counts_z" + redshift_label() + ".txt"), [&](std::ostream & fp) {
+                    fp << "# Halos of " << options.snapshot_input << " (fof_nmin_per_halo = "
+                       << options.fof_settings.nmin_per_halo << ")\n#  np_min   M_min (Msun/h)   N(>= np_min)\n";
+                    for (size_t i = 0; i < counts.size(); i++)
+                        fp << std::setw(9) << options.fof_count_npart[i] << " " << std::setw(16)
+                           << options.fof_count_npart[i] * catalogue.particle_mass_msunh << " " << std::setw(12)
+                           << counts[i] << "\n";
+                });
             }
 
             void classify_cosmic_web() {
@@ -663,6 +731,8 @@ namespace FML {
                                                                options.fof_settings,
                                                                context);
                 ANALYSIS::write_halo_outputs<3>(options.output_folder, catalogue, options.fof_settings, context);
+                if (not options.fof_count_npart.empty())
+                    write_halo_counts(catalogue);
                 long long nhalos = (long long)catalogue.halos.size();
                 FML::SumOverTasks(&nhalos);
                 if (FML::ThisTask == 0)
