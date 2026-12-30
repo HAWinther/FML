@@ -16,6 +16,8 @@
 //     (one species), the matrix solution of appendix A (unequal masses), k_FS ~ 1.5 sqrt(a OmegaM0) m (eq. 3.10) and
 //     the limits; the growth factors with it need no transfer functions and are suppressed on small scales by about
 //     (a / aini)^(-3 f_nu / 5) relative to large scales
+//  8. The scale-dependent kick (timestep_scaledependent_kick): linear modes followed through the steps of FastPM,
+//     BullFrog and PowerFrog between two outputs have the growth D(k, a) and the velocity of the growing mode
 //
 // Build and run: make test_models && ./test_models (in this folder)
 //==========================================================================
@@ -23,6 +25,8 @@
 #include "../src/ForceCorrection.h"
 #include "../src/GravityModel_GR.h"
 #include "../src/GravityModel_mbeta.h"
+#include "../src/ScaleDependentKick.h"
+#include "../src/TimeStepping.h"
 
 #include <array>
 #include <cmath>
@@ -354,6 +358,50 @@ int main() {
                         "SuperEasy: the neutrino growth is suppressed well inside k_FS (D_nu/D_cb "
                         "= " +
                             std::to_string(Dnu) + " at k = 10 h/Mpc)");
+
+            // The scale-dependent kick: 3 steps to z = 1 and 2 to z = 0 (x = q + X Psi, v = V Psi, the force of the mode
+            // is that of the growth equation times X / D)
+            for (auto [method, name] : {std::pair{SIMCODE::TimestepMethod::FastPM, "FastPM"},
+                                        std::pair{SIMCODE::TimestepMethod::BullFrog, "BullFrog"},
+                                        std::pair{SIMCODE::TimestepMethod::PowerFrog, "PowerFrog"}}) {
+                SIMCODE::TimestepSettings settings{};
+                settings.method = method;
+                settings.spacing = SIMCODE::ScaleFactorSpacing::Linear;
+                SIMCODE::TimeStepping<NDIM> stepper(settings, cosmo, grav);
+                double error[2] = {0.0, 0.0}, error_plain = 0.0;
+                SIMCODE::ScaleDependentKick<NDIM> kick(cosmo, grav);
+                const auto & logk = kick.logk_grid();
+                std::vector<double> X[2], V[2];
+                for (int with = 0; with < 2; with++)
+                    for (double lk : logk) {
+                        X[with].push_back(kick.D(aini, std::exp(lk)));
+                        V[with].push_back(kick.Gp(aini, std::exp(lk)));
+                    }
+                for (auto [a0, a1, n] : {std::tuple{aini, 0.5, 3}, std::tuple{0.5, 1.0, 2}}) {
+                    const auto steps = stepper.steps(a0, a1, n);
+                    quietly([&]() { kick.start_interval(steps); });
+                    for (size_t ik = 0; ik < logk.size(); ik++) {
+                        const double k = std::exp(logk[ik]);
+                        for (int with = 0; with < 2; with++) {
+                            double &x = X[with][ik], &v = V[with][ik];
+                            for (size_t i = 0; i < steps.size(); i++) {
+                                const auto & s = steps[i];
+                                const double R = with ? kick.get_factors()[i][ik] : 1.0;
+                                v = s.velocity_scale * v +
+                                    s.delta_time_kick * R * kick.Gf(s.apos, k) * x / kick.D(s.apos, k);
+                                x += s.delta_time_drift * v;
+                            }
+                        }
+                        error[0] = std::max(error[0], std::fabs(X[1][ik] / kick.D(a1, k) - 1.0));
+                        error[1] = std::max(error[1], std::fabs(V[1][ik] / kick.Gp(a1, k) - 1.0));
+                        error_plain = std::max(error_plain, std::fabs(X[0][ik] / kick.D(a1, k) - 1.0));
+                    }
+                }
+                std::ostringstream text;
+                text << "Scale-dependent kick, " << name << ": linear modes at the outputs within " << error[0]
+                     << " (displacement) and " << error[1] << " (velocity), " << error_plain << " without it";
+                check_local(error[0] < 1e-10 and error[1] < 1e-10 and error_plain > 1e-4, text.str());
+            }
         }
     }
 

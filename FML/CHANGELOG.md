@@ -5,6 +5,12 @@ The entries below are relative to upstream commit `f9f666a` (April 2026).
 
 ## [Unreleased]
 
+### `SimulationCode`: the scale-dependent kick for BullFrog and PowerFrog
+- `timestep_scaledependent_kick = true` now also works with `timestep_method = BullFrog` and `PowerFrog`: the linear
+  growth D(k, a) of f(R), massive neutrinos, ... is followed exactly at every k for any number of steps, and the
+  velocities at the outputs are those of the growing mode (from two steps before an output). The factors of all the
+  steps till the next output are computed together. FastPM is unchanged. Tested in `tests/test_models.cpp`.
+
 ### `SimulationCode`: paired simulations with fNL had the opposite fNL
 - `ic_reverse_phases = true` with `ic_random_field_type = "nongaussian"` changed the sign of the whole initial field, also
   of its fNL part, which gives the partner with -fNL. Now the phases of the Gaussian field are reversed and fNL is the

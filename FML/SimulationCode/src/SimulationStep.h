@@ -84,6 +84,8 @@ void NBodySimulation<NDIM, T>::run() {
         if (params.timestep.scaledependent_kick and not scaledependent_kick)
             scaledependent_kick = std::make_unique<SIMCODE::ScaleDependentKick<NDIM>>(cosmo, grav);
         const auto steps = stepper.steps(amin, amax, nsteps[ioutput]);
+        if (scaledependent_kick)
+            scaledependent_kick->start_interval(steps);
         std::map<SIMCODE::ParticleSpecies, std::vector<Step>> steps_of_species;
         for (auto & [species, species_stepper] : species_steppers)
             steps_of_species[species] = species_stepper.restep(steps);
@@ -329,7 +331,7 @@ void NBodySimulation<NDIM, T>::step(const Step & s) {
         kick_with_interlaced_force(s);
         drift_and_lightcone(s);
         if (scaledependent_kick)
-            scaledependent_kick->after_step(s);
+            scaledependent_kick->after_step();
         return;
     }
 
@@ -354,7 +356,7 @@ void NBodySimulation<NDIM, T>::step(const Step & s) {
     std::array<FFTWGrid<NDIM>, NDIM> & force_real = pm_force_grids;
     if (s.delta_time_kick != 0.0 and not sim.enforce_LPT_trajectories) {
         if (scaledependent_kick)
-            scaledependent_kick->apply(density_grid_fourier, s, params.simulation.boxsize);
+            scaledependent_kick->apply(density_grid_fourier, params.simulation.boxsize);
         apply_force_correction(density_grid_fourier, s.apos);
         timer.StartTiming("ComputeForce");
         grav->compute_force(s.apos,
@@ -400,7 +402,7 @@ void NBodySimulation<NDIM, T>::step(const Step & s) {
     }
     drift_and_lightcone(s);
     if (scaledependent_kick)
-        scaledependent_kick->after_step(s);
+        scaledependent_kick->after_step();
 }
 
 /// A force of the CDM on the CDM alone (GravityModel::has_cdm_fifth_force: coupled quintessence) with CDM and baryon
@@ -584,7 +586,7 @@ void NBodySimulation<NDIM, T>::kick_with_interlaced_force(const Step & s) {
         timer.StartTiming("ComputeDensityField");
         compute_density_field_fourier(density_grid_fourier, s.apos);
         if (scaledependent_kick)
-            scaledependent_kick->apply(density_grid_fourier, s, params.simulation.boxsize);
+            scaledependent_kick->apply(density_grid_fourier, params.simulation.boxsize);
         apply_force_correction(density_grid_fourier, s.apos);
         timer.EndTiming("ComputeDensityField");
 
