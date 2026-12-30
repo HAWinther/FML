@@ -20,6 +20,7 @@
 // Build and run: make test_models && ./test_models (in this folder)
 //==========================================================================
 #include "../src/Cosmology.h"
+#include "../src/ForceCorrection.h"
 #include "../src/GravityModel_GR.h"
 #include "../src/GravityModel_mbeta.h"
 
@@ -354,6 +355,29 @@ int main() {
                         "= " +
                             std::to_string(Dnu) + " at k = 10 h/Mpc)");
         }
+    }
+
+    // The empirical boost of the force: limits, scaling with sigma8(a), and the factor applied to a grid
+    {
+        const SIMCODE::ForceCorrection correction{1.2, 2.0, 0.2, 1.5};
+        const double s = 0.5 / 0.8, A = 1.2 * s * s, us = 0.2 * std::pow(s, 1.5);
+        check_local(std::fabs(correction.factor(us, 0.5) - (1.0 + 0.5 * A)) < 1e-12 and
+                        std::fabs(correction.factor(1e-3, 0.8) - 1.0) < 1e-8 and
+                        std::fabs(correction.factor(1e3, 0.8) - 2.2) < 1e-8,
+                    "Force correction filter: 1 on large scales, 1 + A on small scales, 1 + A/2 at u_s");
+        const int nmesh = 16;
+        FML::GRID::FFTWGrid<NDIM> grid(nmesh);
+        grid.fill_fourier_grid({1.0, 0.0});
+        quietly([&]() { correction.apply(grid, 0.5); });
+        double error = 0.0;
+        for (auto && index : grid.get_fourier_range()) {
+            double kmag;
+            std::array<double, NDIM> kvec;
+            grid.get_fourier_wavevector_and_norm_by_index(index, kvec, kmag);
+            const double u = kmag / (std::sqrt(3.0) * M_PI * nmesh);
+            error = std::max(error, std::fabs(grid.get_fourier_from_index(index).real() / correction.factor(u, 0.5) - 1.0));
+        }
+        check_local(error < 1e-5, "Force correction filter: applied to every mode of a grid");
     }
 
     return FML::TESTS::summary("model");

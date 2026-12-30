@@ -208,6 +208,12 @@ Parameters marked *optional* take the default value if they are not in the param
 | `force_lattice_greens_until_redshift` | double | `-1` | force_lattice_greens_function = true | Use the lattice-calibrated Green's function for steps with z > this (-1: always) |
 | `force_lattice_greens_taper_kmin` | double | `-1` | force_lattice_greens_function = true | The factor is applied fully below this wavenumber of the particle mode (units of the particle Nyquist frequency) and tapered to 1 at the particle Nyquist frequency. -1: fiducial (1, no taper, if force_nmesh = particle_Npart_1D, otherwise 0.7: on a finer grid the untapered factor is unstable over many steps) |
 | `force_lattice_greens_cap` | double | `-1` | force_lattice_greens_function = true | Clip the factor to [1/cap, cap]. -1: fiducial (no clipping if force_nmesh = particle_Npart_1D, otherwise 3) |
+| `force_correction_filter` | bool | `false` | always | Multiply the density of the force by 1 + A t^4/(1+t^4), t = u/u_s, u = k/(sqrt(3) k_Ny,force grid), an empirical boost on small scales fitted to a better simulation (ForceCorrection.h) |
+| `force_correction_amplitude` | double | *required* | force_correction_filter = true | A = this (sigma8(a)/0.8)^power |
+| `force_correction_amplitude_power` | double | `0` | force_correction_filter = true | The power for A |
+| `force_correction_scale` | double | *required* | force_correction_filter = true | u_s = this (sigma8(a)/0.8)^power |
+| `force_correction_scale_power` | double | `0` | force_correction_filter = true | The power for u_s |
+| `force_correction_sigma8` | double | `0` | force_correction_filter = true | The linear sigma8 at z = 0 of the simulation. 0: from the initial power spectrum |
 | `force_early_method` | string | `"none"` | always | A more accurate force at early times (when the particles are still close to the lattice and CIC is inaccurate): nufft (NUFFT density and interpolation) or interlaced (force_early_interlacing_order shifted grids with force_early_density_assignment_method and window deconvolution) for steps at z > force_early_until_redshift, then the normal force settings. none: off. Options: `none`, `nufft`, `interlaced` |
 | `force_early_until_redshift` | double | `10` | force_early_method in {nufft, interlaced} | Use the early force for z > this |
 | `force_early_interlacing_order` | int | `2` | force_early_method = interlaced | Number of shifted grids at early times |

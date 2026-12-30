@@ -299,6 +299,19 @@ void NBodySimulation<NDIM, T>::release_pm_workspace() {
         lightcone->release_potential_memory();
 }
 
+/// The empirical small-scale boost of the force (ForceCorrection.h)
+template <int NDIM, class T>
+void NBodySimulation<NDIM, T>::apply_force_correction(FFTWGrid<NDIM> & density_fourier, double a) const {
+    const auto & f = params.force;
+    if (not f.correction_filter)
+        return;
+    const double sigma8 = f.correction_sigma8 > 0.0 ? f.correction_sigma8 : sigma8_linear_today;
+    FML::assert_mpi(sigma8 > 0.0, "force_correction_filter needs force_correction_sigma8 (no initial power spectrum)");
+    const SIMCODE::ForceCorrection correction{
+        f.correction_amplitude, f.correction_amplitude_power, f.correction_scale, f.correction_scale_power};
+    correction.apply(density_fourier, sigma8 * grav->get_D_1LPT(a) / grav->get_D_1LPT(1.0));
+}
+
 /// One kick-drift step: density -> force -> kick -> COLA kick -> lightcone -> COLA drift -> drift
 template <int NDIM, class T>
 void NBodySimulation<NDIM, T>::step(const Step & s) {
@@ -342,6 +355,7 @@ void NBodySimulation<NDIM, T>::step(const Step & s) {
     if (s.delta_time_kick != 0.0 and not sim.enforce_LPT_trajectories) {
         if (scaledependent_kick)
             scaledependent_kick->apply(density_grid_fourier, s, params.simulation.boxsize);
+        apply_force_correction(density_grid_fourier, s.apos);
         timer.StartTiming("ComputeForce");
         grav->compute_force(s.apos,
                             grav->H0_hmpc * sim.boxsize,
@@ -568,6 +582,7 @@ void NBodySimulation<NDIM, T>::kick_with_interlaced_force(const Step & s) {
         compute_density_field_fourier(density_grid_fourier, s.apos);
         if (scaledependent_kick)
             scaledependent_kick->apply(density_grid_fourier, s, params.simulation.boxsize);
+        apply_force_correction(density_grid_fourier, s.apos);
         timer.EndTiming("ComputeDensityField");
 
         timer.StartTiming("ComputeForce");

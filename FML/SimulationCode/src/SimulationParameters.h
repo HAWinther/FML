@@ -272,6 +272,10 @@ namespace SIMCODE {
         double lattice_greens_until_redshift; // ... for steps with z > this
         double lattice_greens_taper_kmin;     // Taper the factor from this (units of the particle k_Ny); < 0: fiducial
         double lattice_greens_cap;            // Clip the factor to [1/cap, cap]
+        // Empirical small-scale boost of the force (ForceCorrection.h)
+        bool correction_filter;
+        double correction_amplitude, correction_amplitude_power, correction_scale, correction_scale_power;
+        double correction_sigma8; // The linear sigma8 today; 0: from the initial power spectrum
 
         /// The parameters (see ParameterFields.h)
         template <class F>
@@ -357,6 +361,25 @@ namespace SIMCODE {
                                   -1.0,
                                   "Clip the factor to [1/cap, cap]. -1: fiducial (no clipping if force_nmesh = "
                                   "particle_Npart_1D, otherwise 3)");
+            });
+            f.always_optional("force_correction_filter",
+                       correction_filter,
+                       false,
+                       "Multiply the density of the force by 1 + A t^4/(1+t^4), t = u/u_s, u = k/(sqrt(3) k_Ny,force grid), an "
+                       "empirical boost on small scales fitted to a better simulation (ForceCorrection.h)");
+            f.when(is_true("force_correction_filter"), "force_correction_filter = true", [&]() {
+                f.required("force_correction_amplitude", correction_amplitude, 0.0, "A = this (sigma8(a)/0.8)^power");
+                f.always_optional("force_correction_amplitude_power", correction_amplitude_power, 0.0, "The power for A");
+                f.required("force_correction_scale",
+                           correction_scale,
+                           0.15,
+                           "u_s = this (sigma8(a)/0.8)^power",
+                           check::positive());
+                f.always_optional("force_correction_scale_power", correction_scale_power, 0.0, "The power for u_s");
+                f.always_optional("force_correction_sigma8",
+                           correction_sigma8,
+                           0.0,
+                           "The linear sigma8 at z = 0 of the simulation. 0: from the initial power spectrum");
             });
             f.always_optional("force_early_method",
                               early_method,

@@ -5,6 +5,10 @@ The entries below are relative to upstream commit `f9f666a` (April 2026).
 
 ## [Unreleased]
 
+### `SimulationCode`: an empirical boost of the force on small scales
+- `force_correction_filter = true`: the density of the force is multiplied by a function of k and sigma8(a) with four
+  numbers, fitted to a better simulation (`ForceCorrection.h`). Off by default.
+
 ### `SnapshotAnalyzer`: halos against a reference simulation, simulations with opposite phases
 - `halomatch = true`: the halos (of `fof` or `halo_catalogue`) against a reference catalogue with the same phases: counts,
   mass ratio, distance and velocity difference of mutual nearest neighbours, and the mass calibration by abundance

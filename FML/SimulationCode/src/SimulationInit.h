@@ -233,6 +233,7 @@ void NBodySimulation<NDIM, T>::setup_initial_power_spectrum() {
         const double sigma8 = sigma_of_R(8.0, ic.sigma8_redshift);
         pofk_norm_factor = std::pow(ic.sigma8 / sigma8, 2);
     }
+    sigma8_linear_today = sigma8_today * std::sqrt(pofk_norm_factor);
     if (pofk_norm_factor != 1.0) {
         table.scale(pofk_norm_factor);
         make_splines(" sigma8 normalized");

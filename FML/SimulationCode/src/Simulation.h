@@ -33,6 +33,7 @@
 #include "NeutrinoParticles.h"
 #include "Particles.h"
 #include "SimulationParameters.h"
+#include "ForceCorrection.h"
 #include "ScaleDependentKick.h"
 #include "Species.h"
 #include "SpeciesTimeStepping.h"
@@ -396,6 +397,10 @@ class NBodySimulation {
     void step(const Step & s);
     /// timestep_scaledependent_kick (FastPM): the kick factor per k (nullptr if off)
     std::unique_ptr<SIMCODE::ScaleDependentKick<NDIM>> scaledependent_kick;
+    /// force_correction_filter: multiply the density of the force at a (nothing if off)
+    void apply_force_correction(FFTWGrid<NDIM> & density_fourier, double a) const;
+    /// The linear sigma8 at z = 0 (from the initial power spectrum)
+    double sigma8_linear_today{0.0};
     /// Interacting dark energy: the masses of the CDM (or CDM+baryon) particles at a (SimulationIDE.h)
     void update_ide_masses(double a);
     double ide_masses_a{-1.0}; // the scale factor of the last update

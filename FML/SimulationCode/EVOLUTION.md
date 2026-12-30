@@ -199,6 +199,20 @@ the standard force has the (slower) linear growth of the discrete particle syste
 system. The recommended use is therefore at early times, `force_lattice_greens_until_redshift` ~ 10, with the best
 late-time force for the grid. The test is small (64^3, one seed); the defaults are unchanged.
 
+## An empirical boost of the force on small scales (experimental)
+
+`force_correction_filter = true` multiplies the density of the force by
+
+    1 + A t^4 / (1 + t^4),  t = u / u_s,  u = k / (sqrt(3) k_Ny,force grid),  s = sigma8(a) / 0.8
+    A = force_correction_amplitude s^force_correction_amplitude_power
+    u_s = force_correction_scale s^force_correction_scale_power
+
+for what a coarse grid and few steps miss (`ForceCorrection.h`). The four numbers are fitted to a better simulation with
+the same initial conditions, and hold for one particle separation, force grid and number of steps. sigma8(a) is the
+linear one, from the initial P(k) or `force_correction_sigma8`. Example, for a particle separation of 0.98 Mpc/h,
+force_nmesh = 2 particle_Npart_1D and 40 steps, fitted to Gadget-4 with 27 times more particles (WMAP-like LCDM):
+1.261, 2.773, 0.1974, 1.284 (in the order amplitude, its power, scale, its power).
+
 ## Starting from the Big Bang with BullFrog
 
 A BullFrog step is exact for the second order (2LPT) growing mode, so the simulation can start at (almost) a = 0 with
