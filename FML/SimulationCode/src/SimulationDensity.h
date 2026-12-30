@@ -45,17 +45,25 @@ void NBodySimulation<NDIM, T>::compute_density_field_fourier(FFTWGrid<NDIM> & de
 
     // The other contributions to delta_m
     bool has_total = true;
-    double total_shotnoise_value = 0.0;
+    // The shot noise of the total. Without neutrino particles it is that of the CDM+baryon particles times the square of
+    // the factor delta_cb is multiplied with: 1 - f_nu, or the k-dependent one of the SuperEasy response
+    double total_shotnoise_value = subtract_shotnoise ? cb_shotnoise(a) : 0.0;
+    const double one_minus_fnu = 1.0 - cosmo->get_fMNu();
+    std::function<double(double)> cb_factor = [=](double) { return one_minus_fnu; };
     if (nbody_gauge) {
         add_nbody_gauge_source(density_grid_fourier, a);
     } else if (has_neutrino_particles()) {
         add_neutrino_particles(density_grid_fourier, a);
         if (subtract_shotnoise)
             total_shotnoise_value = total_shotnoise(a);
+        cb_factor = {};
     } else if (force.linear_massive_neutrinos and cosmo->get_fMNu() > 0.0 and transfers) {
         add_linear_neutrinos(density_grid_fourier, a);
     } else if (force.supereasy_massive_neutrinos and grav->supereasy_response()) {
         add_supereasy_neutrinos(density_grid_fourier, a);
+        cb_factor = [&, fnu_source = cosmo->get_fMNu() * neutrino_energy_factor(a)](double k) {
+            return one_minus_fnu + fnu_source * grav->supereasy_response()->nu_over_cb(k, a);
+        };
     } else {
         has_total = false;
     }
@@ -68,7 +76,8 @@ void NBodySimulation<NDIM, T>::compute_density_field_fourier(FFTWGrid<NDIM> & de
                                          deconvolve,
                                          total_shotnoise_value,
                                          a,
-                                         pofk_total_every_step);
+                                         pofk_total_every_step,
+                                         cb_factor);
 
     initial_density_field.end_of_density_computation();
 }
@@ -337,14 +346,16 @@ void NBodySimulation<NDIM, T>::store_initial_density_field_from_particles(double
 }
 
 /// Bin up P(k) of a density field (deconvolving the window of the force density assignment), subtract the shot noise
-/// (if pofk_subtract_shotnoise; shotnoise in units of the box volume) and add it to the list
+/// (if pofk_subtract_shotnoise; shotnoise in units of the box volume) and add it to the list. If the field is the
+/// particle density times a factor (of k in h/Mpc) give it as field_factor: the shot noise is multiplied with its square
 template <int NDIM, class T>
 void NBodySimulation<NDIM, T>::bin_up_power_spectrum_every_step(
     const FFTWGrid<NDIM> & grid,
     bool deconvolve,
     double shotnoise,
     double a,
-    std::vector<std::pair<double, PowerSpectrumBinning>> & list) {
+    std::vector<std::pair<double, PowerSpectrumBinning>> & list,
+    std::function<double(double)> field_factor) {
     PowerSpectrumBinning pofk(grid.get_nmesh() / 2);
     pofk.subtract_shotnoise = params.pofk.subtract_shotnoise;
     if (deconvolve)
@@ -354,8 +365,10 @@ void NBodySimulation<NDIM, T>::bin_up_power_spectrum_every_step(
     else
         FML::CORRELATIONFUNCTIONS::bin_up_power_spectrum(grid, pofk);
     if (params.pofk.subtract_shotnoise and shotnoise != 0.0)
-        for (int i = 0; i < pofk.n; i++)
-            pofk.pofk[i] -= shotnoise;
+        for (int i = 0; i < pofk.n; i++) {
+            const double factor = field_factor ? field_factor(pofk.kbin[i] / params.simulation.boxsize) : 1.0;
+            pofk.pofk[i] -= shotnoise * factor * factor;
+        }
     pofk.scale(params.simulation.boxsize);
     list.push_back({1.0 / a - 1.0, pofk});
 }

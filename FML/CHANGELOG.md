@@ -5,6 +5,12 @@ The entries below are relative to upstream commit `f9f666a` (April 2026).
 
 ## [Unreleased]
 
+### SimulationCode: the shot noise was not subtracted from the total matter P(k) without neutrino particles
+- `pofk_*_total_z*.txt` with linear or SuperEasy massive neutrinos, or the N-body gauge source, said ShotnoiseSubtracted
+  = true (`pofk_subtract_shotnoise`) but contained the noise. Now (1 - f_nu)^2 / N is subtracted, for SuperEasy the noise
+  times the square of its k-dependent factor. Checked with 0.4 eV, 64^3 particles in all three cases: old - new is this, only
+  the `_total_` files change, and nothing does without the subtraction.
+
 ### `w0wa`: dark-energy perturbations (default changed: PPF)
 - `Cosmology`: the model `w0wa` had smooth dark energy. `w0wa_perturbations = 1` (new default): PPF (Hu 2008,
   arXiv:0801.2433; Fang, Hu & Lewis 2008, arXiv:0808.3125; f_zeta = 0, c_Gamma = 0.4 c_s as CAMB), for any w(a), also

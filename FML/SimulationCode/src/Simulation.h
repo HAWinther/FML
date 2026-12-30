@@ -423,7 +423,8 @@ class NBodySimulation {
                                           bool deconvolve,
                                           double shotnoise,
                                           double a,
-                                          std::vector<std::pair<double, PowerSpectrumBinning>> & list);
+                                          std::vector<std::pair<double, PowerSpectrumBinning>> & list,
+                                          std::function<double(double)> field_factor = {});
     void analyze_and_output(int ioutput, double redshift);
 };
 
