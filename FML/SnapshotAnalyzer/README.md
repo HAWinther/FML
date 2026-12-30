@@ -51,6 +51,10 @@ and output files as SimulationCode, so the two give the same result for the same
   formats. The offset of each particle lattice (the mean of x - q, q from the IDs) is subtracted; with
   `compare_particles = true` the displacements and velocities of the particles on common lattice points are compared
   (rms, largest difference, correlation; in the header of the file). See FML/Analysis/Comparison.h.
+- Simulations with opposite initial phases (`phasepair = true`, `phasepair_z<z>.txt`): half the difference and half the sum
+  of the displacements (and velocities) of `snapshot_input` and `phasepair_opposite_snapshot` are the odd (first, third)
+  and even (second, fourth) orders of perturbation theory. Their spectra, and the errors against a reference pair.
+  Needs IDs in lattice order, and a number of tasks that divides N (N^3 particles). See FML/Analysis/PhasePairs.h.
 - Halo counts above given particle numbers (`fof_count_npart`, `halo_counts_z<z>.txt`).
 - Halo power spectra (`halopofk = true`, `halopofk_z<z>.txt`): P_hh (1/n subtracted) and the cross spectrum P_hm with
   the particles, for the halos with at least `halopofk_npart_min` particles and for the most massive ones with a number
@@ -59,7 +63,13 @@ and output files as SimulationCode, so the two give the same result for the same
 - Halo profiles (`haloprofile = true`, `haloprofile_z<z>.txt`): stacked in mass bins the density, its error from the
   scatter between the halos, the mean radial velocity and the radial and tangential velocity dispersion. Radii in units
   of the halo radius or in Mpc/h; around the SO centers if `fof_so_definitions` is set.
-  Both use the halos of `fof = true`, or of a catalogue written earlier (`halo_catalogue`): e.g. with
+- Halos against those of a reference simulation with the same phases (`halomatch = true`, `halomatch_z<z>.txt`): N(>M) of
+  both, and in bins of the reference mass the median and scatter of the mass ratio, the distance and the velocity
+  difference of the halos that are each other's nearest neighbour within `halomatch_max_distance`;
+  `halomatch_abundance_z<z>.txt`: the masses of both at the same number density (the mass calibration). The reference is
+  a catalogue `halos_z<z>.txt`. The offset between the particle lattices of the two codes is measured from the pairs and
+  subtracted (`halomatch_remove_offset`): otherwise many pairs are lost. See FML/Analysis/HaloMatching.h.
+  These three use the halos of `fof = true`, or of a catalogue written earlier (`halo_catalogue`): e.g. with
   `particle_types = {3}` the neutrinos around the halos of the cold matter.
 - Shot noise of particles from a lattice (`shotnoise = true`, `shotnoise_z<z>.txt`): the noise of the sublattice of every
   `shotnoise_step`-th particle, <|delta_sub - delta|^2>, and the estimate <|delta_A - delta_B|^2>/4 from the halves of a
@@ -208,6 +218,14 @@ compare_particles = false -- also particle by particle (one lattice a multiple o
 compare_id_tile = 0 -- 0: id = (ix N + iy) N + iz + const; 64: 2LPTic order (blocks of 64^3)
 compare_reference_id_tile = 0
 
+phasepair = false
+phasepair_opposite_snapshot = "" -- the same simulation with the initial field times -1
+phasepair_reference_snapshot = "" -- a better simulation (empty: only the spectra)
+phasepair_reference_opposite_snapshot = ""
+phasepair_nbins = 0
+phasepair_log_binning = false
+phasepair_id_tile = 0
+
 hybridbias = false
 hybridbias_nmesh = 128
 hybridbias_noperators = 5 -- 1, delta, delta^2, s^2, nabla^2 delta: 15 spectra
@@ -253,7 +271,14 @@ fof_massfunction_Mmax = 1e16
 fof_so_definitions = {} -- e.g. {"200m", "500c", "vir"}
 fof_count_npart = {} -- e.g. {50, 100}: also halo_counts_z<z>.txt, the number of halos with >= n particles
 
-halo_catalogue = "" -- halos_z<z>.txt for halopofk and haloprofile; empty: the halos of fof = true
+halo_catalogue = "" -- halos_z<z>.txt for halopofk, haloprofile and halomatch; empty: the halos of fof = true
+halomatch = false
+halomatch_reference_catalogue = "" -- halos_z<z>.txt of the reference
+halomatch_mass_definition = "fof" -- or so: the first SO definition, without overlapping halos
+halomatch_max_distance = 1.0 -- Mpc/h
+halomatch_npart_min = 20
+halomatch_remove_offset = true
+halomatch_log10mass_edges = {11.5, 12.0, 12.5, 13.0, 13.5, 14.0, 14.5, 15.0}
 halopofk = false
 halopofk_nmesh = 256
 halopofk_interlacing = true

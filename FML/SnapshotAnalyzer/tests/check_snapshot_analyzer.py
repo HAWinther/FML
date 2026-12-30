@@ -20,6 +20,8 @@ a spherical hole of radius 15 Mpc/h (a void). Checks:
   - the shot noise of a lattice, halo power spectra and halo profiles against numpy (halo_statistics_check)
   - the same with SO masses, radii and overlap flags (so_statistics_check)
   - the Newtonian-gauge positions and densities against linear theory (newtonian_gauge_check)
+  - halos matched with those of a reference: counts, mass ratios and offset put in by hand (halo_matching_check)
+  - the odd and even parts of the motion of two simulations with opposite phases, against numpy (phase_pair_check)
   - comparison with a reference snapshot (compare = true): spectra, 1 - r^2, lattice offsets and matched particles
     equal numpy's, for lattices of different size, offset and ID order;
   - errors stop every task with a clear message (no hang): old parameter names, a missing snapshot.
@@ -309,6 +311,113 @@ def newtonian_gauge_check(r, tasks):
         check(err < 5e-3, f'newtonian_gauge: the {name} change as in linear theory ({err:.1e}; the change is {p[0, c] / p[0, 2] - 1:.2f})')
     code, out = r.run('ng_both', {**base, 'baryonification': True, 'output_folder': 'ng_np1'}, 1)
     check(code not in (0, 'timeout') and 'use one' in out, 'newtonian_gauge: with baryonification stops with an error')
+
+
+def halo_matching_check(r, tasks):
+    """halomatch: a catalogue made from the reference with known mass ratios, scatter in position, offset and extra halos"""
+    box, nh = 100.0, 400
+    rng = np.random.default_rng(3)
+    # The reference halos at least 3 Mpc/h apart, so that the pairs are known
+    pos = np.stack(np.meshgrid(*[np.arange(12)] * 3, indexing='ij'), axis=-1).reshape(-1, 3) * box / 12
+    pos = (pos + rng.uniform(0, 4, size=pos.shape))[rng.permutation(12**3)]
+    extra, pos = pos[nh:nh + 50], pos[:nh]
+    mass = 10**rng.uniform(12.0, 14.0, nh)
+    vel = 200 * rng.standard_normal((nh, 3))
+    edges, factor = [12.0, 13.0, 14.0], np.array([0.8, 1.1])
+    b = np.digitize(np.log10(mass), edges) - 1
+    offset = np.array([0.6, -0.5, 0.3])
+    pos2 = (pos + offset + 0.02 * rng.standard_normal(pos.shape)) % box
+    mass2, vel2 = mass * factor[b], 1.05 * vel
+    lost = 10  # The last halos of the reference have no partner, and 50 halos have none in the reference
+    cat = lambda m, x, v: np.column_stack([np.full(len(m), 100), m, x, v, v])
+    np.savetxt(r.workdir / 'hm_ref.txt', cat(mass, pos, vel), fmt='%.12g', header='halos')
+    np.savetxt(r.workdir / 'hm_sim.txt', cat(np.r_[mass2[:-lost], np.full(50, 5e12)], np.r_[pos2[:-lost], extra],
+                                             np.r_[vel2[:-lost], np.zeros((50, 3))]), fmt='%.12g', header='halos')
+    N = 8
+    i = np.stack(np.meshgrid(*[np.arange(N)] * 3, indexing='ij'), axis=-1).reshape(-1, 3)
+    write_gadget(str(r.workdir / 'hm'), ((i + 0.5) / N * box).astype(np.float32), np.zeros((N**3, 3), np.float32),
+                 np.arange(N**3, dtype=np.uint32), OMEGA_M * RHO_CRIT * box**3 / N**3 / 1e10)
+    base = {'snapshot_input': 'hm', 'pofk': False, 'halo_catalogue': 'hm_sim.txt', 'halomatch': True,
+            'halomatch_reference_catalogue': 'hm_ref.txt', 'halomatch_log10mass_edges': edges}
+    res = {}
+    for n in tasks:
+        code, out = r.run(f'hm_np{n}', {**base, 'output_folder': f'hm_np{n}'}, n)
+        if not check(code == 0, f'halomatch on {n} task(s): runs'):
+            print(out[-3000:])
+            return
+        res[n] = (r.workdir / f'hm_np{n}' / 'halomatch_z0.000.txt').read_text()
+    check(all(x == res[tasks[0]] for x in res.values()), f'halomatch: the same on {tasks} tasks')
+    p = table(r.workdir / f'hm_np{tasks[0]}' / 'halomatch_z0.000.txt')
+    m2 = np.r_[mass2[:-lost], np.full(50, 5e12)]
+    ok = True
+    for j in range(2):
+        lo, hi = 10**edges[j], 10**edges[j + 1]
+        want = [((m2 >= lo) & (m2 < hi)).sum(), (b == j).sum(), (m2 >= lo).sum(), (mass >= lo).sum(),
+                (b[:-lost] == j).sum()]
+        ok &= list(p[j, 2:7]) == want and abs(p[j, 7] - factor[j]) < 1e-6 and p[j, 8] < 1e-6
+        ok &= abs(p[j, 11] - 1.05) < 1e-6 and 0.025 < p[j, 9] < 0.05
+    check(ok, 'halomatch: counts, pairs, mass ratios, distances and velocity bias are those put in')
+    line = [x for x in res[tasks[0]].splitlines() if x.startswith('# Offset')][0]
+    got = np.array(line.split('=')[1].split(), float)
+    check(abs(got - offset).max() < 0.01, f'halomatch: the offset {got} is the one put in')
+    q = table(r.workdir / f'hm_np{tasks[0]}' / 'halomatch_abundance_z0.000.txt')
+    a, c = np.sort(m2)[::-1], np.sort(mass)[::-1]
+    n = q[:, 0].astype(int) - 1
+    check(np.allclose(q[:, 2], a[n], rtol=1e-6) and np.allclose(q[:, 3], c[n], rtol=1e-6),
+          'halomatch: abundance matching pairs the masses of equal rank')
+    code, out = r.run('hm_so', {**base, 'halomatch_mass_definition': 'so', 'output_folder': 'hm_np1'}, 1)
+    check(code not in (0, 'timeout') and 'no SO masses' in out, 'halomatch: so without SO masses stops with an error')
+
+
+def phase_pair_check(r, tasks):
+    """phasepair: lattices moved by +-first + second order fields, against numpy"""
+    box, N = 100.0, 16
+    rng = np.random.default_rng(9)
+    i = np.stack(np.meshgrid(*[np.arange(N)] * 3, indexing='ij'), axis=-1).reshape(-1, 3)
+    field = lambda amp: amp * rng.standard_normal((N**3, 3))
+    first, second = field(1.0), field(0.05)
+    dfirst, dsecond = field(0.01), field(0.002)
+    vfirst, vsecond = field(100.0), field(5.0)
+    dvfirst, dvsecond = field(1.0), field(0.2)
+    ids = np.arange(N**3, dtype=np.uint32)
+    for name, sign, d in (('pp_p', 1, 1), ('pp_m', -1, 1), ('pp_rp', 1, 0), ('pp_rm', -1, 0)):
+        x = (i + 0.5) / N * box + sign * (first + d * dfirst) + second + d * dsecond
+        v = sign * (vfirst + d * dvfirst) + vsecond + d * dvsecond
+        order = rng.permutation(N**3)
+        write_gadget(str(r.workdir / name), ((x % box).astype(np.float32) % np.float32(box))[order],
+                     v.astype(np.float32)[order], ids[order], OMEGA_M * RHO_CRIT * box**3 / N**3 / 1e10)
+    base = {'snapshot_input': 'pp_p', 'pofk': False, 'phasepair': True, 'phasepair_opposite_snapshot': 'pp_m',
+            'phasepair_reference_snapshot': 'pp_rp', 'phasepair_reference_opposite_snapshot': 'pp_rm'}
+    res = {}
+    for n in tasks:
+        code, out = r.run(f'pp_np{n}', {**base, 'output_folder': f'pp_np{n}'}, n)
+        if not check(code == 0, f'phasepair on {n} task(s): runs'):
+            print(out[-3000:])
+            return
+        res[n] = table(r.workdir / f'pp_np{n}' / 'phasepair_z0.000.txt')
+    p = res[tasks[0]]
+    check(all(np.allclose(res[n], p, rtol=max(1e-4, ROUNDOFF), atol=1e-7) for n in tasks),
+          f'phasepair: the same on {tasks} tasks')
+    k = np.fft.fftfreq(N) * N
+    kx, ky, kz = np.meshgrid(k, k, np.arange(N // 2 + 1), indexing='ij')
+    bins = np.floor(np.sqrt(kx**2 + ky**2 + kz**2) - 1 + 0.5).astype(int).ravel()
+    weight = np.where((kz == 0) | (kz == N // 2), 1, 2).ravel()
+    use = (bins >= 0) & (bins < N // 2 - 1)
+
+    def power(f):
+        q = sum(abs(np.fft.rfftn(f[:, c].reshape((N,) * 3)) / N**3)**2 for c in range(3)).ravel()
+        return np.bincount(bins[use], (weight * q)[use]) / np.bincount(bins[use], weight[use]) * box**3
+
+    err = 0.0
+    n = N // 2 - 1
+    for j, (ref, d) in enumerate(((first, dfirst), (second, dsecond), (vfirst, dvfirst), (vsecond, dvsecond))):
+        a, b, e = power(ref + d), power(ref), power(d)
+        c = 2 + 4 * j
+        err = max(err, abs(p[:n, c] / a - 1).max(), abs(p[:n, c + 1] / b - 1).max(),
+                  abs(p[:n, c + 2] - np.sqrt(a / b) + 1).max(), abs(p[:n, c + 3] / np.sqrt(e / b) - 1).max())
+    check(err < 3e-3, f'phasepair: the four spectra, amplitudes and differences are those of numpy ({err:.1e})')
+    code, out = r.run('pp_bad', {**base, 'phasepair_reference_opposite_snapshot': '', 'output_folder': 'pp_np1'}, 1)
+    check(code not in (0, 'timeout') and 'both or none' in out, 'phasepair: half a reference stops with an error')
 
 
 def halo_statistics_check(r, tasks):
@@ -915,6 +1024,8 @@ def main():
     halo_statistics_check(r, tasks)
     so_statistics_check(r, tasks)
     newtonian_gauge_check(r, tasks)
+    halo_matching_check(r, tasks)
+    phase_pair_check(r, tasks)
     hybrid_bias_check(r, tasks)
 
     # Errors stop every task with a clear message

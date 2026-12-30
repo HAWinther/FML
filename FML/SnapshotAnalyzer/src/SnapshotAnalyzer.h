@@ -11,6 +11,7 @@
 #include <FML/Analysis/Comparison.h>
 #include <FML/Analysis/CosmicWeb.h>
 #include <FML/Analysis/DTFE.h>
+#include <FML/Analysis/HaloMatching.h>
 #include <FML/Analysis/HaloStatistics.h>
 #include <FML/Analysis/Halos.h>
 #include <FML/Analysis/LatticeNoise.h>
@@ -20,6 +21,7 @@
 #include <FML/Analysis/NewtonianGauge.h>
 #include <FML/Analysis/Output.h>
 #include <FML/Analysis/ParticleUtils.h>
+#include <FML/Analysis/PhasePairs.h>
 #include <FML/Analysis/PowerSpectrum.h>
 #include <FML/Analysis/Voids.h>
 #include <FML/GadgetUtils/GadgetUtils.h>
@@ -197,6 +199,12 @@ namespace FML {
             FML::ANALYSIS::HaloPowerSpectrumSettings halopofk_settings;
             bool haloprofile{false};
             FML::ANALYSIS::HaloProfileSettings haloprofile_settings;
+            // The halos against those of a reference simulation with the same phases (FML/Analysis/HaloMatching.h)
+            bool halomatch{false};
+            FML::ANALYSIS::HaloMatchingSettings halomatch_settings;
+            // First and second order of the motion from simulations with opposite phases (FML/Analysis/PhasePairs.h)
+            bool phasepair{false};
+            FML::ANALYSIS::PhasePairSettings phasepair_settings;
             bool shotnoise{false};
             FML::ANALYSIS::LatticeNoiseSettings shotnoise_settings;
             bool newtonian_gauge{false};
@@ -250,6 +258,10 @@ namespace FML {
                 r.read(halopofk_settings);
                 get("haloprofile", haloprofile);
                 r.read(haloprofile_settings);
+                get("halomatch", halomatch);
+                r.read(halomatch_settings);
+                get("phasepair", phasepair);
+                r.read(phasepair_settings);
                 get("shotnoise", shotnoise);
                 r.read(shotnoise_settings);
                 get("newtonian_gauge", newtonian_gauge);
@@ -298,11 +310,11 @@ namespace FML {
                 if (not pofk and not pofk_multipole and not bispectrum and not compare and not hybridbias and
                     not cosmicweb and not minkowski and not fof and not voids and not spherical_voids and not zobov_voids and not dtfe and
                     not baryonification and not images and not halopofk and not haloprofile and not shotnoise and
-                    not newtonian_gauge)
+                    not newtonian_gauge and not halomatch and not phasepair)
                     throw std::runtime_error("Enable at least one analysis: pofk, pofk_multipole, bispectrum, compare, "
                                              "hybridbias, cosmicweb, minkowski, fof, baryonification, voids, "
                                              "spherical_voids, zobov_voids, dtfe, images, halopofk, haloprofile, "
-                                             "shotnoise or newtonian_gauge");
+                                             "halomatch, phasepair, shotnoise or newtonian_gauge");
                 if (pofk or baryonification)
                     pofk_settings.validate();
                 if (pofk_multipole)
@@ -319,8 +331,12 @@ namespace FML {
                     minkowski_settings.validate();
                 if (fof)
                     fof_settings.validate();
-                if ((halopofk or haloprofile) and not fof and halo_catalogue.empty())
-                    throw std::runtime_error("halopofk and haloprofile need fof = true or a halo_catalogue");
+                if ((halopofk or haloprofile or halomatch) and not fof and halo_catalogue.empty())
+                    throw std::runtime_error("halopofk, haloprofile and halomatch need fof = true or a halo_catalogue");
+                if (halomatch)
+                    halomatch_settings.validate();
+                if (phasepair)
+                    phasepair_settings.validate();
                 if (halopofk)
                     halopofk_settings.validate();
                 if (haloprofile)
@@ -371,6 +387,8 @@ namespace FML {
                     measure_bispectrum();
                 if (options.compare)
                     compare_with_reference();
+                if (options.phasepair)
+                    compare_phase_pairs();
                 if (options.hybridbias)
                     measure_hybrid_bias();
                 if (options.cosmicweb)
@@ -381,7 +399,7 @@ namespace FML {
                     measure_shotnoise();
                 if (options.fof)
                     find_halos();
-                if ((options.halopofk or options.haloprofile) and not options.halo_catalogue.empty())
+                if ((options.halopofk or options.haloprofile or options.halomatch) and not options.halo_catalogue.empty())
                     measure_halo_statistics(ANALYSIS::read_halo_points(options.halo_catalogue, context),
                                             options.halo_catalogue);
                 if (options.voids)
@@ -710,6 +728,40 @@ namespace FML {
                     std::cout << "Comparison written: " << filename << "\n";
             }
 
+            /// The first and second order of the motion from simulations with opposite initial fields
+            /// (FML/Analysis/PhasePairs.h). The snapshots are read one at a time
+            void compare_phase_pairs() {
+                const auto & s = options.phasepair_settings;
+                auto read = [&](const std::string & prefix) {
+                    if (prefix.empty())
+                        return ANALYSIS::LatticeMotion{};
+                    FML::PARTICLE::MPIParticles<SnapshotParticle> other;
+                    FML::FILEUTILS::GADGET::GadgetHeader other_header{};
+                    if (FML::ThisTask == 0)
+                        std::cout << "Phase pairs: reading " << prefix << "\n";
+                    read_particles(prefix, other, other_header, options.snapshot_format);
+                    if (std::abs(other_header.BoxSize / header.BoxSize - 1.0) > 1e-6 or
+                        std::abs(other_header.time / header.time - 1.0) > 1e-3)
+                        throw std::runtime_error("phasepair: " + prefix +
+                                                 " has another BoxSize or redshift than the snapshot");
+                    return ANALYSIS::lattice_motion(other.get_particles_ptr(), other.get_npart(), s.id_tile, prefix);
+                };
+                const auto plus = ANALYSIS::lattice_motion(
+                    mpiparticles.get_particles_ptr(), mpiparticles.get_npart(), s.id_tile, "input");
+                const auto minus = read(s.opposite_snapshot);
+                const auto reference_plus = read(s.reference_snapshot);
+                const auto reference_minus = read(s.reference_opposite_snapshot);
+                const auto r = ANALYSIS::measure_phase_pairs(plus, minus, reference_plus, reference_minus, s, context);
+                const auto filename = output_path("phasepair_z" + redshift_label() + ".txt");
+                ANALYSIS::write_phase_pairs(filename,
+                                            r,
+                                            "# Opposite phases: " + options.snapshot_input + " and " +
+                                                s.opposite_snapshot + "\n# Reference: " + s.reference_snapshot + " and " +
+                                                s.reference_opposite_snapshot + "\n");
+                if (FML::ThisTask == 0)
+                    std::cout << "Phase pairs written: " << filename << "\n";
+            }
+
             /// fof_count_npart = {n1, ...}: the number of halos with at least n particles, halo_counts_z<z>.txt
             void write_halo_counts(const ANALYSIS::HaloCatalogue<3> & catalogue) {
                 std::vector<long long> counts;
@@ -792,6 +844,19 @@ namespace FML {
                     if (FML::ThisTask == 0)
                         std::cout << "Halo profiles written: " << filename << "\n";
                 }
+                if (options.halomatch) {
+                    const auto & s = options.halomatch_settings;
+                    const auto r = ANALYSIS::match_halos(
+                        points, ANALYSIS::read_halo_points(s.reference_catalogue, context), s, context);
+                    const std::string text = "# Halos " + source + " of " + options.snapshot_input + " against " +
+                                             s.reference_catalogue + ", mass: " + s.mass_definition + "\n";
+                    const auto filename = output_path("halomatch_z" + redshift_label() + ".txt");
+                    ANALYSIS::write_halo_matching(filename, r, text);
+                    ANALYSIS::write_abundance_matching(
+                        output_path("halomatch_abundance_z" + redshift_label() + ".txt"), r, text);
+                    if (FML::ThisTask == 0)
+                        std::cout << "Halo matching written: " << filename << "\n";
+                }
             }
 
             /// The shot noise of particles from a lattice (FML/Analysis/LatticeNoise.h)
@@ -823,7 +888,7 @@ namespace FML {
                 ANALYSIS::write_halo_outputs<3>(options.output_folder, catalogue, options.fof_settings, context);
                 if (not options.fof_count_npart.empty())
                     write_halo_counts(catalogue);
-                if ((options.halopofk or options.haloprofile) and options.halo_catalogue.empty())
+                if ((options.halopofk or options.haloprofile or options.halomatch) and options.halo_catalogue.empty())
                     measure_halo_statistics(ANALYSIS::halo_points(catalogue, context), "the FoF halos");
                 long long nhalos = (long long)catalogue.halos.size();
                 FML::SumOverTasks(&nhalos);

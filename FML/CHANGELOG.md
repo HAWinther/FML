@@ -5,6 +5,13 @@ The entries below are relative to upstream commit `f9f666a` (April 2026).
 
 ## [Unreleased]
 
+### `SnapshotAnalyzer`: halos against a reference simulation, simulations with opposite phases
+- `halomatch = true`: the halos (of `fof` or `halo_catalogue`) against a reference catalogue with the same phases: counts,
+  mass ratio, distance and velocity difference of mutual nearest neighbours, and the mass calibration by abundance
+  matching (`FML/Analysis/HaloMatching.h`). The offset between the lattices of two codes is measured and subtracted.
+- `phasepair = true`: the first- and second-order parts of displacements and velocities from two simulations with
+  opposite initial fields, compared with a reference pair (`FML/Analysis/PhasePairs.h`).
+
 ### `SnapshotAnalyzer`: the Newtonian gauge
 - `newtonian_gauge = true`: moves the particles from the coordinates of the simulation (N-body gauge) to those of the
   Newtonian gauge and measures P(k) before and after (`FML/Analysis/NewtonianGauge.h`). Agrees with CLASS to 0.3% for
