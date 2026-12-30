@@ -358,7 +358,8 @@ SimulationGrid<NDIM> NBodySimulation<NDIM, T>::make_initial_density_field() {
         }
     }
 
-    // Reverse the phases? For doing pair-fixed simulations
+    // Reverse the phases? For doing pair-fixed simulations (with fNL generate_initial_density_field has used -fNL so
+    // that this gives the partner with the same fNL)
     if (ic.reverse_phases) {
         FML::RANDOM::GAUSSIAN::reverse_phases<NDIM>(delta_ini_fourier);
     }

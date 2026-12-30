@@ -135,7 +135,8 @@ namespace SIMCODE {
 
     //=============================================================================
     /// Generate a gaussian or non-gaussian (non-local fNL) random field delta(k,zini)
-    /// in fourier space with the power-spectrum power_initial_spline
+    /// in fourier space with the power-spectrum power_initial_spline. NB: if ic.reverse_phases the caller must call
+    /// reverse_phases on the result (with fNL the field returned here is prepared for this)
     //=============================================================================
     template <int NDIM>
     void generate_initial_density_field(FFTWGrid<NDIM> & delta_ini_fourier,
@@ -191,13 +192,17 @@ namespace SIMCODE {
                 return power_initial_spline(kBox / boxsize) / std::pow(boxsize, NDIM) /
                        Pofk_of_kBox_over_volume_primordial(kBox);
             };
+            // Paired simulations: the sign of the Gaussian field phi should change, not that of phi + fNL K[phi, phi].
+            // The caller changes the sign of the final field (SimulationInit.h, for all types of random fields), so
+            // here we make the field with -fNL: -(phi - fNL K[phi, phi]) = (-phi) + fNL K[-phi, -phi]
+            const double fnl = ic.reverse_phases ? -ic.fnl : ic.fnl;
             FML::RANDOM::NONGAUSSIAN::generate_nonlocal_gaussian_random_field_fourier_cosmology(
                 delta_ini_fourier,
                 rng,
                 Pofk_of_kBox_over_Pofk_primordal,
                 Pofk_of_kBox_over_volume_primordial,
                 ic.fix_amplitude,
-                ic.fnl,
+                fnl,
                 ic.fnl_type,
                 0.0,
                 {},

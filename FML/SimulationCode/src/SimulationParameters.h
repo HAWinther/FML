@@ -512,7 +512,7 @@ namespace SIMCODE {
 
         // Amplitude fixed / paired IC
         bool fix_amplitude;  // Fix amplitude of delta(k,zini) to that of P(k)
-        bool reverse_phases; // Set delta(k,zini) -> -delta(k,zini)
+        bool reverse_phases; // Set delta(k,zini) -> -delta(k,zini) (with fNL: the Gaussian field, fNL unchanged)
 
         // Non-gaussianity (random_field_type = nongaussian)
         std::string fnl_type; // local, equilateral, orthogonal
@@ -691,7 +691,10 @@ namespace SIMCODE {
                        fix_amplitude,
                        true,
                        "Fix the amplitude of the modes when generating the random field");
-            f.optional("ic_reverse_phases", reverse_phases, false, "Reverse the phases (for paired simulations)");
+            f.optional("ic_reverse_phases",
+                       reverse_phases,
+                       false,
+                       "Reverse the phases (for paired simulations; with fNL those of the Gaussian field, fNL is the same)");
             f.choice(Need::Optional,
                      "ic_random_field_type",
                      random_field_type,

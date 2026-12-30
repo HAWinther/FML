@@ -5,6 +5,12 @@ The entries below are relative to upstream commit `f9f666a` (April 2026).
 
 ## [Unreleased]
 
+### `SimulationCode`: paired simulations with fNL had the opposite fNL
+- `ic_reverse_phases = true` with `ic_random_field_type = "nongaussian"` changed the sign of the whole initial field, also
+  of its fNL part, which gives the partner with -fNL. Now the phases of the Gaussian field are reversed and fNL is the
+  same. Pairs run before with fNL != 0 are not pairs. Gaussian IC are unchanged.
+- `tests/check_nongaussian.py`: the bispectrum responds in the same way to fNL in both (ratio 0.99; it was -0.99).
+
 ### `SimulationCode`: enforced LPT trajectories with scale-dependent COLA on several tasks
 - `simulation_enforce_LPT_trajectories = true` with scale-dependent COLA stopped with an error on more than one task: the
   particles were not sent to the task of their new position. This is now done for every CDM/baryon species. With 1, 2 and

@@ -175,7 +175,7 @@ Parameters marked *optional* take the default value if they are not in the param
 | `ic_axion_switch_mH` | double | `0` | ic_type_of_input = internal or tables | The switch of the axion to its oscillation-averaged fluid (the solver's ax_switch_mH; with ic_axion_fraction > 0): 0 = once it oscillates fast (m/H ~ 125), 3 = at m = 3H as axionCAMB |
 | `ic_input_redshift` | double | *required* | always | The redshift of the input P(k) / T(k) |
 | `ic_fix_amplitude` | bool | `true` | always | Fix the amplitude of the modes when generating the random field |
-| `ic_reverse_phases` | bool | `false` | always | Reverse the phases (for paired simulations) |
+| `ic_reverse_phases` | bool | `false` | always | Reverse the phases (for paired simulations; with fNL those of the Gaussian field, fNL is the same) |
 | `ic_random_field_type` | string | `"gaussian"` | always | Type of IC: gaussian, nongaussian, read_particles (read a GADGET file and use that, reconstructing the LPT fields if COLA) or read_phases (take the phases from a GADGET file). Options: `gaussian`, `nongaussian`, `read_particles`, `read_phases` |
 | `ic_LPT_order` | int | `2` | always | The LPT order used to make the IC |
 | `ic_LPT_dealiasing` | bool | `false` | always | Dealias the nonlinear 2LPT and 3LPT sources: compute them on a 3N/2 (2LPT) or 2N (3LPT) mesh so that the products of the modes do not alias onto the grid (LPT/Dealiasing.h). Costs (3/2)^3 or 8 times the memory of an IC grid while the IC are made |

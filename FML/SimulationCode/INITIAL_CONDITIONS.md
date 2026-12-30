@@ -44,7 +44,8 @@ the modes). `"philox"` is the mode-keyed alternative, independent of the number 
 [RandomFields](../RandomFields/README.md) for the reproducibility conventions.
 
 Amplitude-fixed fields (Angulo & Pontzen 2016, arXiv:1603.05253; Villaescusa-Navarro et al. 2018,
-arXiv:1806.01871) are an option, and the phases can be inverted for paired-fixed simulations.
+arXiv:1806.01871) are an option, and the phases can be inverted for paired-fixed simulations (with fNL those of the Gaussian field: the pair has the
+same fNL).
 
 ## Non-Gaussian initial conditions
 

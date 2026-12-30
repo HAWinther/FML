@@ -2,13 +2,16 @@
 #==========================================================================
 # Physics check of the non-gaussian (local fNL) initial conditions
 #
-# Runs four small simulations (64^3, Box = 2000 Mpc/h) with the same seed and
-# fixed amplitude: the gaussian IC and non-gaussian IC with fNL = 0, +300, -300.
+# Runs six small simulations (64^3, Box = 2000 Mpc/h) with the same seed and
+# fixed amplitude: the gaussian IC and non-gaussian IC with fNL = 0, +300, -300,
+# and with reversed phases for fNL = 0, +300.
 # Then checks that:
 #  1. fNL = 0 gives the same P(k) as the gaussian IC (same random numbers)
 #  2. The change in the bispectrum at the initial redshift is linear in fNL:
 #     B(+fNL) - B(0) = -(B(-fNL) - B(0)) to first order
 #  3. Positive fNL gives a larger reduced bispectrum Q on large scales
+#  4. With ic_reverse_phases = true the partner has the same fNL: the change of
+#     the bispectrum with fNL is the same, not the opposite
 #
 # Usage: python3 check_nongaussian.py <path/to/nbody> <outdir>
 #   MPIRUN : how to launch (default "mpirun -np 2"; MPIRUN="" for a serial build)
@@ -49,6 +52,8 @@ runs = {
     "fnl0": dict(nongaussian, ic_fnl=0.0),
     "fnl_plus": dict(nongaussian, ic_fnl=+FNL),
     "fnl_minus": dict(nongaussian, ic_fnl=-FNL),
+    "fnl0_reversed": dict(nongaussian, ic_fnl=0.0, ic_reverse_phases=True),
+    "fnl_plus_reversed": dict(nongaussian, ic_fnl=+FNL, ic_reverse_phases=True),
 }
 
 env = dict(os.environ, OMP_NUM_THREADS="1")
@@ -100,5 +105,12 @@ large = b0[mask, 3] < 0.02
 qm, q0, qp = bm[mask, 7][large].mean(), b0[mask, 7][large].mean(), bp[mask, 7][large].mean()
 check(qm < q0 < qp, f"Reduced bispectrum on large scales increases with fNL (Q = {qm:.1f}, {q0:.1f}, {qp:.1f} "
       f"for fNL = {-FNL:.0f}, 0, {FNL:.0f})")
+
+# fNL phi^2 does not change sign with phi, so its bispectrum <phi phi fNL phi^2> is the same for the pair
+dr = bispectrum("fnl_plus_reversed")[mask, 6] - bispectrum("fnl0_reversed")[mask, 6]
+same = np.mean(np.sign(dr) == np.sign(dp))
+ratio = np.median(dr / dp)
+check(same > 0.95 and abs(ratio - 1) < 0.05,
+      f"Reversed phases: the same response to fNL (same sign in {100 * same:.0f}% of bins, median ratio {ratio:.3f})")
 
 sys.exit(0 if all(results) else 1)
