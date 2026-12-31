@@ -55,6 +55,65 @@ namespace FML {
                 x -= std::floor(x);
                 return x < 1.0 ? x : 0.0;
             }
+            /// The spheres (box units, periodic) that may contain a point: for each cell of a coarse grid those that touch it
+            class SphereIndex {
+              private:
+                int nc{1};
+                std::vector<size_t> start;
+                std::vector<int> list;
+
+              public:
+                struct Range {
+                    const int *first, *last;
+                    const int * begin() const { return first; }
+                    const int * end() const { return last; }
+                };
+
+                /// center(i): pointer to the position; radius(i)
+                template <class Center, class Radius>
+                SphereIndex(size_t n, Center && center, Radius && radius) {
+                    double reach = 0.0;
+                    for (size_t i = 0; i < n; i++)
+                        reach = std::max(reach, double(radius(i)));
+                    nc = std::clamp(reach > 0.0 ? int(4.0 / reach) : 1, 1, 128);
+                    const double w = 1.0 / nc;
+                    auto for_cells = [&](size_t ih, auto && f) {
+                        const double r = radius(ih);
+                        const auto * x = center(ih);
+                        std::array<std::vector<std::pair<int, double>>, 3> axis; // cell and distance^2 to it
+                        for (int c = 0; c < 3; c++)
+                            for (int i = 0; i < nc; i++) {
+                                double d = std::abs((i + 0.5) * w - x[c]);
+                                d = std::max(0.0, std::min(d, 1.0 - d) - 0.5 * w);
+                                if (d <= r)
+                                    axis[size_t(c)].push_back({i, d * d});
+                            }
+                        for (auto & [i, dx] : axis[0])
+                            for (auto & [j, dy] : axis[1])
+                                for (auto & [k, dz] : axis[2])
+                                    if (dx + dy + dz <= r * r * (1.0 + 1e-12))
+                                        f((size_t(i) * nc + j) * nc + k);
+                    };
+                    start.assign(size_t(nc) * nc * nc + 1, 0);
+                    for (size_t ih = 0; ih < n; ih++)
+                        for_cells(ih, [&](size_t cell) { start[cell + 1]++; });
+                    for (size_t i = 1; i < start.size(); i++)
+                        start[i] += start[i - 1];
+                    list.resize(start.back());
+                    auto next = start;
+                    for (size_t ih = 0; ih < n; ih++)
+                        for_cells(ih, [&](size_t cell) { list[next[cell]++] = int(ih); });
+                }
+
+                /// The spheres to check for a position in [0, 1)
+                template <class T>
+                Range near(const T * x) const {
+                    size_t cell = 0;
+                    for (int c = 0; c < 3; c++)
+                        cell = cell * size_t(nc) + size_t(std::clamp(int(double(x[c]) * nc), 0, nc - 1));
+                    return {list.data() + start[cell], list.data() + start[cell + 1]};
+                }
+            };
             /// Mean matter density x volume (Msun/h)
             inline double mean_matter_mass(const AnalysisContext & context) {
                 return context.background.Omega_m0 * 2.77536627e11 * std::pow(context.boxsize, 3);
@@ -519,37 +578,10 @@ namespace FML {
             if (reach >= 0.5)
                 throw std::runtime_error("haloprofile_rmax reaches more than half the box");
 
-            // For each cell of a coarse grid the halos whose sphere may touch it
-            const int nc = std::clamp(reach > 0.0 ? int(4.0 / reach) : 1, 1, 128);
-            const double w = 1.0 / nc;
-            std::vector<size_t> start(size_t(nc) * nc * nc + 1, 0);
-            std::vector<int> list;
-            auto for_cells = [&](const Target & h, auto && f) {
-                const double r = h.unit * settings.rmax;
-                std::array<std::vector<std::pair<int, double>>, 3> axis; // cell and distance^2 to it
-                for (int c = 0; c < 3; c++)
-                    for (int i = 0; i < nc; i++) {
-                        double d = std::abs((i + 0.5) * w - h.x[c]);
-                        d = std::max(0.0, std::min(d, 1.0 - d) - 0.5 * w);
-                        if (d <= r)
-                            axis[size_t(c)].push_back({i, d * d});
-                    }
-                for (auto & [i, dx] : axis[0])
-                    for (auto & [j, dy] : axis[1])
-                        for (auto & [k, dz] : axis[2])
-                            if (dx + dy + dz <= r * r * (1.0 + 1e-12))
-                                f((size_t(i) * nc + j) * nc + k);
-            };
-            for (const auto & h : halos)
-                for_cells(h, [&](size_t cell) { start[cell + 1]++; });
-            for (size_t i = 1; i < start.size(); i++)
-                start[i] += start[i - 1];
-            list.resize(start.back());
-            {
-                auto next = start;
-                for (size_t ih = 0; ih < halos.size(); ih++)
-                    for_cells(halos[ih], [&](size_t cell) { list[next[cell]++] = int(ih); });
-            }
+            const detail::SphereIndex spheres(
+                halos.size(),
+                [&](size_t i) { return halos[i].x; },
+                [&](size_t i) { return halos[i].unit * settings.rmax; });
 
             constexpr size_t nsum = 5; // mass, m v_r, m v_r^2, m v_t^2, particles
             std::vector<double> stack(nm * nr * nsum, 0.0), mass_shell(halos.size() * nr, 0.0);
@@ -569,11 +601,8 @@ namespace FML {
                     const auto * v = FML::PARTICLE::GetVel(part[ip]);
                     const double m = FML::PARTICLE::GetMass(part[ip]);
                     mymass += m;
-                    size_t cell = 0;
-                    for (int c = 0; c < 3; c++)
-                        cell = cell * size_t(nc) + size_t(std::clamp(int(double(x[c]) * nc), 0, nc - 1));
-                    for (size_t l = start[cell]; l < start[cell + 1]; l++) {
-                        const auto & h = halos[size_t(list[l])];
+                    for (const int ih : spheres.near(x)) {
+                        const auto & h = halos[size_t(ih)];
                         double d[3], r2 = 0.0;
                         for (int c = 0; c < 3; c++) {
                             d[c] = double(x[c]) - h.x[c];
@@ -599,7 +628,7 @@ namespace FML {
 #ifdef USE_OMP
 #pragma omp atomic
 #endif
-                        mass_shell[size_t(list[l]) * nr + ir] += m;
+                        mass_shell[size_t(ih) * nr + ir] += m;
                     }
                 }
 #ifdef USE_OMP

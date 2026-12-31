@@ -11,6 +11,7 @@
 #include <FML/Analysis/Comparison.h>
 #include <FML/Analysis/CosmicWeb.h>
 #include <FML/Analysis/DTFE.h>
+#include <FML/Analysis/GalaxyMocks.h>
 #include <FML/Analysis/HaloMatching.h>
 #include <FML/Analysis/HaloStatistics.h>
 #include <FML/Analysis/Halos.h>
@@ -198,6 +199,7 @@ namespace FML {
             // Their SO mass: the definition (empty: the first), times the ratio in a table so_mass_ratio_<def>_z<z>.txt
             std::string halo_so_definition;
             std::string halo_mass_ratio_table;
+            bool needs_halos() const { return halopofk or haloprofile or halomatch or hod; }
             bool halopofk{false};
             FML::ANALYSIS::HaloPowerSpectrumSettings halopofk_settings;
             bool haloprofile{false};
@@ -205,6 +207,9 @@ namespace FML {
             // The halos against those of a reference simulation with the same phases (FML/Analysis/HaloMatching.h)
             bool halomatch{false};
             FML::ANALYSIS::HaloMatchingSettings halomatch_settings;
+            // Galaxies in the halos and their spectra (FML/Analysis/GalaxyMocks.h)
+            bool hod{false};
+            FML::ANALYSIS::GalaxyMockSettings hod_settings;
             // First and second order of the motion from simulations with opposite phases (FML/Analysis/PhasePairs.h)
             bool phasepair{false};
             FML::ANALYSIS::PhasePairSettings phasepair_settings;
@@ -265,6 +270,8 @@ namespace FML {
                 r.read(haloprofile_settings);
                 get("halomatch", halomatch);
                 r.read(halomatch_settings);
+                get("hod", hod);
+                r.read(hod_settings);
                 get("phasepair", phasepair);
                 r.read(phasepair_settings);
                 get("shotnoise", shotnoise);
@@ -315,11 +322,11 @@ namespace FML {
                 if (not pofk and not pofk_multipole and not bispectrum and not compare and not hybridbias and
                     not cosmicweb and not minkowski and not fof and not voids and not spherical_voids and not zobov_voids and not dtfe and
                     not baryonification and not images and not halopofk and not haloprofile and not shotnoise and
-                    not newtonian_gauge and not halomatch and not phasepair)
+                    not newtonian_gauge and not halomatch and not hod and not phasepair)
                     throw std::runtime_error("Enable at least one analysis: pofk, pofk_multipole, bispectrum, compare, "
                                              "hybridbias, cosmicweb, minkowski, fof, baryonification, voids, "
                                              "spherical_voids, zobov_voids, dtfe, images, halopofk, haloprofile, "
-                                             "halomatch, phasepair, shotnoise or newtonian_gauge");
+                                             "halomatch, hod, phasepair, shotnoise or newtonian_gauge");
                 if (pofk or baryonification)
                     pofk_settings.validate();
                 if (pofk_multipole)
@@ -336,10 +343,13 @@ namespace FML {
                     minkowski_settings.validate();
                 if (fof)
                     fof_settings.validate();
-                if ((halopofk or haloprofile or halomatch) and not fof and halo_catalogue.empty())
-                    throw std::runtime_error("halopofk, haloprofile and halomatch need fof = true or a halo_catalogue");
+                if (needs_halos() and not fof and halo_catalogue.empty())
+                    throw std::runtime_error(
+                        "halopofk, haloprofile, halomatch and hod need fof = true or a halo_catalogue");
                 if (halomatch)
                     halomatch_settings.validate();
+                if (hod)
+                    hod_settings.validate();
                 if (phasepair)
                     phasepair_settings.validate();
                 if (halopofk)
@@ -406,7 +416,7 @@ namespace FML {
                     measure_shotnoise();
                 if (options.fof)
                     find_halos();
-                if ((options.halopofk or options.haloprofile or options.halomatch) and not options.halo_catalogue.empty())
+                if (options.needs_halos() and not options.halo_catalogue.empty())
                     measure_halo_statistics(ANALYSIS::read_halo_points(options.halo_catalogue, context, halo_mass_choice()),
                                             options.halo_catalogue);
                 if (options.voids)
@@ -892,6 +902,21 @@ namespace FML {
                     if (FML::ThisTask == 0)
                         std::cout << "Halo matching written: " << filename << "\n";
                 }
+                if (options.hod) {
+                    const auto & s = options.hod_settings;
+                    const auto r = ANALYSIS::make_galaxy_mock(
+                        mpiparticles.get_particles_ptr(), mpiparticles.get_npart(), points, s, context);
+                    std::string text = "# Galaxies in the halos " + source + " of " + options.snapshot_input +
+                                       ", mass: " + s.mass_definition + mass + "\n";
+                    if (not s.reference_catalogue.empty())
+                        text += "# Abundance matching: ranked by this mass, with the masses of " + s.reference_catalogue + "\n";
+                    const auto filename = output_path("galaxypofk_z" + redshift_label() + ".txt");
+                    ANALYSIS::write_galaxy_power_spectra(filename, r, s, text);
+                    if (s.output_galaxies)
+                        ANALYSIS::write_galaxies(output_path("galaxies_z" + redshift_label() + ".txt"), r, context, text);
+                    if (FML::ThisTask == 0)
+                        std::cout << "Galaxy power spectra written: " << filename << "\n";
+                }
             }
 
             /// The shot noise of particles from a lattice (FML/Analysis/LatticeNoise.h)
@@ -923,7 +948,7 @@ namespace FML {
                 ANALYSIS::write_halo_outputs<3>(options.output_folder, catalogue, options.fof_settings, context);
                 if (not options.fof_count_npart.empty())
                     write_halo_counts(catalogue);
-                if ((options.halopofk or options.haloprofile or options.halomatch) and options.halo_catalogue.empty())
+                if (options.needs_halos() and options.halo_catalogue.empty())
                     measure_halo_statistics(ANALYSIS::halo_points(catalogue, context, halo_mass_choice()),
                                             "the FoF halos");
                 long long nhalos = (long long)catalogue.halos.size();

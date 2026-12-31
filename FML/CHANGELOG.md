@@ -5,10 +5,19 @@ The entries below are relative to upstream commit `f9f666a` (April 2026).
 
 ## [Unreleased]
 
+### `SnapshotAnalyzer`: galaxies in halos (HOD) and their power spectra
+- `hod = true`: galaxies in the halos of `fof` or `halo_catalogue` with the occupation of Zheng et al. (2007) (`FML/HOD`),
+  their P(k) in real space and P0, P2, P4 in redshift space, averaged over `hod_nrealizations` (`galaxypofk_z<z>.txt`), and
+  optionally the galaxies (`galaxies_z<z>.txt`). Satellites: NFW and Gaussian velocities from the mass of the halo.
+- `hod_satellites = "particles"`: satellites on random particles within the radius of the halo, with their velocities.
+- `hod_number_density`: log10 Mmin, M0 and M1 shifted together until the expected number density is this.
+- `hod_reference_catalogue`: masses by abundance matching with the halos of a reference simulation, ranked by the mass
+  chosen with `hod_mass_definition` and `halo_so_definition`. Library: `FML/Analysis/GalaxyMocks.h`.
+
 ### `SnapshotAnalyzer`: clean SO masses of a low overdensity
 - `fof_so_clean_definitions`, e.g. `{"100m"}` with `fof_so_definitions = {"200m", "100m"}`: halos inside R_100m of a more
   massive halo pick up its mass, which spoils a ranking by M_100m. They get the median M_100m of halos with the same M_200m
-  (`clean_so_masses` in `FML/Analysis/Halos.h`). Off by default.
+  (`clean_so_masses` in `FML/Analysis/Halos.h`). Halos without M_200m get no M_100m. Off by default.
 - `halo_so_definition` and `halo_mass_ratio_table`: `halopofk`, `haloprofile` and `halomatch` with another SO mass than the
   first, e.g. M_100m, and its conversion with the median ratio measured in a converged run (`fof_so_mass_ratio = true`).
 - `halomatch`: also the median ratio of the velocity dispersions of the matched halos (two more columns).

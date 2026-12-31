@@ -20,6 +20,7 @@ a spherical hole of radius 15 Mpc/h (a void). Checks:
   - the shot noise of a lattice, halo power spectra and halo profiles against numpy (halo_statistics_check)
   - the same with SO masses, radii and overlap flags (so_statistics_check)
   - the Newtonian-gauge positions and densities against linear theory (newtonian_gauge_check)
+  - galaxies placed in halos (HOD): counts, masses, satellites and spectra (galaxy_mock_check)
   - halos matched with those of a reference: counts, mass ratios and offset put in by hand (halo_matching_check)
   - the odd and even parts of the motion of two simulations with opposite phases, against numpy (phase_pair_check)
   - comparison with a reference snapshot (compare = true): spectra, 1 - r^2, lattice offsets and matched particles
@@ -333,6 +334,133 @@ def newtonian_gauge_check(r, tasks):
         check(err < 5e-3, f'newtonian_gauge: the {name} change as in linear theory ({err:.1e}; the change is {p[0, c] / p[0, 2] - 1:.2f})')
     code, out = r.run('ng_both', {**base, 'baryonification': True, 'output_folder': 'ng_np1'}, 1)
     check(code not in (0, 'timeout') and 'use one' in out, 'newtonian_gauge: with baryonification stops with an error')
+
+
+def galaxy_mock_check(r, tasks):
+    """hod: counts, satellite fraction, masses by abundance matching, positions and velocities of the satellites, and the
+    spectra against direct sums over the galaxies"""
+    box, nh, z = 100.0, 1500, 0.0
+    rng = np.random.default_rng(8)
+    mass, ref = 10**rng.uniform(12.5, 14.5, nh), 10**rng.uniform(12.6, 14.8, nh + 100)
+    pos, vel = rng.uniform(0, box, (nh, 3)), 300 * rng.standard_normal((nh, 3))
+    cat = lambda m, x, v: np.column_stack([np.full(len(m), 100), m, x, v, v])
+    np.savetxt(r.workdir / 'gm_halos.txt', cat(mass, pos, vel), fmt='%.14g', header='halos')
+    np.savetxt(r.workdir / 'gm_ref.txt', cat(ref, rng.uniform(0, box, (nh + 100, 3)), np.zeros((nh + 100, 3))), fmt='%.14g', header='halos')
+    N = 8
+    i = np.stack(np.meshgrid(*[np.arange(N)] * 3, indexing='ij'), axis=-1).reshape(-1, 3)
+    write_gadget(str(r.workdir / 'gm'), ((i + 0.5) / N * box).astype(np.float32), np.zeros((N**3, 3), np.float32),
+                 np.arange(N**3, dtype=np.uint32), OMEGA_M * RHO_CRIT * box**3 / N**3 / 1e10)
+    lgmin, sig, lg0, lg1, alpha = 13.2, 0.3, 13.0, 14.0, 0.9
+    base = {'snapshot_input': 'gm', 'pofk': False, 'halo_catalogue': 'gm_halos.txt', 'hod': True, 'hod_mass_definition': 'fof',
+            'hod_log10_mmin': lgmin, 'hod_sigma_log10_mass': sig, 'hod_log10_m0': lg0, 'hod_log10_m1': lg1, 'hod_alpha': alpha,
+            'hod_nmesh': 48, 'hod_output_galaxies': True}
+    from math import erf
+    rank = np.empty(nh, int)
+    rank[np.argsort(-mass)] = np.arange(nh)
+    for name, keys, m in (('fix', {}, mass), ('am', {'hod_reference_catalogue': 'gm_ref.txt'}, np.sort(ref)[::-1][rank])):
+        res = {}
+        for n in tasks:
+            code, out = r.run(f'gm_{name}{n}', {**base, **keys, 'output_folder': f'gm_{name}{n}'}, n)
+            if not check(code == 0, f'hod ({name}) on {n} task(s): runs'):
+                print(out[-3000:])
+                return
+            res[n] = [table(r.workdir / f'gm_{name}{n}' / f) for f in ('galaxies_z0.000.txt', 'galaxypofk_z0.000.txt')]
+        g, p = res[tasks[0]]
+        check(all(x[0].shape == g.shape and np.allclose(x[0], g, rtol=1e-6, atol=1e-6) and
+                  np.allclose(x[1], p, rtol=1e-5, atol=1e-5 * abs(p[:, 2]).max()) for x in res.values()),
+              f'hod ({name}): the same galaxies and spectra on {tasks} tasks')
+        # Every galaxy belongs to a halo with the right mass: centrals at its position with its velocity
+        j = np.abs(m[None] / g[:, 6][:, None] - 1).argmin(1)
+        c = g[:, 7] == 1
+        ok = abs(m[j] / g[:, 6] - 1).max() < 1e-5 and abs(g[c, :3] - pos[j[c]]).max() < 1e-3 and abs(g[c, 3:6] - vel[j[c]]).max() < 1e-2
+        check(ok and len(np.unique(j[c])) == c.sum(), f'hod ({name}): centrals are the halos, with the masses expected')
+        d = g[~c, :3] - pos[j[~c]]
+        d = np.linalg.norm(d - box * np.round(d / box), axis=1)
+        R = (3 * m[j[~c]] / (4 * np.pi * 200 * OMEGA_M * RHO_CRIT))**(1 / 3)
+        s = (g[~c, 3:6] - vel[j[~c]]) / np.sqrt(4.30091e-9 * m[j[~c]] / (2 * R))[:, None]
+        cc = 10.14 * (m[j[~c]] / 2e12)**-0.081
+        f = lambda x: np.log(1 + x) - x / (1 + x)
+        u = np.sort(f(cc * d / R) / f(cc))  # Uniform for an NFW profile
+        ns = len(u)
+        check((d <= R * (1 + 1e-4)).all() and abs(u - (np.arange(ns) + 0.5) / ns).max() < 1.8 / np.sqrt(ns) and
+              abs(s.std() - 1) < 4 / np.sqrt(6 * ns), f'hod ({name}): {ns} satellites follow NFW and Gaussian velocities')
+        # Direct sums over the galaxies in the first bins, real space and P0, P2, P4 (z = 0: H = 100 h km/s/Mpc)
+        q = np.stack(np.meshgrid(*[np.arange(-5, 6)] * 3, indexing='ij'), axis=-1).reshape(-1, 3)
+        q2 = (q**2).sum(1)
+        q = q[(q2 > 0) & (q2 <= 20)]
+        V, kf = box**3, 2 * np.pi / box
+        power = lambda x: abs(np.exp(-1j * kf * (x @ q.T)).mean(0))**2 * V
+        lines = [np.where(q @ np.eye(3)[a] == 0, 0.0, q @ np.eye(3)[a])**2 / (q**2).sum(1) for a in range(3)]
+        red = [power(g[:, :3] + g[:, 3 + a, None] / 100 * np.eye(3)[a]) for a in range(3)]
+        L = [lambda x: 1 + 0 * x, lambda x: 2.5 * (3 * x - 1), lambda x: 9 / 8 * (35 * x**2 - 30 * x + 3)]
+        want = [power(g[:, :3])] + [np.mean([l(lines[a]) * red[a] for a in range(3)], axis=0) for l in L]
+        b, sn = np.round(np.sqrt((q**2).sum(1))).astype(int), V / len(g)
+        err = max(abs(p[k - 1, 2 + a] + (sn if a < 2 else 0) - want[a][b == k].mean()) / want[0][b == k].mean() for k in (1, 2, 3) for a in range(4))
+        check(err < 5e-3, f'hod ({name}): the spectra are those of direct sums over the galaxies ({err:.1e})')
+        # Many realizations: number density and satellite fraction are the expected ones
+        code, out = r.run(f'gm_{name}_many', {**base, **keys, 'hod_nrealizations': 40, 'hod_nmesh': 16, 'hod_output_galaxies': False,
+                                              'output_folder': f'gm_{name}_many'}, max(tasks))
+        text = (r.workdir / f'gm_{name}_many' / 'galaxypofk_z0.000.txt').read_text().splitlines() if code == 0 else []
+        got = [float(x.split('=')[1]) for x in text if x.startswith(('# Number density', '# Satellite fraction'))]
+        pc = np.array([0.5 * (1 + erf((np.log10(x) - lgmin) / sig)) for x in m])
+        lam = np.clip((m - 10**lg0) / 10**lg1, 0, None)**alpha
+        nc, nsat = pc.sum(), (pc * lam).sum()
+        noise = np.sqrt((pc * (1 - pc) * (1 + lam)**2 + pc * lam).sum() / 40)
+        check(len(got) == 2 and abs(got[0] * V - nc - nsat) < 4 * noise and abs(got[1] - nsat / (nc + nsat)) < 0.01,
+              f'hod ({name}): number density and satellite fraction are the expected ones')
+    # A given number density: the shift of the masses solves the expected number
+    want = 0.7 * nh / box**3 * 0.4
+    code, out = r.run('gm_n', {**base, 'hod_number_density': want, 'hod_nmesh': 16, 'output_folder': 'gm_n'}, max(tasks))
+    text = (r.workdir / 'gm_n' / 'galaxypofk_z0.000.txt').read_text().splitlines() if code == 0 else []
+    got = [float(x.split('=')[-1]) for x in text if x.startswith(('# Shift', '# Expected'))]
+    if check(len(got) == 2, 'hod: runs with a given number density'):
+        pc = np.array([0.5 * (1 + erf((np.log10(x) - lgmin - got[0]) / sig)) for x in mass])
+        n = (pc * (1 + (np.clip(mass - 10**(lg0 + got[0]), 0, None) / 10**(lg1 + got[0]))**alpha)).sum() / box**3
+        check(abs(got[0]) > 0.01 and abs(n / want - 1) < 1e-4 and abs(got[1] / want - 1) < 1e-4,
+              f'hod: masses shifted by {got[0]:.3f} dex for this number density')
+    # Satellites on particles: 40 halos with 300 particles inside the radius and 300 just outside, one of them at a corner
+    nh, npart = 40, 300
+    grid = np.stack(np.meshgrid(*[np.arange(4)] * 3, indexing='ij'), axis=-1).reshape(-1, 3)[:nh]
+    x, m, v = (grid * 25.0 + 0.1) % box, 10**rng.uniform(14.0, 15.0, nh), 300 * rng.standard_normal((nh, 3))
+    R = (3 * m / (4 * np.pi * 200 * OMEGA_M * RHO_CRIT))**(1 / 3)
+    np.savetxt(r.workdir / 'gm_halos2.txt', cat(m, x, v), fmt='%.14g', header='halos')
+    u = rng.standard_normal((nh, 2 * npart, 3))
+    u /= np.linalg.norm(u, axis=2)[..., None]
+    s = np.concatenate([0.99 * rng.uniform(0, 1, (nh, npart)), rng.uniform(1.01, 1.5, (nh, npart))], axis=1)
+    px = ((x[:, None] + u * (s * R[:, None])[..., None]) % box).reshape(-1, 3).astype(np.float32)
+    pv = (v[:, None] + 500 * rng.standard_normal((nh, 2 * npart, 3))).reshape(-1, 3).astype(np.float32)
+    px[px >= box] = 0
+    inside = (np.arange(len(px)) % (2 * npart)) < npart
+    write_gadget(str(r.workdir / 'gmp'), px, pv, np.arange(len(px), dtype=np.uint32), OMEGA_M * RHO_CRIT * box**3 / len(px) / 1e10)
+    part = {**base, 'snapshot_input': 'gmp', 'halo_catalogue': 'gm_halos2.txt', 'hod_satellites': 'particles',
+            'hod_log10_m1': 13.2, 'hod_satellite_velocity_bias': 0.5}
+    res = {}
+    for n in tasks:
+        code, out = r.run(f'gm_part{n}', {**part, 'output_folder': f'gm_part{n}'}, n)
+        if not check(code == 0, f'hod (particles) on {n} task(s): runs'):
+            print(out[-3000:])
+            return
+        res[n] = table(r.workdir / f'gm_part{n}' / 'galaxies_z0.000.txt')
+    g = res[tasks[0]]
+    check(all(y.shape == g.shape and np.allclose(y, g, rtol=1e-6, atol=1e-5) for y in res.values()),
+          f'hod (particles): the same galaxies on {tasks} tasks')
+    sat = g[g[:, 7] == 0]
+    d = sat[:, None, :3] - px[None].astype(float)
+    d = (np.abs(d - box * np.round(d / box))).max(2)
+    j, h = d.argmin(1), abs(m[None] / sat[:, 6][:, None] - 1).argmin(1)
+    check(len(sat) > 300 and d.min(1).max() < 1e-4 and inside[j].all() and (j // (2 * npart) == h).all() and
+          len(np.unique(j)) == len(j) and abs(sat[:, 3:6] - v[h] - 0.5 * (pv[j] - v[h])).max() < 1e-2,
+          f'hod (particles): {len(sat)} satellites are different particles inside their halos, with their velocities')
+    f = np.sort((j % (2 * npart) + 0.5) / npart)  # No preference among the particles of a halo, nor for a radius
+    q = np.sort(s.reshape(-1)[j] / 0.99)
+    e = (np.arange(len(j)) + 0.5) / len(j)
+    check(max(abs(f - e).max(), abs(q - e).max()) < 1.8 / np.sqrt(len(j)), 'hod (particles): a fair sample of the particles')
+    code, out = r.run('gm_empty', {**part, 'snapshot_input': 'gm', 'halo_catalogue': 'gm_halos.txt', 'output_folder': 'gm_fix1'}, 1)
+    check(code not in (0, 'timeout') and 'halos have no particles' in out, 'hod (particles): halos without particles stop with an error')
+    code, out = r.run('gm_so', {**base, 'hod_mass_definition': 'so', 'output_folder': 'gm_fix1'}, 1)
+    check(code not in (0, 'timeout') and 'no SO masses' in out, 'hod: so without SO masses stops with an error')
+    code, out = r.run('gm_none', {**base, 'hod_log10_mmin': 18.0, 'output_folder': 'gm_fix1'}, 1)
+    check(code not in (0, 'timeout') and 'no galaxies' in out, 'hod: no galaxies stops with an error')
 
 
 def halo_matching_check(r, tasks):
@@ -1098,6 +1226,7 @@ def main():
     so_statistics_check(r, tasks)
     newtonian_gauge_check(r, tasks)
     halo_matching_check(r, tasks)
+    galaxy_mock_check(r, tasks)
     phase_pair_check(r, tasks)
     hybrid_bias_check(r, tasks)
 

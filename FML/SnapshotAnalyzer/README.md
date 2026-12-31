@@ -69,7 +69,10 @@ and output files as SimulationCode, so the two give the same result for the same
   `halomatch_abundance_z<z>.txt`: the masses of both at the same number density (the mass calibration). The reference is
   a catalogue `halos_z<z>.txt`. The offset between the particle lattices of the two codes is measured from the pairs and
   subtracted (`halomatch_remove_offset`): otherwise many pairs are lost. See FML/Analysis/HaloMatching.h.
-  These three use the halos of `fof = true`, or of a catalogue written earlier (`halo_catalogue`): e.g. with
+  `hod = true` places galaxies in the halos (Zheng et al. 2007, FML/HOD) and measures their spectra in real and redshift
+  space (`galaxypofk_z<z>.txt`), with the masses found or by abundance matching (`hod_reference_catalogue`). See
+  FML/Analysis/GalaxyMocks.h.
+  All these use the halos of `fof = true`, or of a catalogue written earlier (`halo_catalogue`): e.g. with
   `particle_types = {3}` the neutrinos around the halos of the cold matter.
 - Shot noise of particles from a lattice (`shotnoise = true`, `shotnoise_z<z>.txt`): the noise of the sublattice of every
   `shotnoise_step`-th particle, <|delta_sub - delta|^2>, and the estimate <|delta_A - delta_B|^2>/4 from the halves of a
@@ -282,6 +285,25 @@ halomatch_max_distance = 1.0 -- Mpc/h
 halomatch_npart_min = 20
 halomatch_remove_offset = true
 halomatch_log10mass_edges = {11.5, 12.0, 12.5, 13.0, 13.5, 14.0, 14.5, 15.0}
+hod = false -- galaxies in the halos and their spectra: galaxypofk_z<z>.txt (real space, P0, P2, P4)
+hod_log10_mmin = 13.0 -- masses M_200m in Msun/h
+hod_sigma_log10_mass = 0.3
+hod_log10_m0 = 13.0
+hod_log10_m1 = 14.0
+hod_alpha = 1.0
+hod_mass_definition = "so" -- or "fof"; the SO mass is that of halo_so_definition
+hod_reference_catalogue = "" -- abundance matching: the masses of this halos_z<z>.txt, by rank
+hod_number_density = 0.0 -- > 0: shift log10 Mmin, M0 and M1 together until the expected number density (h/Mpc)^3 is this
+hod_satellites = "nfw" -- NFW profile and Gaussian velocities from the mass; "particles": random particles within the radius of the halo, with their velocities (needs the snapshot of the halos)
+hod_satellite_velocity_bias = 1.0
+hod_nrealizations = 1 -- average over the random occupation
+hod_seed = 1234
+hod_nmesh = 256
+hod_interlacing = true
+hod_density_assignment_method = "PCS"
+hod_nbins = 0
+hod_log_binning = false
+hod_output_galaxies = false -- galaxies_z<z>.txt of the first realization
 halopofk = false
 halopofk_nmesh = 256
 halopofk_interlacing = true

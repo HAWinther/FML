@@ -511,7 +511,8 @@ namespace FML {
         /// radius idef of a more massive halo or whose M_idef / M_first is larger than any halo profile gives (1.5
         /// times the ratio of the thresholds: 3 for 100m and 200m) get M_first times the median M_idef / M_first of
         /// the other halos in the same bin of 0.5 dex in M_first (bins with fewer than 10 halos: the median of the
-        /// other bins), and the radius and number of particles for that mass. Physical units, after
+        /// other bins), and the radius and number of particles for that mass. Halos without M_first (their density never
+        /// reaches the first threshold) get no M_idef either: it is mostly that of a neighbour. Physical units, after
         /// flag_overlapping_so_halos. Returns the number of halos changed (all tasks). Collective
         template <int NDIM>
         long long int clean_so_masses(std::vector<HaloRecord<NDIM>> & halos,
@@ -558,6 +559,11 @@ namespace FML {
             long long int nchanged = 0;
             for (size_t i = 0; i < halos.size(); i++) {
                 auto & h = halos[i];
+                if (not(h.so_mass[0] > 0.0) and h.so_mass[idef] > 0.0) {
+                    h.so_mass[idef] = h.so_radius[idef] = 0.0;
+                    h.so_npart[idef] = 0;
+                    nchanged++;
+                }
                 if (not bad[i] or not(h.so_mass[0] > 0.0) or not(typical > 0.0))
                     continue;
                 const auto it = medians.find(bin_of(h.so_mass[0]));
@@ -811,7 +817,7 @@ namespace FML {
                     if (cat.so_cleaned[id] >= 0)
                         fp << "# " << cat.so_definitions[id] << " cleaned: M, R and N of " << cat.so_cleaned[id]
                            << " halos next to a more massive one are typical values for their M_"
-                           << cat.so_definitions[0] << "\n";
+                           << cat.so_definitions[0] << " (0 without this mass)\n";
                 fp << "#            np     ";
                 fp << "mass (Msun/h)       ";
                 fp << "pos[] (Mpc/h)                                   ";

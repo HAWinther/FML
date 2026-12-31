@@ -390,9 +390,9 @@ int main() {
             check_local(mine[1].so_overlap, "overlap flags across the periodic boundary");
 
         // Cleaning of 100m: 40 isolated halos with M_100m / M_200m = 1.1 ... 1.3 (median 1.2), one inside R_100m of a heavier
-        // halo (across the boundary) with its mass, one outside it, one with an impossible ratio, one overlapping. Box 100
+        // halo (across the boundary) with its mass, one outside it, one with an impossible ratio, one overlapping, one without M_200m. Box 100
         const double box = 100.0;
-        const long long int n0 = 40, ntot = n0 + 5;
+        const long long int n0 = 40, ntot = n0 + 6;
         auto make = [&](long long int id) {
             AN::HaloRecord<3> h;
             h.id = id;
@@ -412,6 +412,11 @@ int main() {
                 h.so_mass[1] = 2.2e13;
             if (id == n0 + 3)
                 h.so_mass[1] = 9e14;
+            if (id == n0 + 5) {
+                h.so_mass = {0.0, 8e14};
+                h.so_radius[0] = 0.0;
+                h.so_npart[0] = 0;
+            }
             h.so_overlap = id == n0 + 4;
             return h;
         };
@@ -420,12 +425,14 @@ int main() {
             if (id % FML::NTasks == FML::ThisTask)
                 mine.push_back(make(id));
         const auto nchanged = AN::clean_so_masses<3>(mine, 1, {200.0, 100.0}, box);
-        check(nchanged == 3, "cleaning of 100m: the number of halos changed (" + num(nchanged) + ")");
+        check(nchanged == 4, "cleaning of 100m: the number of halos changed (" + num(nchanged) + ")");
         bool same = true, cleaned = true;
         // The median of the 40 isolated halos and the one outside the radius (ratio 1.1)
         const double r = make(19).so_mass[1] / 2e13;
         for (auto & h : mine) {
-            if (h.id == n0 + 1 or h.id >= n0 + 3)
+            if (h.id == n0 + 5)
+                cleaned = cleaned and h.so_mass[1] == 0.0 and h.so_radius[1] == 0.0 and h.so_npart[1] == 0;
+            else if (h.id == n0 + 1 or h.id >= n0 + 3)
                 cleaned = cleaned and std::abs(h.so_mass[1] / (2e13 * r) - 1.0) < 1e-12 and
                           std::abs(h.so_radius[1] / (0.5 * std::cbrt(2.0 * r)) - 1.0) < 1e-12 and
                           h.so_npart[1] == std::llround(2000.0 * r);
