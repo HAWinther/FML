@@ -21,6 +21,7 @@ a spherical hole of radius 15 Mpc/h (a void). Checks:
   - the same with SO masses, radii and overlap flags (so_statistics_check)
   - the Newtonian-gauge positions and densities against linear theory (newtonian_gauge_check)
   - galaxies placed in halos (HOD): counts, masses, satellites and spectra (galaxy_mock_check)
+  - multipoles with the velocity of the halo or a smoothed velocity field (bulk_velocity_check)
   - halos matched with those of a reference: counts, mass ratios and offset put in by hand (halo_matching_check)
   - the odd and even parts of the motion of two simulations with opposite phases, against numpy (phase_pair_check)
   - comparison with a reference snapshot (compare = true): spectra, 1 - r^2, lattice offsets and matched particles
@@ -175,6 +176,64 @@ def hybrid_bias_check(r, tasks):
     # Errors: a wrong ID offset; an IC snapshot of another box
     code, out = r.run('hb_bad_offset', {**base, **runs['C'], 'hybridbias_id_offset': 8, 'output_folder': 'hb_bad'})
     check(code not in (0, 'timeout') and 'outside' in out, 'hybrid bias: IDs outside the lattice are an error')
+
+
+def hybrid_bias_bulk_velocity_check(r, tasks):
+    """hybridbias_rsd_bulkvelocity (a random linear field on a lattice): with halo_mass_min above all halos
+    nothing changes; with the smoothed velocities all the pairs are those of a snapshot whose velocities were replaced by
+    those of a direct sum; the pair (1,1) is the bulkvelocity measurement"""
+    N, box, R, nmesh = 16, 128.0, 8.0, 64
+    rng = np.random.default_rng(11)
+    q = np.stack(np.meshgrid(*[np.arange(16)] * 3, indexing='ij'), axis=-1).reshape(-1, 3)
+    k = 2 * np.pi / box
+    psi = 1.5 * np.stack([np.sin(k * (q[:, 1] + 0.5) * box / N), np.cos(2 * k * (q[:, 2] + 0.5) * box / N),
+                          np.sin(k * (q[:, 0] + q[:, 2] + 1) * box / N)], axis=1)
+    x = ((q + 0.5) * box / N + psi + 0.5 * rng.standard_normal(psi.shape)) % box
+    v = 300 * psi + 400 * rng.standard_normal(psi.shape)
+    d = x[:, None] - x[None]
+    d -= box * np.round(d / box)
+    w = np.exp(-0.5 * (d**2).sum(2) / (R**2 + (box / nmesh)**2 / 3))
+    smooth = (w @ v) / w.sum(1)[:, None]
+    ids = np.arange(N**3, dtype=np.uint32)
+    order = rng.permutation(N**3)
+    x = x.astype(np.float32)
+    x[x >= box] = 0
+    for name, vel in (('hbv', v), ('hbv_smooth', smooth)):
+        write_gadget(str(r.workdir / name), x[order], vel[order].astype(np.float32), ids[order], RHO_CRIT * box**3 / N**3 / 1e10,
+                     omega_m=1.0, box=box)
+    delta = rng.standard_normal((N, N, N)) * 0.5
+    with open(r.workdir / 'hbv_linear_field.dat', 'wb') as f:
+        f.write(b'FMLDLIN1' + struct.pack('<qqdd', N, 3, box, 0.0))
+        f.write((delta - delta.mean()).astype('<f8').tobytes())
+    keys = {'pofk': False, 'hybridbias': True, 'hybridbias_nmesh': 32, 'hybridbias_linear_field_source': 'file',
+            'hybridbias_linear_field_file': 'hbv_linear_field.dat', 'hybridbias_growth_ratio': 1.0, 'hybridbias_rsd': True,
+            'hybridbias_density_assignment_method': 'PCS'}
+    bulk = {'hybridbias_rsd_bulkvelocity': True, 'bulkvelocity': True, 'bulkvelocity_halo_mass_min': [1e30],
+            'bulkvelocity_smoothing_mpch': [R], 'bulkvelocity_smoothing_nmesh': nmesh, 'pofk_multipole_nmesh': 32,
+            'pofk_multipole_interlacing': True, 'pofk_multipole_density_assignment_method': 'PCS',
+            'pofk_multipole_subtract_shotnoise': False, 'fof_buffer_length_mpch': 6.0}
+    res = {}
+    for n in tasks:
+        code, out = r.run(f'hbv{n}', {**keys, **bulk, 'snapshot_input': 'hbv', 'output_folder': f'hbv{n}'}, n)
+        if not check(code == 0, f'hybrid bias with bulk velocities on {n} task(s): runs'):
+            print(out[-3000:])
+            return
+        res[n] = {c: table(r.workdir / f'hbv{n}' / f'hybridbias_rsd{c}_z0.000.txt') for c in ('', '_halo0', '_smooth0')}
+    first = res[tasks[0]]
+    size = np.abs(first['']).max(0)
+    check(all(np.abs(t[c] - first[c]).max(0).max() < 1e-4 * size.max() and (np.abs(t[c] - first[c]) <= 1e-3 * size).all()
+              for t in res.values() for c in first), f'hybrid bias with bulk velocities: the same on {tasks} tasks')
+    check((np.abs(first['_halo0'] - first['']) <= 1e-4 * size).all(),
+          'hybrid bias with bulk velocities: no halo above the mass gives the multipoles with the own velocities')
+    code, out = r.run('hbv_smooth', {**keys, 'snapshot_input': 'hbv_smooth', 'output_folder': 'hbv_smooth'}, 1)
+    want = table(r.workdir / 'hbv_smooth' / 'hybridbias_rsd_z0.000.txt')
+    change = np.abs(first[''] - want)[:, 2:].max(0)
+    err = (np.abs(first['_smooth0'] - want)[:, 2:].max(0) / change).max()
+    check(err < 3e-2, f'hybrid bias with smoothed velocities: all pairs with the velocities replaced by hand (error {err:.1e} of the change)')
+    p = table(r.workdir / f'hbv{tasks[0]}' / 'pofk_multipole_smooth0_z0.000.txt')
+    n = min(len(p), len(want))
+    check(np.abs(p[:n, 1:4] - first['_smooth0'][:n, 2:5]).max() < 1e-3 * p[:, 1].max(),
+          'hybrid bias with smoothed velocities: the pair (1,1) is the bulkvelocity measurement')
 
 
 def comparison_check(r, tasks):
@@ -461,6 +520,77 @@ def galaxy_mock_check(r, tasks):
     check(code not in (0, 'timeout') and 'no SO masses' in out, 'hod: so without SO masses stops with an error')
     code, out = r.run('gm_none', {**base, 'hod_log10_mmin': 18.0, 'output_folder': 'gm_fix1'}, 1)
     check(code not in (0, 'timeout') and 'no galaxies' in out, 'hod: no galaxies stops with an error')
+
+
+def bulk_velocity_check(r, tasks):
+    """bulkvelocity: the multipoles are those of a snapshot whose velocities were replaced by hand: by the mean of the halo
+    (all halos, or above a mass), or by the smoothed velocity field from a direct sum over the pairs of particles"""
+    rng = np.random.default_rng(9)
+    box = 100.0
+    # Compact halos, one across a corner, and loose particles on a lattice (no links: distance 100/14, linking length 1.25)
+    grid = np.stack(np.meshgrid(*[np.arange(3)] * 3, indexing='ij'), axis=-1).reshape(-1, 3)
+    center = (grid * 100 / 3 + 0.02) % box
+    number = 30 + 2 * np.arange(27)
+    halo = np.repeat(np.arange(27), number)
+    loose = (np.stack(np.meshgrid(*[np.arange(14)] * 3, indexing='ij'), axis=-1).reshape(-1, 3) + 0.5) * 100 / 14 + 0.4
+    d = loose[:, None] - center[None]
+    loose = loose[np.linalg.norm(d - box * np.round(d / box), axis=2).min(1) > 3.0]
+    x = np.concatenate([center[halo] + 0.3 * rng.uniform(-1, 1, (len(halo), 3)), loose]) % box
+    halo = np.concatenate([halo, np.full(len(x) - len(halo), -1)])
+    k = 2 * np.pi / box
+    flow = 400 * np.stack([np.sin(k * x[:, 1]), np.cos(k * x[:, 2]), np.sin(k * (x[:, 0] + x[:, 1]))], axis=1)
+    v = (flow + 300 * rng.standard_normal(x.shape)).astype(np.float32)
+    x = x.astype(np.float32)
+    x[x >= box] = 0
+    m = OMEGA_M * RHO_CRIT * box**3 / len(x)
+    write = lambda name, vel: write_gadget(str(r.workdir / name), x, vel.astype(np.float32), np.arange(len(x), dtype=np.uint32), m / 1e10)
+    write('bv', v)
+    mean = np.array([v[halo == h].astype(float).mean(0) for h in range(27)])
+    replaced = lambda nmin: np.where((halo >= 0)[:, None] & (number[halo] >= nmin)[:, None], mean[halo], v)
+    write('bv_halo0', replaced(0))
+    write('bv_halo1', replaced(51))
+    R, nmesh = 6.0, 64
+    d = x[:, None].astype(float) - x[None]
+    d -= box * np.round(d / box)
+    # (deposit and interpolation with CIC add a variance of cell^2 / 6 each)
+    w = np.exp(-0.5 * (d**2).sum(2) / (R**2 + (box / nmesh)**2 / 3))
+    smooth = (w @ v) / w.sum(1)[:, None]
+    write('bv_smooth0', smooth)
+    pk = {'pofk': False, 'pofk_multipole_nmesh': 64, 'pofk_multipole_interlacing': True, 'pofk_multipole_density_assignment_method': 'PCS'}
+    keys = {**pk, 'snapshot_input': 'bv', 'bulkvelocity': True, 'bulkvelocity_halo_mass_min': [0.0, 50.5 * m],
+            'bulkvelocity_smoothing_mpch': [R], 'bulkvelocity_smoothing_nmesh': nmesh, 'fof_linking_length': 0.2,
+            'fof_nmin_per_halo': 20, 'fof_buffer_length_mpch': 4.0}
+    names = ('halo0', 'halo1', 'smooth0')
+    res = {}
+    for n in tasks:
+        code, out = r.run(f'bv{n}', {**keys, 'pofk_multipole': n == tasks[0], 'output_folder': f'bv{n}'}, n)
+        if not check(code == 0, f'bulkvelocity on {n} task(s): runs'):
+            print(out[-3000:])
+            return
+        res[n] = {c: table(r.workdir / f'bv{n}' / f'pofk_multipole_{c}_z0.000.txt') for c in names}
+    first = res[tasks[0]]
+    check(all(np.allclose(t[c], first[c], rtol=1e-4, atol=1e-4 * first[c][:, 1].max()) for t in res.values() for c in names),
+          f'bulkvelocity: the same on {tasks} tasks')
+    own = table(r.workdir / f'bv{tasks[0]}' / 'pofk_multipole_z0.000.txt')
+    for c, tolerance in zip(names, (1e-4, 1e-4, 1e-2)):
+        code, out = r.run(f'bv_{c}', {**pk, 'snapshot_input': f'bv_{c}', 'pofk_multipole': True, 'output_folder': f'bv_{c}'}, 1)
+        want = table(r.workdir / f'bv_{c}' / 'pofk_multipole_z0.000.txt')
+        size = abs(own[:, 1:] - want[:, 1:]).max()
+        err = abs(first[c][:, 1:] - want[:, 1:]).max() / size
+        check(err < tolerance, f'bulkvelocity {c}: the multipoles with the velocities replaced by hand '
+                               f'(error {err:.1e} of the change)')
+    # Relaxed FoF with one linking length and no velocity cut is FoF
+    code, out = r.run('bv_relaxed', {**keys, 'fof_relaxed': True, 'fof_relaxed_l1': 0.2, 'fof_relaxed_a1': 0.0, 'fof_relaxed_l6': 0.2,
+                                     'fof_relaxed_a2': 0.0, 'fof_relaxed_linking_length_min': 0.1, 'fof_relaxed_nmin': 20,
+                                     'fof_relaxed_velocity_rejection': False, 'bulkvelocity_smoothing_mpch': [], 'output_folder': 'bv_relaxed'},
+                      max(tasks))
+    check(code == 0 and all(np.allclose(table(r.workdir / 'bv_relaxed' / f'pofk_multipole_{c}_z0.000.txt'), first[c], rtol=1e-4,
+                                        atol=1e-4 * first[c][:, 1].max()) for c in names[:2]),
+          'bulkvelocity: relaxed FoF with one linking length gives the same as FoF')
+    text = (r.workdir / f'bv{tasks[0]}' / 'pofk_multipole_halo1_z0.000.txt').read_text().splitlines()
+    got = [float(l.split('=')[1].split()[0]) for l in text if l.startswith('# Fraction')]
+    want = number[number >= 51].sum() / len(x)
+    check(len(got) == 1 and abs(got[0] - want) < 1e-6, 'bulkvelocity: the fraction of particles in the halos above the mass')
 
 
 def halo_matching_check(r, tasks):
@@ -1227,8 +1357,10 @@ def main():
     newtonian_gauge_check(r, tasks)
     halo_matching_check(r, tasks)
     galaxy_mock_check(r, tasks)
+    bulk_velocity_check(r, tasks)
     phase_pair_check(r, tasks)
     hybrid_bias_check(r, tasks)
+    hybrid_bias_bulk_velocity_check(r, tasks)
 
     # Errors stop every task with a clear message
     n = max(tasks)

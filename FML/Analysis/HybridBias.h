@@ -1,6 +1,7 @@
 #ifndef FML_ANALYSIS_HYBRIDBIAS_H
 #define FML_ANALYSIS_HYBRIDBIAS_H
 
+#include <FML/Analysis/BulkVelocities.h>
 #include <FML/Analysis/AnalysisGrid.h>
 #include <FML/Analysis/AnalysisContext.h>
 #include <FML/Analysis/Output.h>
@@ -69,6 +70,7 @@ namespace FML {
             double growth_ratio;
             bool rsd;
             int rsd_ellmax;
+            bool rsd_bulkvelocity;
 
             HybridBiasSettings() {
                 parameters([](const char *, auto & value, const auto & default_value, const char *) {
@@ -122,6 +124,11 @@ namespace FML {
                   "Also the redshift-space multipoles P_ab^l(k) (the operators assigned at the redshift-space positions, "
                   "mean over the three axes; ComputePowerSpectra/HybridBiasRedshiftSpace.h): hybridbias_rsd_z<z>.txt");
                 f("rsd_ellmax", rsd_ellmax, 4, "The largest multipole of the redshift-space spectra (even)");
+                f("rsd_bulkvelocity",
+                  rsd_bulkvelocity,
+                  false,
+                  "With rsd: also the multipoles without the virial motions, the velocities of the halos or the smoothed "
+                  "velocity field (BulkVelocities.h, settings bulkvelocity_ and fof_): hybridbias_rsd_<name>_z<z>.txt");
             }
 
             void validate() const {
@@ -503,6 +510,12 @@ namespace FML {
             return lattice;
         }
 
+        /// The redshift-space multipoles with other velocities (settings.rsd_bulkvelocity)
+        struct HybridBiasBulkMultipoles {
+            std::string name, description;
+            FML::CORRELATIONFUNCTIONS::HYBRIDBIAS::HybridBiasMultipoles<3> multipoles;
+        };
+
         /// The result: the spectra in physical units and what was used
         struct HybridBiasResult {
             FML::CORRELATIONFUNCTIONS::HYBRIDBIAS::HybridBiasSpectra<3> spectra;
@@ -517,11 +530,13 @@ namespace FML {
             bool has_multipoles{false};
             FML::CORRELATIONFUNCTIONS::HYBRIDBIAS::HybridBiasMultipoles<3> multipoles;
             double velocity_to_displacement{0.0};
+            std::vector<HybridBiasBulkMultipoles> bulk_multipoles;
         };
 
         //=============================================================================
         /// The hybrid bias spectra of the particles (positions in box units, IDs). ic: the initial-conditions
-        /// particles (nic may be 0 when the linear field is from a file and the lattice from the IDs). Collective
+        /// particles (nic may be 0 when the linear field is from a file and the lattice from the IDs). bulk and fof are needed for
+        /// settings.rsd_bulkvelocity. Collective
         //=============================================================================
         template <class P, class Q>
         HybridBiasResult measure_hybrid_bias(const P * part,
@@ -530,7 +545,10 @@ namespace FML {
                                              size_t nic,
                                              double ic_redshift,
                                              const HybridBiasSettings & settings,
-                                             const AnalysisContext & context) {
+                                             const AnalysisContext & context,
+                                             const BulkVelocitySettings * bulk = nullptr,
+                                             const HaloSettings * fof = nullptr,
+                                             double allocation_factor = 1.25) {
             namespace HB = FML::CORRELATIONFUNCTIONS::HYBRIDBIAS;
             settings.validate();
             size_t nic_tot = nic;
@@ -567,9 +585,11 @@ namespace FML {
 
             const auto lattice = have_ic ? lattice_index_by_id(part, npart, id_lattice)
                                          : lattice_index_from_ids(part, npart, N, settings.id_offset);
-            auto lattice_coordinate = [&lattice, part, N](const P & p) -> std::array<int, 3> {
-                const long long int L = lattice[size_t(&p - part)];
+            auto coordinate = [N](long long int L) -> std::array<int, 3> {
                 return {int(L / ((long long int)N * N)), int(L / N % N), int(L % N)};
+            };
+            auto lattice_coordinate = [&lattice, part, coordinate](const P & p) {
+                return coordinate(lattice[size_t(&p - part)]);
             };
 
             const double a_L = 1.0 / (1.0 + field.redshift);
@@ -627,6 +647,37 @@ namespace FML {
                                                              lattice_coordinate);
                     result.multipoles.scale(context.boxsize);
                     result.has_multipoles = true;
+                    if (settings.rsd_bulkvelocity) {
+                        if (bulk == nullptr or fof == nullptr)
+                            throw std::runtime_error("hybridbias_rsd_bulkvelocity: the settings bulkvelocity and fof are missing");
+                        using B = BulkVelocityParticle;
+                        for_each_bulk_velocity(
+                            part,
+                            npart,
+                            [&](size_t i) { return lattice[i]; },
+                            *bulk,
+                            *fof,
+                            context,
+                            allocation_factor,
+                            [&](FML::PARTICLE::MPIParticles<B> & particles, BulkVelocityMultipoles && r) {
+                                HybridBiasBulkMultipoles m{r.name, r.description, {}};
+                                HB::compute_hybrid_bias_multipoles<3, B>(particles.get_particles_ptr(),
+                                                                         particles.get_npart(),
+                                                                         ntot,
+                                                                         field.delta_fourier,
+                                                                         N,
+                                                                         settings.nmesh,
+                                                                         result.velocity_to_displacement,
+                                                                         options,
+                                                                         m.multipoles,
+                                                                         settings.rsd_ellmax,
+                                                                         {},
+                                                                         [ratio](double) { return ratio; },
+                                                                         [&](const B & p) { return coordinate(p.tag); });
+                                m.multipoles.scale(context.boxsize);
+                                result.bulk_multipoles.push_back(std::move(m));
+                            });
+                    }
                 } else {
                     throw std::runtime_error("hybridbias_rsd: the particles have no velocities");
                 }
@@ -671,15 +722,18 @@ namespace FML {
 #endif
         }
 
-        /// Write the redshift-space multipoles (settings.rsd). Collective
+        /// Write the redshift-space multipoles (settings.rsd; or those with other velocities if given). Collective
         inline void write_hybrid_bias_multipoles(const std::string & filename,
                                                  const HybridBiasResult & r,
                                                  const HybridBiasSettings & settings,
                                                  double redshift,
                                                  double boxsize,
-                                                 const std::string & header_text = "") {
+                                                 const std::string & header_text = "",
+                                                 const HybridBiasBulkMultipoles * bulk = nullptr) {
             std::ostringstream header;
             header << header_text;
+            if (bulk != nullptr)
+                header << bulk->description;
             header << "# Hybrid bias spectra in redshift space at z = " << redshift << " (boxsize " << boxsize
                    << " Mpc/h, lattice " << r.nlattice << "^3, nmesh " << settings.nmesh << ", "
                    << settings.density_assignment_method << (settings.interlacing ? " with interlacing" : "")
@@ -690,7 +744,7 @@ namespace FML {
             header << "# The tracer multipoles are P_tt^l = sum_ab b_a b_b P_ab^l with b = (1, b1, b2, bs, bnabla); "
                       "fingers of god and noise are not included (counterterms k^2 mu^(2n) P and stochastic terms in "
                       "the fit)\n";
-            r.multipoles.write(filename, header.str());
+            (bulk != nullptr ? bulk->multipoles : r.multipoles).write(filename, header.str());
 #ifdef USE_MPI
             MPI_Barrier(FML::communicator);
 #endif

@@ -106,6 +106,7 @@ and output files as SimulationCode, so the two give the same result for the same
   of the 15 spectra: the operators are assigned at the redshift-space positions s = x + v_n n of the particles
   (plane-parallel along each box axis, the mean of the three; the velocities are converted as for `pofk_multipole`),
   `hybridbias_rsd_z<z>.txt` (k, number of modes, then the multipoles of each pair; the shot noise in the header).
+  With `hybridbias_rsd_bulkvelocity = true` also with the velocities of `bulkvelocity` (halo or smoothed).
   The snapshot needs velocities. Predictions (Zel'dovich, one loop) and the Zel'dovich control variate are in
   `FML/ComputePowerSpectra/HYBRID_BIAS_RSD.md` (SimulationCode writes them in the run). On a SimulationCode run the
   multipoles equal the in-run ones to 1e-5 - 4e-4.
@@ -187,6 +188,11 @@ pofk_multipole_ellmax = 4 -- even; P_0, P_2, ..., P_ellmax
 pofk_multipole_density_assignment_method = "CIC"
 pofk_multipole_nbins = 0
 pofk_multipole_log_binning = false
+bulkvelocity = false -- P_ell without virial motions, with the settings of pofk_multipole (FML/Analysis/BulkVelocities.h):
+bulkvelocity_halo_mass_min = {0.0} -- pofk_multipole_halo<i>_z<z>.txt: particles in FoF halos (settings fof_) above this mass (Msun/h) get the velocity of the halo (relaxed FoF with fof_relaxed = true); {}: not done
+bulkvelocity_smoothing_mpch = {} -- pofk_multipole_smooth<i>_z<z>.txt: all particles get the mass-weighted velocity field smoothed over this radius (Mpc/h)
+bulkvelocity_smoothing_filter = "gaussian" -- or "tophat"
+bulkvelocity_smoothing_nmesh = 512
 
 bispectrum = false
 bispectrum_nmesh = 128
@@ -247,6 +253,7 @@ hybridbias_id_offset = 0 -- lattice index = id - offset (file source without an 
 hybridbias_growth_ratio = 0.0 -- D(z)/D(z_L); 0: from the cosmology
 hybridbias_rsd = false -- also the redshift-space multipoles: hybridbias_rsd_z<z>.txt
 hybridbias_rsd_ellmax = 4 -- even
+hybridbias_rsd_bulkvelocity = false -- also with the velocities of the halos or smoothed (settings bulkvelocity_, fof_): hybridbias_rsd_<name>_z<z>.txt
 
 cosmicweb = false
 cosmicweb_nmesh = 128

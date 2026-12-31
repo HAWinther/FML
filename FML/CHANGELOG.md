@@ -5,6 +5,13 @@ The entries below are relative to upstream commit `f9f666a` (April 2026).
 
 ## [Unreleased]
 
+### `SnapshotAnalyzer`: redshift-space multipoles without virial motions
+- `bulkvelocity = true`: P0, P2, P4 with the velocity of the (relaxed) FoF halo for the particles in halos (as in the hybrid bias
+  model of arXiv:2109.08699), or with the velocity field smoothed over R for all particles. Library:
+  `FML/Analysis/BulkVelocities.h`.
+- `hybridbias_rsd_bulkvelocity = true`: the redshift-space multipoles of the hybrid bias spectra also with these velocities
+  (`hybridbias_rsd_halo<i>_z*.txt`, `hybridbias_rsd_smooth<i>_z*.txt`).
+
 ### `SnapshotAnalyzer`: galaxies in halos (HOD) and their power spectra
 - `hod = true`: galaxies in the halos of `fof` or `halo_catalogue` with the occupation of Zheng et al. (2007) (`FML/HOD`),
   their P(k) in real space and P0, P2, P4 in redshift space, averaged over `hod_nrealizations` (`galaxypofk_z<z>.txt`), and

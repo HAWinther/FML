@@ -11,6 +11,7 @@
 #include <FML/Analysis/Comparison.h>
 #include <FML/Analysis/CosmicWeb.h>
 #include <FML/Analysis/DTFE.h>
+#include <FML/Analysis/BulkVelocities.h>
 #include <FML/Analysis/GalaxyMocks.h>
 #include <FML/Analysis/HaloMatching.h>
 #include <FML/Analysis/HaloStatistics.h>
@@ -180,6 +181,8 @@ namespace FML {
             bool pofk{true};
             FML::ANALYSIS::PowerSpectrumSettings pofk_settings;
             bool pofk_multipole{false};
+            bool bulkvelocity{false}; // Uses the settings of pofk_multipole and fof
+            FML::ANALYSIS::BulkVelocitySettings bulkvelocity_settings;
             FML::ANALYSIS::PowerSpectrumMultipoleSettings pofk_multipole_settings;
             bool bispectrum{false};
             FML::ANALYSIS::BispectrumSettings bispectrum_settings;
@@ -248,6 +251,8 @@ namespace FML {
                 r.read(pofk_settings);
                 get("pofk_multipole", pofk_multipole);
                 r.read(pofk_multipole_settings);
+                get("bulkvelocity", bulkvelocity);
+                r.read(bulkvelocity_settings);
                 get("bispectrum", bispectrum);
                 r.read(bispectrum_settings);
                 get("compare", compare);
@@ -319,24 +324,35 @@ namespace FML {
                     throw std::runtime_error("particle_allocation_factor must be >= 1");
                 if (not(cosmology_Omega_r >= 0.0))
                     throw std::runtime_error("cosmology_Omega_r must be >= 0");
-                if (not pofk and not pofk_multipole and not bispectrum and not compare and not hybridbias and
+                if (not pofk and not pofk_multipole and not bulkvelocity and not bispectrum and not compare and not hybridbias and
                     not cosmicweb and not minkowski and not fof and not voids and not spherical_voids and not zobov_voids and not dtfe and
                     not baryonification and not images and not halopofk and not haloprofile and not shotnoise and
                     not newtonian_gauge and not halomatch and not hod and not phasepair)
-                    throw std::runtime_error("Enable at least one analysis: pofk, pofk_multipole, bispectrum, compare, "
+                    throw std::runtime_error("Enable at least one analysis: pofk, pofk_multipole, bulkvelocity, bispectrum, compare, "
                                              "hybridbias, cosmicweb, minkowski, fof, baryonification, voids, "
                                              "spherical_voids, zobov_voids, dtfe, images, halopofk, haloprofile, "
                                              "halomatch, hod, phasepair, shotnoise or newtonian_gauge");
                 if (pofk or baryonification)
                     pofk_settings.validate();
-                if (pofk_multipole)
+                if (pofk_multipole or bulkvelocity)
                     pofk_multipole_settings.validate();
+                if (bulkvelocity) {
+                    bulkvelocity_settings.validate();
+                    fof_settings.validate();
+                }
                 if (bispectrum)
                     bispectrum_settings.validate();
                 if (compare)
                     compare_settings.validate();
-                if (hybridbias)
+                if (hybridbias) {
                     hybridbias_settings.validate();
+                    if (hybridbias_settings.rsd_bulkvelocity) {
+                        if (not hybridbias_settings.rsd)
+                            throw std::runtime_error("hybridbias_rsd_bulkvelocity needs hybridbias_rsd");
+                        bulkvelocity_settings.validate();
+                        fof_settings.validate();
+                    }
+                }
                 if (cosmicweb)
                     cosmicweb_settings.validate();
                 if (minkowski)
@@ -400,6 +416,8 @@ namespace FML {
                     measure_pofk();
                 if (options.pofk_multipole)
                     measure_multipoles();
+                if (options.bulkvelocity)
+                    measure_bulk_velocities();
                 if (options.bispectrum)
                     measure_bispectrum();
                 if (options.compare)
@@ -687,7 +705,10 @@ namespace FML {
                                                              ic.get_npart(),
                                                              ic_redshift,
                                                              s,
-                                                             context);
+                                                             context,
+                                                             &options.bulkvelocity_settings,
+                                                             &options.fof_settings,
+                                                             options.particle_allocation_factor);
                 const auto filename = output_path("hybridbias_z" + redshift_label() + ".txt");
                 ANALYSIS::write_hybrid_bias(filename,
                                             r,
@@ -710,6 +731,19 @@ namespace FML {
                                                                options.snapshot_input + "\n");
                     if (FML::ThisTask == 0)
                         std::cout << "Hybrid bias multipoles in redshift space written: " << rsd_filename << "\n";
+                }
+                for (const auto & m : r.bulk_multipoles) {
+                    const auto bulk_filename = output_path("hybridbias_rsd_" + m.name + "_z" + redshift_label() + ".txt");
+                    ANALYSIS::write_hybrid_bias_multipoles(bulk_filename,
+                                                           r,
+                                                           s,
+                                                           context.redshift(),
+                                                           context.boxsize,
+                                                           "# Hybrid bias spectra in redshift space of " +
+                                                               options.snapshot_input + "\n",
+                                                           &m);
+                    if (FML::ThisTask == 0)
+                        std::cout << "Hybrid bias multipoles with bulk velocities written: " << bulk_filename << "\n";
                 }
             }
 
@@ -840,6 +874,24 @@ namespace FML {
                                                       "# Minkowski functionals of " + options.snapshot_input + "\n");
                 if (FML::ThisTask == 0)
                     std::cout << "Minkowski functionals written: " << filename << "\n";
+            }
+
+            /// P_ell with the velocities of the halos or a smoothed velocity field (FML/Analysis/BulkVelocities.h)
+            void measure_bulk_velocities() {
+                const auto results = ANALYSIS::measure_bulk_velocity_multipoles(mpiparticles.get_particles_ptr(),
+                                                                                mpiparticles.get_npart(),
+                                                                                options.bulkvelocity_settings,
+                                                                                options.fof_settings,
+                                                                                options.pofk_multipole_settings,
+                                                                                context,
+                                                                                options.particle_allocation_factor);
+                for (const auto & r : results) {
+                    const auto filename = output_path("pofk_multipole_" + r.name + "_z" + redshift_label() + ".txt");
+                    ANALYSIS::write_power_spectrum_multipoles<3>(
+                        filename, r.pell, "# Redshift-space multipoles of " + options.snapshot_input + "\n" + r.description);
+                    if (FML::ThisTask == 0)
+                        std::cout << "P_ell(k) with bulk velocities written: " << filename << "\n";
+                }
             }
 
             void measure_multipoles() {
