@@ -107,16 +107,17 @@ void NBodySimulation<NDIM, T>::run() {
             }
         }
 
-        if (nsteps[ioutput] > 0) {
-            for (int istep = 0; istep <= nsteps[ioutput]; istep++) {
+        const int nsubsteps = int(steps.size()) - 1; // nsteps, or 3 nsteps with timestep_algorithm = Yoshida
+        if (nsubsteps > 0) {
+            for (int istep = 0; istep <= nsubsteps; istep++) {
                 // The last step is just a sync step so don't count towards the total
-                if (istep < nsteps[ioutput])
+                if (istep < nsubsteps)
                     istep_total++;
 
                 if (FML::ThisTask == 0) {
                     std::cout << std::setprecision(5) << "\n";
                     std::cout << "#=====================================================\n";
-                    std::cout << "# Step " << istep_total << " (" << istep << " / " << nsteps[ioutput]
+                    std::cout << "# Step " << istep_total << " (" << istep << " / " << nsubsteps
                               << " till output " << ioutput << ")\n";
                     std::cout << "# Pos: " << steps[istep].apos << " -> " << steps[istep].apos_new
                               << "  Vel: " << steps[istep].avel << " -> " << steps[istep].avel_new << "\n";
@@ -125,7 +126,7 @@ void NBodySimulation<NDIM, T>::run() {
 
                 // Reorder the particles in memory by position (faster density assignment and interpolation)
                 const int sort_every = params.particle.sort_every_nsteps;
-                if (sort_every > 0 and istep < nsteps[ioutput] and istep_total % sort_every == 0) {
+                if (sort_every > 0 and istep < nsubsteps and istep_total % sort_every == 0) {
                     timer.StartTiming("SortParticles");
                     const int nblocks = std::max(1, params.force.nmesh / 4);
                     for_each_species(

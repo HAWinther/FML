@@ -97,6 +97,58 @@ void test_growing_modes() {
         check_local(normalization_independent, "growth normalization is consistent across all timestep spacings");
     }
 }
+/// The algorithms of Quinn and FastPM: FastPM follows the linear mode exactly with DKD and Yoshida too. With the force of
+/// the actual displacement, F = 1.5 a x, Quinn converges to it at 2nd (KDK, DKD) and 4th order (Yoshida) in every spacing
+void test_algorithms() {
+    const auto growth = eds_growth(1.0);
+    const double amin = 0.05, amax = 1.0;
+    auto evolve = [&](TimestepMethod method, TimestepAlgorithm algorithm, ScaleFactorSpacing spacing, int nsteps) {
+        TimestepOptions options;
+        options.method = method;
+        options.algorithm = algorithm;
+        options.spacing = spacing;
+        options.spacing_power = 0.4;
+        TimeStepping stepping(options, eds_H, eds_force, growth);
+        double x = growth.linear(amin), v = growth.linear_momentum(amin, eds_H(amin));
+        const auto steps = stepping.steps(amin, amax, nsteps);
+        const size_t expected = (algorithm == TimestepAlgorithm::Yoshida ? 3 * nsteps : nsteps) + 1;
+        if (steps.size() != expected || !near(steps.back().apos_new, amax, 1e-12) || !near(steps.back().avel_new, amax, 1e-12))
+            return 1e30;
+        for (auto s : steps) {
+            v = s.velocity_scale * v + s.delta_time_kick * eds_force(s.apos) * x;
+            x += s.delta_time_drift * v;
+        }
+        return std::max(std::fabs(x / growth.linear(amax) - 1),
+                        std::fabs(v / growth.linear_momentum(amax, eds_H(amax)) - 1));
+    };
+    for (auto algorithm : {TimestepAlgorithm::KDK, TimestepAlgorithm::DKD, TimestepAlgorithm::Yoshida}) {
+        const bool yoshida = algorithm == TimestepAlgorithm::Yoshida;
+        const std::string name = yoshida ? "Yoshida" : (algorithm == TimestepAlgorithm::DKD ? "DKD" : "KDK");
+        bool linear = true, order = true;
+        for (auto spacing : {ScaleFactorSpacing::Linear,
+                             ScaleFactorSpacing::Logarithmic,
+                             ScaleFactorSpacing::Powerlaw,
+                             ScaleFactorSpacing::GrowthFactor}) {
+            const int n = spacing == ScaleFactorSpacing::Logarithmic ? 16 : 160; // Yoshida: must not reach a < 0
+            linear = linear && evolve(TimestepMethod::FastPM, algorithm, spacing, n) < 2e-8;
+            const double ratio = evolve(TimestepMethod::Quinn, algorithm, spacing, n) /
+                                 evolve(TimestepMethod::Quinn, algorithm, spacing, 2 * n);
+            const double p = std::log2(ratio);
+            if (FML::ThisTask == 0)
+                std::cout << "    " << name << " spacing " << int(spacing) << ": order " << p << "\n";
+            order = order && std::fabs(p - (yoshida ? 4 : 2)) < (yoshida ? 0.5 : 0.2);
+        }
+        check_local(linear, name + ": FastPM follows the linear growing mode");
+        check_local(order, name + ": Quinn converges at order " + (yoshida ? "4" : "2"));
+    }
+    bool thrown = false;
+    try {
+        evolve(TimestepMethod::Quinn, TimestepAlgorithm::Yoshida, ScaleFactorSpacing::Linear, 5);
+    } catch (const std::domain_error &) {
+        thrown = true;
+    }
+    check_local(thrown, "Yoshida: substeps that reach a <= 0 are refused");
+}
 /// EdS with a constant velocity friction Gamma (dv/dlna = -Gamma v + force): D1 = a^p, D2 = c2 a^2p (see
 /// Cosmology/Growth/tests/test_growth.cpp) and the friction integral I(a) = Gamma ln a. FastPM must follow the linear
 /// mode and BullFrog the linear and second-order modes exactly at any step size; Quinn and Tassev converge to them at
@@ -551,6 +603,7 @@ void test_contracts() {
 int main() {
     test_analytic_coefficients();
     test_growing_modes();
+    test_algorithms();
     test_friction();
     test_species_friction();
     test_schedules();

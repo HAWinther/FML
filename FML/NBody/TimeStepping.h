@@ -43,6 +43,11 @@ namespace FML::NBODY {
     /// BullFrog (DKD): the first step only drifts half a step, the forces are computed at
     /// the half-steps and the last step drifts half a step to synchronize pos and vel.
     ///
+    /// Quinn and FastPM also in the order DKD (as BullFrog: a force at the middle of every step) and composed to
+    /// Yoshida's 4th-order method, whose second substep goes back in time: with large steps uniform in a (or D) it
+    /// reaches a < 0, which throws std::domain_error; the last step overshoots amax, so the functions of a must be
+    /// known somewhat beyond it. Not for restep (several species).
+    ///
     /// Velocity friction (optional; none by default): with dv/dlna = -Gamma(a) v + force (e.g. dark matter -
     /// dark energy scattering) the caller gives the friction integral I(a) = int Gamma dlna (up to a constant).
     /// The steps are those of the friction-free velocity u = e^I v, converted back to v: the velocities are
@@ -94,6 +99,9 @@ namespace FML::NBODY {
                 !std::isfinite(settings.spacing_power) ||
                 (settings.spacing == ScaleFactorSpacing::Powerlaw && settings.spacing_power == 0.0))
                 throw std::invalid_argument("[TimeStepping] Invalid timestep exponent");
+            if (settings.algorithm != TimestepAlgorithm::KDK && settings.method != TimestepMethod::Quinn &&
+                settings.method != TimestepMethod::FastPM)
+                throw std::invalid_argument("[TimeStepping] The algorithms DKD and Yoshida are for Quinn and FastPM");
         }
 
         /// The scale factor of step i (can be fractional) out of nsteps between amin and amax
@@ -169,6 +177,8 @@ namespace FML::NBODY {
         std::vector<Step> restep(const std::vector<Step> & reference) const {
             if (settings.method == TimestepMethod::BullFrog || settings.method == TimestepMethod::PowerFrog)
                 throw std::invalid_argument("[TimeStepping] restep is not implemented for BullFrog/PowerFrog");
+            if (settings.algorithm != TimestepAlgorithm::KDK)
+                throw std::invalid_argument("[TimeStepping] restep is only implemented for KDK");
             std::vector<Step> result;
             const size_t n = reference.size();
             for (size_t i = 0; i < n; i++) {
@@ -186,13 +196,17 @@ namespace FML::NBODY {
             return result;
         }
 
-        /// The steps we take to go from amin to amax (nsteps + 1 steps, the last one synchronizes)
+        /// The steps we take to go from amin to amax (nsteps + 1 steps, 3 nsteps + 1 with Yoshida; the last one
+        /// synchronizes)
         std::vector<Step> steps(double amin, double amax, int nsteps) const {
             validate_interval(amin, amax, nsteps);
             if (nsteps == 0)
                 return {};
             if (settings.method == TimestepMethod::BullFrog || settings.method == TimestepMethod::PowerFrog)
                 return steps_bullfrog(amin, amax, nsteps);
+
+            if (settings.algorithm != TimestepAlgorithm::KDK)
+                return steps_composed(amin, amax, nsteps);
 
             // Leapfrog (KDK): Quinn, Tassev and FastPM
             const auto as = scalefactors_KDK(amin, amax, nsteps);
@@ -227,6 +241,70 @@ namespace FML::NBODY {
         std::function<double(double)> friction_integral;
         std::function<double(double)> force_growth;
 
+        // As scale_factor_of_step, but for the substeps of Yoshida's method also before amin and after amax
+        double scale_factor_of_substep(double amin, double amax, int nsteps, double i) const {
+            double a = 0.0;
+            if (settings.spacing == ScaleFactorSpacing::GrowthFactor && (i < 0.0 || i > nsteps)) {
+                const double target = D(amin) + (D(amax) - D(amin)) * i / double(nsteps);
+                double alow = amin, ahigh = amax;
+                for (int j = 0; j < 60 && target > 0.0 && D(alow) > target; j++)
+                    alow *= 0.9;
+                for (int j = 0; j < 60 && D(ahigh) < target; j++)
+                    ahigh *= 1.02;
+                if (target > 0.0 && D(alow) <= target)
+                    a = scale_factor_of_D(target, alow, ahigh);
+            } else
+                a = scale_factor_of_step(amin, amax, nsteps, i);
+            if (!(a > 0.0) || !std::isfinite(a))
+                throw std::domain_error("[TimeStepping] A substep of Yoshida's method reaches a <= 0: use more steps or "
+                                        "logarithmic spacing");
+            return a;
+        }
+
+        // Quinn and FastPM with the algorithm DKD or Yoshida: leapfrogs between the points e (in units of the steps),
+        // the second half of one leapfrog merged with the first half of the next
+        std::vector<Step> steps_composed(double amin, double amax, int nsteps) const {
+            const bool yoshida = settings.algorithm == TimestepAlgorithm::Yoshida;
+            const double w1 = 1.0 / (2.0 - std::cbrt(2.0));
+            std::vector<double> e{0.0};
+            for (int i = 0; i < nsteps; i++) {
+                if (yoshida) {
+                    e.push_back(i + w1);
+                    e.push_back(i + 1.0 - w1);
+                }
+                e.push_back(i + 1.0);
+            }
+            const size_t n = e.size() - 1;
+            std::vector<double> a(n + 1), ahalf(n);
+            for (size_t j = 0; j <= n; j++)
+                a[j] = j == 0 ? amin : (j == n ? amax : scale_factor_of_substep(amin, amax, nsteps, e[j]));
+            for (size_t j = 0; j < n; j++)
+                ahalf[j] = scale_factor_of_substep(amin, amax, nsteps, 0.5 * (e[j] + e[j + 1]));
+
+            std::vector<Step> result;
+            auto add = [&](double apos, double apos_new, double avel, double avel_new) {
+                const double velocity_scale = friction_factor(avel, avel_new);
+                double drift, kick;
+                if (settings.method == TimestepMethod::FastPM) {
+                    drift = (D(apos_new) - D(apos)) / Gp(avel_new);
+                    kick = (Gp(avel_new) - velocity_scale * Gp(avel)) / Gf(apos);
+                } else {
+                    drift = drift_timestep(apos, apos_new, avel_new);
+                    kick = kick_timestep(avel, avel_new, apos);
+                }
+                result.push_back({apos, apos_new, avel, avel_new, drift, avel == avel_new ? 0.0 : kick, velocity_scale});
+            };
+            if (yoshida)
+                for (size_t j = 0; j <= n; j++)
+                    add(a[j], j == n ? amax : a[j + 1], j == 0 ? amin : ahalf[j - 1], j == n ? amax : ahalf[j]);
+            else {
+                add(amin, ahalf[0], amin, amin);
+                for (size_t j = 0; j < n; j++)
+                    add(ahalf[j], j + 1 == n ? amax : ahalf[j + 1], a[j], a[j + 1]);
+            }
+            return result;
+        }
+
         // Quinn/Tassev drift and kick of step i (first: i = 0, last: i = nsteps) of a KDK sequence
         std::pair<double, double> deltatime_of_step(
             double apos_old, double apos_new, double avel_old, double avel_new, bool first, bool last) const {
@@ -257,6 +335,8 @@ namespace FML::NBODY {
         static double integrate(ODEFunction deriv, double alow, double ahigh) {
             if (alow == ahigh)
                 return 0.0;
+            if (ahigh < alow) // The step back in time of Yoshida's method
+                return -integrate(std::move(deriv), ahigh, alow);
             DVector tini{0.0};
             DVector avec{alow, ahigh};
             ODESolver ode;

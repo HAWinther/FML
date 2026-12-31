@@ -46,6 +46,7 @@ namespace SIMCODE {
     enum class RandomGeneratorType { GSL, MT19937 };
     enum class RandomFieldBackend { NGenIC, Philox };
     using TimestepMethod = FML::NBODY::TimestepMethod;
+    using TimestepAlgorithm = FML::NBODY::TimestepAlgorithm;
     using ScaleFactorSpacing = FML::NBODY::ScaleFactorSpacing;
     enum class ParticleFileFormat { GADGET, HDF5 };
 
@@ -873,7 +874,7 @@ namespace SIMCODE {
     struct TimestepSettings {
         std::vector<int> nsteps;    // Steps between the outputs (if just 1 number the total amount of steps)
         TimestepMethod method;      // Quinn, Tassev (for COLA mainly), FastPM or BullFrog (see TimeStepping.h)
-        std::string algorithm;      // KDK - Kick-Drift-Kick is the main method we use
+        TimestepAlgorithm algorithm; // KDK - Kick-Drift-Kick is the main method we use
         double cola_nLPT;           // nLPT. For method = Tassev
         ScaleFactorSpacing spacing; // linear, logarithmic, powerlaw, growthfactor
         double spacing_power;       // For spacing = powerlaw
@@ -887,11 +888,17 @@ namespace SIMCODE {
                        std::vector<int>{0},
                        "Number of steps between the outputs (one per output redshift). If only one number it is the "
                        "total number of steps");
-            f.optional("timestep_algorithm",
-                       algorithm,
-                       "KDK",
-                       "The time-stepping algorithm (only KDK is implemented)",
-                       {"KDK"});
+            f.choice(Need::Optional,
+                     "timestep_algorithm",
+                     algorithm,
+                     "KDK",
+                     "The order of the operations for timestep_method = Quinn and FastPM (BullFrog and PowerFrog are always "
+                     "DKD). KDK: kick-drift-kick. DKD: drift-kick-drift. Yoshida: 4th-order symplectic (Yoshida 1990), for "
+                     "tests: three KDK substeps and forces per step, one of them back in time (needs small or logarithmic "
+                     "steps); less accurate than FastPM at the same cost in a PM code",
+                     {{"KDK", TimestepAlgorithm::KDK},
+                      {"DKD", TimestepAlgorithm::DKD},
+                      {"Yoshida", TimestepAlgorithm::Yoshida}});
             f.choice(Need::Optional,
                      "timestep_method",
                      method,
@@ -1962,6 +1969,14 @@ namespace SIMCODE {
                         std::cout << "NB: force_linear_massive_neutrinos is ignored with force_nbody_gauge = true "
                                      "(the N-body gauge source already includes the massive neutrinos)\n";
                 }
+            }
+            if (timestep.algorithm != TimestepAlgorithm::KDK) {
+                if (timestep.method != TimestepMethod::Quinn and timestep.method != TimestepMethod::FastPM)
+                    fail("timestep_algorithm = DKD and Yoshida need timestep_method = Quinn or FastPM");
+                if (simulation.use_cola or particle.baryons or particle.neutrinos or lightcone.enabled or
+                    timestep.scaledependent_kick)
+                    fail("timestep_algorithm = DKD and Yoshida do not work with COLA, several particle species, a "
+                         "lightcone or timestep_scaledependent_kick");
             }
             if (simulation.use_cola and timestep.method == TimestepMethod::PowerFrog)
                 fail("timestep_method = PowerFrog cannot be combined with COLA (simulation_use_cola = false)");

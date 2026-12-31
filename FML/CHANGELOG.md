@@ -5,6 +5,11 @@ The entries below are relative to upstream commit `f9f666a` (April 2026).
 
 ## [Unreleased]
 
+### Time stepping: DKD and Yoshida's method for Quinn and FastPM
+- `timestep_algorithm = "DKD"` or `"Yoshida"` (4th order, three forces per step, one substep back in time) in `SimulationCode`
+  and `FML/NBody/TimeStepping.h`, for tests. KDK is unchanged. In PM runs Yoshida's method is less accurate than FastPM at the
+  same number of forces.
+
 ### Velocity correction of PM halos
 - `velocity_kick = true` in `SnapshotAnalyzer`: random velocities that give the particles in PM halos (and outside) the velocity
   dispersion of a converged simulation, from a table measured with `velocity_kick_mode = "measure"`, scaled to the cosmology.

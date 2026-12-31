@@ -34,7 +34,8 @@ x = x + delta_time_drift * v
 ```
 
 and track the new position/velocity epochs `apos_new`/`avel_new`. Quinn, Tassev and
-FastPM use KDK staggering, including a final kick-only synchronization. BullFrog
+FastPM use KDK staggering, including a final kick-only synchronization (Quinn and FastPM optionally DKD or
+Yoshida's 4th-order composition, `TimestepOptions::algorithm`; 3 n + 1 steps with the latter). BullFrog
 uses DKD staggering, beginning with a drift-only entry; its adjacent half-drifts
 are combined between kicks. The sequence therefore contains `nsteps + 1` entries.
 An entry with zero kick needs no force evaluation. A zero requested step count

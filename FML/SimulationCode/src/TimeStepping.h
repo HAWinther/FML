@@ -26,7 +26,7 @@ namespace SIMCODE {
                      std::shared_ptr<Cosmology> cosmo,
                      std::shared_ptr<GravityModel<NDIM>> grav)
             : FML::NBODY::TimeStepping(
-                  {settings.method, settings.spacing, settings.cola_nLPT, settings.spacing_power},
+                  {settings.method, settings.spacing, settings.cola_nLPT, settings.spacing_power, settings.algorithm},
                   [cosmo](double a) { return cosmo->HoverH0_of_a(a); },
                   // The force of the linear mode of the growth history, Gf = a^3 E dGp/da: FastPM and BullFrog are
                   // only consistent (converge to the true dynamics) when this is the source of the growth equations.
