@@ -5,6 +5,21 @@ The entries below are relative to upstream commit `f9f666a` (April 2026).
 
 ## [Unreleased]
 
+### `SimulationCode`: the force from one mesh (`force_one_mesh`)
+- `force_one_mesh = true`: the density mesh becomes the potential and the finite differences (2, 4 or 6 points) are taken at
+  the particles: one mesh and two Fourier transforms per step instead of four and four. Order 4 is the force of
+  `force_gradient_kernel = discrete_4pt`: the same P(k) with FastPM, COLA and linear massive neutrinos. GR only, no force
+  interlacing, NUFFT or neutrino particles. Off by default. Library: `KickParticlesFromPotential` in `NBody/NBody.h`.
+
+### Gaussian random fields: P(k) is evaluated exactly
+- `generate_gaussian_random_field_fourier` used a spline of P(k) from k = 0, which is wrong close to the fundamental mode for
+  a steep P(k) (e.g. k^-2). The initial conditions change where the spline was inaccurate: P(k) by up to 0.3% with 32^3
+  modes in 64 Mpc/h, ~1e-5 in 500 and 2000 Mpc/h.
+
+### `SnapshotAnalyzer`: measurements with the velocities of a reference
+- `compare_use_reference_velocities = true`: before all measurements every particle gets the velocity of its partner in the
+  reference snapshot, to tell errors of the positions from those of the velocities.
+
 ### `SnapshotAnalyzer`: redshift-space multipoles without virial motions
 - `bulkvelocity = true`: P0, P2, P4 with the velocity of the (relaxed) FoF halo for the particles in halos (as in the hybrid bias
   model of arXiv:2109.08699), or with the velocity field smoothed over R for all particles. Library:
