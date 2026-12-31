@@ -379,6 +379,8 @@ namespace FML {
                 if (options.baryonification)
                     validate_baryonification_output_paths();
 
+                if (options.compare and options.compare_settings.use_reference_velocities)
+                    take_reference_velocities();
                 if (options.pofk)
                     measure_pofk();
                 if (options.pofk_multipole)
@@ -696,11 +698,9 @@ namespace FML {
                 }
             }
 
-            /// The spectra, the correlation and (compare_particles) the particles against a reference snapshot
-            /// (FML/Analysis/Comparison.h)
-            void compare_with_reference() {
+            /// The reference snapshot of the comparison, checked against the box and the redshift of the snapshot
+            void read_reference(FML::PARTICLE::MPIParticles<SnapshotParticle> & reference) {
                 const auto & s = options.compare_settings;
-                FML::PARTICLE::MPIParticles<SnapshotParticle> reference;
                 FML::FILEUTILS::GADGET::GadgetHeader ref_header{};
                 if (FML::ThisTask == 0)
                     std::cout << "Comparison: reading the reference snapshot " << s.reference_snapshot << "\n";
@@ -713,6 +713,27 @@ namespace FML {
                 if (FML::ThisTask == 0 and std::abs(ref_header.time / header.time - 1.0) > 1e-3)
                     std::cout << "Warning: comparison of snapshots at different redshifts, z = " << context.redshift()
                               << " and " << 1.0 / ref_header.time - 1.0 << "\n";
+            }
+
+            /// The velocities of the matched particles of the reference instead of the own ones, in all that follows
+            void take_reference_velocities() {
+                FML::PARTICLE::MPIParticles<SnapshotParticle> reference;
+                read_reference(reference);
+                ANALYSIS::use_reference_velocities(mpiparticles.get_particles_ptr(),
+                                                   mpiparticles.get_npart(),
+                                                   reference.get_particles_ptr(),
+                                                   reference.get_npart(),
+                                                   options.compare_settings);
+                if (FML::ThisTask == 0)
+                    std::cout << "The particles have the velocities of the reference snapshot\n";
+            }
+
+            /// The spectra, the correlation and (compare_particles) the particles against a reference snapshot
+            /// (FML/Analysis/Comparison.h)
+            void compare_with_reference() {
+                const auto & s = options.compare_settings;
+                FML::PARTICLE::MPIParticles<SnapshotParticle> reference;
+                read_reference(reference);
                 const auto r = ANALYSIS::compare_particles(mpiparticles.get_particles_ptr(),
                                                            mpiparticles.get_npart(),
                                                            reference.get_particles_ptr(),

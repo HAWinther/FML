@@ -57,6 +57,7 @@ namespace FML {
             bool particles;
             int id_tile;
             int reference_id_tile;
+            bool use_reference_velocities;
 
             ComparisonSettings() {
                 parameters([](const char *, auto & value, const auto & default_value, const char *) {
@@ -90,6 +91,11 @@ namespace FML {
                 f("particles", particles, false, "Also compare the particles one by one (matched by lattice point)");
                 f("id_tile", id_tile, 0, "0: IDs in lattice order; T: 2LPTic order, blocks of T^3 (often 64)");
                 f("reference_id_tile", reference_id_tile, 0, "The same for the reference snapshot");
+                f("use_reference_velocities",
+                  use_reference_velocities,
+                  false,
+                  "Before all measurements, give every particle the velocity of its partner in the reference (matched by "
+                  "lattice point; the same number of particles), e.g. to see whether positions or velocities are at fault");
             }
 
             void validate() const {
@@ -350,6 +356,56 @@ namespace FML {
                 return r;
             }
         } // namespace detail
+
+        /// Give every particle the velocity of the particle at the same lattice point in the reference. Both sets need the
+        /// same number of particles and the same velocity unit. Collective
+        template <class P, class Q>
+        void use_reference_velocities(P * part,
+                                      size_t npart,
+                                      Q * reference,
+                                      size_t npart_reference,
+                                      const ComparisonSettings & settings) {
+            struct Request {
+                long long int lattice;
+                long long int index;
+                int task;
+            };
+            struct Answer {
+                long long int index;
+                float vel[3];
+            };
+            const auto lattice = detail::lattice_ids(part, npart, settings.id_tile, "input");
+            const auto lattice_reference =
+                detail::lattice_ids(reference, npart_reference, settings.reference_id_tile, "reference");
+            const long long int N = lattice.N;
+            if (lattice_reference.N != N)
+                throw std::runtime_error("compare_use_reference_velocities: the snapshots have different numbers of "
+                                         "particles");
+            const long long int n3 = N * N * N, per_task = (n3 + FML::NTasks - 1) / FML::NTasks;
+            const long long int first = std::min(n3, per_task * FML::ThisTask);
+            const long long int nlocal = std::min(n3, first + per_task) - first;
+            const auto velocities = detail::common_lattice_records(
+                reference, npart_reference, lattice_reference, std::array<double, 3>{}, N, first, nlocal);
+
+            std::vector<std::vector<Request>> requests(static_cast<size_t>(FML::NTasks));
+            for (size_t i = 0; i < npart; i++) {
+                const auto q = lattice((long long int)FML::PARTICLE::GetID(part[i]));
+                const long long int l = (q[0] * N + q[1]) * N + q[2];
+                requests[size_t(l / per_task)].push_back({l, (long long int)i, FML::ThisTask});
+            }
+            const auto received = detail::exchange_records(requests);
+            std::vector<std::vector<Request>>().swap(requests);
+            std::vector<std::vector<Answer>> answers(static_cast<size_t>(FML::NTasks));
+            for (const auto & r : received) {
+                const float * v = velocities[size_t(r.lattice - first)].vel;
+                answers[size_t(r.task)].push_back({r.index, {v[0], v[1], v[2]}});
+            }
+            for (const auto & a : detail::exchange_records(answers)) {
+                auto * v = FML::PARTICLE::GetVel(part[a.index]);
+                for (int c = 0; c < 3; c++)
+                    v[c] = a.vel[c];
+            }
+        }
 
         /// Compare particles with a reference (positions in box units). Neither set is changed. Collective
         template <class P, class Q>

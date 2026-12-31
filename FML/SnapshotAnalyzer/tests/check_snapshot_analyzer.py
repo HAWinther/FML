@@ -269,6 +269,28 @@ def comparison_check(r, tasks):
         corr = (a * b).sum() / np.sqrt((a**2).sum() * (b**2).sum())
         check(np.allclose(got[:4], expected, rtol=1e-3) and abs(got[4] - (1 - corr)) < 1e-5,
               f'comparison: {key.lower()} of matched particles (rms {got[0]:.4g}, {got[1]:.4g}, difference {got[2]:.4g})')
+    # compare_use_reference_velocities: another 32^3 set in another ID order; the velocities become those of the partners
+    # (difference 0), the positions stay; the number of particles must be the same
+    i, q, psi = lattice(32, 2e-3)
+    order = rng.permutation(32**3)
+    write_gadget(str(r.workdir / 'cmp_c'), ((q + psi) % 1.0 * box).astype(np.float32)[order],
+                 (-3e4 * psi).astype(np.float32)[order], (tile_ids(i, 32, 16) + 1)[order].astype(np.uint32),
+                 OMEGA_M * RHO_CRIT * box**3 / 32**3 / 1e10, nfiles=2)
+    swap = {**base, 'compare_reference_snapshot': 'cmp_c', 'compare_use_reference_velocities': True}
+    for n in tasks:
+        code, out = r.run(f'cmp_swap{n}', {**swap, 'output_folder': f'cmp_swap{n}'}, n)
+        if not check(code == 0, f'comparison: reference velocities on {n} task(s): runs'):
+            print(out[-3000:])
+            continue
+        text[tasks[0]] = (r.workdir / f'cmp_swap{n}' / 'compare_z0.000.txt').read_text()
+        x, v, unit = values('Displacement'), values('Velocity'), 3e4 * rms(psi)
+        check(np.allclose(v[:2], unit, rtol=1e-3) and v[2] < 1e-5 * unit and v[3] < 1e-5 * unit and
+              np.allclose(x[:3], np.array([rms(a), rms(psi), rms(a - psi)]) * box, rtol=1e-3),
+              f'comparison: reference velocities on {n} task(s): velocities replaced, positions not (rms {v[0]:.4g}, '
+              f'difference {v[2]:.2g})')
+    code, out = r.run('cmp_swapbad', {**swap, 'compare_reference_snapshot': 'cmp_b', 'output_folder': 'cmp_bad'}, tasks[-1])
+    check(code not in (0, 'timeout') and 'different numbers of particles' in out,
+          'comparison: reference velocities need the same number of particles')
     code, out = r.run('cmp_bad', {**base, 'compare_reference_id_tile': 0, 'output_folder': 'cmp_bad'}, tasks[-1])
     bad = (r.workdir / 'cmp_bad' / 'compare_z0.000.txt').read_text() if code == 0 else ''
     check(code == 0 and '1-correlation = 0.0' not in bad.split('Velocity')[0], 'comparison: a wrong ID order is visible')

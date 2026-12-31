@@ -217,6 +217,7 @@ compare_lattice_offset = true -- needs IDs that are N^3 consecutive numbers; fal
 compare_particles = false -- also particle by particle (one lattice a multiple of the other)
 compare_id_tile = 0 -- 0: id = (ix N + iy) N + iz + const; 64: 2LPTic order (blocks of 64^3)
 compare_reference_id_tile = 0
+compare_use_reference_velocities = false -- before all measurements, every particle gets the velocity of its partner
 
 phasepair = false
 phasepair_opposite_snapshot = "" -- the same simulation with the initial field times -1
