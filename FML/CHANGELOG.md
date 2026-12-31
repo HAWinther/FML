@@ -5,6 +5,10 @@ The entries below are relative to upstream commit `f9f666a` (April 2026).
 
 ## [Unreleased]
 
+### Cheap initial conditions with the phases of other codes
+- `ic_ngenic_nmesh` in `SimulationCode` and `RandomFieldOptions::nmesh_random`: the random numbers of an N-GenIC / 2LPTic run
+  with a larger Nmesh on a smaller IC mesh. E.g. the Quijote phases (Nmesh = 1024) for 256^3 particles with `ic_nmesh = 512`.
+
 ### Simulations in the Newtonian gauge
 - `ic_newtonian_gauge = true` and `force_newtonian_gauge = true` in `SimulationCode` (use both): the initial particles are
   displaced to the Newtonian gauge and the Poisson equation is screened, -1/k^2 -> -1/(k^2 + k_s^2) (arXiv:1602.07699). The

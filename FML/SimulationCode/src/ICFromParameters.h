@@ -153,6 +153,7 @@ namespace SIMCODE {
                                      FML::RANDOM::GAUSSIAN::RandomFieldBackend::Philox :
                                      FML::RANDOM::GAUSSIAN::RandomFieldBackend::NGenIC;
         random_options.seed = static_cast<uint32_t>(ic.random_seed);
+        random_options.nmesh_random = ic.ngenic_nmesh;
         if (ic.random_field_type == ICRandomFieldType::Gaussian) {
 
             auto Pofk_of_kBox_over_volume = [&](double kBox) {

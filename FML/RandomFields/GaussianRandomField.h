@@ -41,6 +41,9 @@ namespace FML {
                 /// Seed and stream apply only to Philox; NGenIC uses the supplied stateful RNG.
                 uint64_t seed{1234};
                 uint32_t stream{0};
+                /// NGenIC in 3D: the random numbers are those of a grid of this size (0: the size of the grid itself),
+                /// so a smaller grid gets exactly the modes that a larger one with the same seed has
+                int nmesh_random{0};
             };
 
 
@@ -328,11 +331,13 @@ namespace FML {
             /// and seed 1234 we find 13, 225 and 4136 duplicated lines for Nmesh = 512, 1024 and 2048 (other seeds
             /// and GSL give similar numbers).
             //
-            template <>
-            inline void generate_gaussian_random_field_fourier(FFTWGrid<3> & grid,
-                                                               RandomGenerator * rng,
-                                                               std::function<double(double)> Pofk_of_kBox_over_volume,
-                                                               bool fix_amplitude) {
+            /// Nmesh_random >= Nmesh: use the seeds of a grid of this size (the modes of the smaller grid are the same as
+            /// those of the larger one, at a fraction of the cost)
+            inline void generate_ngenic_random_field_fourier(FFTWGrid<3> & grid,
+                                                             RandomGenerator * rng,
+                                                             std::function<double(double)> Pofk_of_kBox_over_volume,
+                                                             bool fix_amplitude,
+                                                             int Nmesh_random) {
 
                 // We require an allocated grid, a random number generator and a power-spectrum to run
                 assert_mpi(grid.get_nmesh() > 0,
@@ -347,6 +352,9 @@ namespace FML {
                 auto Local_nx = grid.get_local_nx();
                 auto Local_x_start = grid.get_local_x_start();
                 auto * cdelta = grid.get_fourier_grid();
+                assert_mpi(Nmesh_random >= Nmesh,
+                           "[generate_ngenic_random_field_fourier] The grid of the random numbers must not be smaller "
+                           "than the grid\n");
 
                 const auto imin_local = Local_x_start;
                 const auto imax_local = Local_x_start + Local_nx;
@@ -361,29 +369,29 @@ namespace FML {
                 // perfectly correlated random numbers. This is inherited from N-GenIC / 2LPTic and kept for now for
                 // compatibility (same seed => same IC as these codes).
                 const size_t seed_count = FML::COMMUNICATION::checked_bytes(
-                    Nmesh,
-                    Nmesh,
+                    Nmesh_random,
+                    Nmesh_random,
                     std::min(size_t(INT_MAX), std::vector<unsigned int>().max_size()));
                 std::vector<unsigned int> seedtable(seed_count, 0);
                 if (FML::ThisTask == 0)
-                    for (int i = 0; i < Nmesh / 2; i++) {
+                    for (int i = 0; i < Nmesh_random / 2; i++) {
                         for (int j = 0; j < i; j++)
-                            seedtable[i * Nmesh + j] = (unsigned int)(INT_MAX * rng->generate_uniform());
+                            seedtable[i * Nmesh_random + j] = (unsigned int)(INT_MAX * rng->generate_uniform());
                         for (int j = 0; j < i + 1; j++)
-                            seedtable[j * Nmesh + i] = (unsigned int)(INT_MAX * rng->generate_uniform());
+                            seedtable[j * Nmesh_random + i] = (unsigned int)(INT_MAX * rng->generate_uniform());
                         for (int j = 0; j < i; j++)
-                            seedtable[(Nmesh - 1 - i) * Nmesh + j] = (unsigned int)(INT_MAX * rng->generate_uniform());
+                            seedtable[(Nmesh_random - 1 - i) * Nmesh_random + j] = (unsigned int)(INT_MAX * rng->generate_uniform());
                         for (int j = 0; j < i + 1; j++)
-                            seedtable[(Nmesh - 1 - j) * Nmesh + i] = (unsigned int)(INT_MAX * rng->generate_uniform());
+                            seedtable[(Nmesh_random - 1 - j) * Nmesh_random + i] = (unsigned int)(INT_MAX * rng->generate_uniform());
                         for (int j = 0; j < i; j++)
-                            seedtable[i * Nmesh + (Nmesh - 1 - j)] = (unsigned int)(INT_MAX * rng->generate_uniform());
+                            seedtable[i * Nmesh_random + (Nmesh_random - 1 - j)] = (unsigned int)(INT_MAX * rng->generate_uniform());
                         for (int j = 0; j < i + 1; j++)
-                            seedtable[j * Nmesh + (Nmesh - 1 - i)] = (unsigned int)(INT_MAX * rng->generate_uniform());
+                            seedtable[j * Nmesh_random + (Nmesh_random - 1 - i)] = (unsigned int)(INT_MAX * rng->generate_uniform());
                         for (int j = 0; j < i; j++)
-                            seedtable[(Nmesh - 1 - i) * Nmesh + (Nmesh - 1 - j)] =
+                            seedtable[(Nmesh_random - 1 - i) * Nmesh_random + (Nmesh_random - 1 - j)] =
                                 (unsigned int)(INT_MAX * rng->generate_uniform());
                         for (int j = 0; j < i + 1; j++)
-                            seedtable[(Nmesh - 1 - j) * Nmesh + (Nmesh - 1 - i)] =
+                            seedtable[(Nmesh_random - 1 - j) * Nmesh_random + (Nmesh_random - 1 - i)] =
                                 (unsigned int)(INT_MAX * rng->generate_uniform());
                     }
 
@@ -403,7 +411,10 @@ namespace FML {
 
                         for (int j = 0; j < Nmesh; j++) {
                             int jj = j == 0 ? 0 : Nmesh - j;
-                            rng->set_seed(seedtable[i * Nmesh + j]);
+                            // The line with the same wavevector in the grid of the random numbers
+                            const size_t iseed = i < Nmesh / 2 ? i : i + Nmesh_random - Nmesh;
+                            const size_t jseed = j < Nmesh / 2 ? j : j + Nmesh_random - Nmesh;
+                            rng->set_seed(seedtable[iseed * Nmesh_random + jseed]);
 
                             for (int k = 0; k < Nmesh / 2 + 1; k++) {
                                 size_t coord;
@@ -478,6 +489,15 @@ namespace FML {
                 }
             }
 
+            template <>
+            inline void generate_gaussian_random_field_fourier(FFTWGrid<3> & grid,
+                                                               RandomGenerator * rng,
+                                                               std::function<double(double)> Pofk_of_kBox_over_volume,
+                                                               bool fix_amplitude) {
+                generate_ngenic_random_field_fourier(
+                    grid, rng, Pofk_of_kBox_over_volume, fix_amplitude, grid.get_nmesh());
+            }
+
             /// Select the mode-keyed backend explicitly. The four-argument API and
             /// the NGenIC path above are unchanged, including generator state updates.
             template <int N>
@@ -487,6 +507,12 @@ namespace FML {
                                                         bool fixed,
                                                         const RandomFieldOptions & options) {
                 if (options.backend == RandomFieldBackend::NGenIC) {
+                    if constexpr (N == 3) {
+                        if (options.nmesh_random > 0) {
+                            generate_ngenic_random_field_fourier(grid, rng, power, fixed, options.nmesh_random);
+                            return;
+                        }
+                    }
                     generate_gaussian_random_field_fourier<N>(grid, rng, power, fixed);
                 } else {
                     if constexpr (N >= 2 && N <= 3)
