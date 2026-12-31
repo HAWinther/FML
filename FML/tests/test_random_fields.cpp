@@ -98,6 +98,32 @@ void test_field(int mesh) {
     if (FML::ThisTask == 0)
         std::cout << "FIELD_HASH dim=" << N << " mesh=" << mesh << " value=" << hash << "\n";
 }
+/// With fixed amplitudes |delta(k)|^2 is P(k)/V in every mode, also for a P(k) that is very steep close to k = 0
+void test_steep_power(GAUSSIAN::RandomFieldBackend backend) {
+    GAUSSIAN::RandomFieldOptions options;
+    options.backend = backend;
+    RandomGenerator rng;
+    rng.set_seed(1234);
+    Grid<3> g(32);
+    auto steep = [](double kBox) { return 1.0 / std::pow(std::max(kBox, 0.01), 2); };
+    GAUSSIAN::generate_gaussian_random_field_fourier<3>(g, &rng, steep, true, options);
+    double worst = 0;
+    std::array<double, 3> kvec;
+    double kmag = 0;
+    for (auto index : g.get_fourier_range()) {
+        const double value = std::norm(g.get_fourier_from_index(index));
+        g.get_fourier_wavevector_and_norm_by_index(index, kvec, kmag);
+        if (value > 0 and kmag > 0)
+            worst = std::max(worst, std::abs(value / steep(kmag) - 1));
+        else if (value != value)
+            worst = 1e30;
+    }
+    FML::MaxOverTasks(&worst);
+    check_local(worst < 1e-5,
+                std::string("Fixed amplitudes give P(k) exactly for P ~ k^-2, ") +
+                    (backend == GAUSSIAN::RandomFieldBackend::Philox ? "Philox" : "NGenIC"));
+}
+
 int main() {
     using COUNTER_BASED::philox4x32;
     check_local(philox4x32({0, 0, 0, 0}, {0, 0}) ==
@@ -109,6 +135,8 @@ int main() {
     check_local(philox4x32({0x243f6a88u, 0x85a308d3u, 0x13198a2eu, 0x03707344u}, {0xa4093822u, 0x299f31d0u}) ==
                     std::array<uint32_t, 4>{0xd16cfe09u, 0x94fdccebu, 0x5001e420u, 0x24126ea1u},
                 "Philox pi known-answer vector matches Random123");
+    test_steep_power(GAUSSIAN::RandomFieldBackend::NGenIC);
+    test_steep_power(GAUSSIAN::RandomFieldBackend::Philox);
     test_field<3>(16);
     test_field<2>(16);
     if (FML::NTasks == 1)

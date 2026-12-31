@@ -389,9 +389,9 @@ namespace FML {
 
                 FML::SumArrayOverTasks(seedtable.data(), size_t(seed_count));
 
-                // If we use GSL make a spline (std::function can be slow) otherwise this is just a copy
-                // of the function itself
-                auto Pofk_of_kBox_over_volume_spline = grid.make_fourier_spline(Pofk_of_kBox_over_volume, "P(k)/V");
+                // NB: we evaluate P(k) exactly and not with a spline (FFTWGrid::make_fourier_spline). That spline includes
+                // k = 0, and if P(k) rises steeply towards k = 0 (e.g. a power-law k^-2) it is badly wrong, and can even
+                // be negative, for the modes close to the fundamental mode of the box
 
                 // Generate gaussian random field in k-space
                 std::array<double, 3> kvec;
@@ -435,7 +435,7 @@ namespace FML {
 
                                 // Assign the field. Note kmag is dimensionless here. Units taken care of in
                                 // Powerspectrum
-                                double delta_norm = std::sqrt(norm * Pofk_of_kBox_over_volume_spline(kmag));
+                                double delta_norm = std::sqrt(norm * Pofk_of_kBox_over_volume(kmag));
 
                                 std::complex<double> delta = delta_norm * std::exp(std::complex<double>(0, 1) * phase);
                                 std::complex<double> delta_conj = std::conj(delta);
