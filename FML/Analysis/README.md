@@ -69,7 +69,9 @@ SimulationCode does not have: `pofk_nbins`, `pofk_log_binning` (and the multipol
 - `find_halos`: FoF (Davis et al. 1985), then for each `fof_so_definitions` entry (`200m`, `500c`, `vir`, ...) a
   shrinking-sphere center and the outermost radius where the mean enclosed density is Delta times the reference
   (m: mean density of the particles, c: critical density, vir: Bryan & Norman 1998); halos whose SO center is inside
-  a more massive halo are flagged (`so_overlap`). `write_halo_outputs` writes `halos_z<z>.txt` or `.hdf5` and
+  a more massive halo are flagged (`so_overlap`). `fof_so_clean_definitions` (`clean_so_masses`): the mass of a lower
+  overdensity (e.g. `100m` after `200m`) of a halo that lies inside that radius of a more massive one contains part of the
+  neighbour; it is replaced by the median for halos with the same first mass. `write_halo_outputs` writes `halos_z<z>.txt` or `.hdf5` and
   `massfunc_z<z>.txt`, `massfunc_so<def>_z<z>.txt` (SimulationCode's names and columns; fits can be added as extra
   columns by the caller).
   With `fof_relaxed = true` the halos are found with relaxed FoF (`FriendsOfFriends/RelaxedFoF.h`, Dai et al. 2019

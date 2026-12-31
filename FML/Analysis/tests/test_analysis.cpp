@@ -388,6 +388,63 @@ int main() {
         AN::flag_overlapping_so_halos<3>(mine);
         if (FML::ThisTask == 0)
             check_local(mine[1].so_overlap, "overlap flags across the periodic boundary");
+
+        // Cleaning of 100m: 40 isolated halos with M_100m / M_200m = 1.1 ... 1.3 (median 1.2), one inside R_100m of a heavier
+        // halo (across the boundary) with its mass, one outside it, one with an impossible ratio, one overlapping. Box 100
+        const double box = 100.0;
+        const long long int n0 = 40, ntot = n0 + 5;
+        auto make = [&](long long int id) {
+            AN::HaloRecord<3> h;
+            h.id = id;
+            h.so_pos = {10.0 + 10.0 * double(id % 8), 10.0 + 10.0 * double(id / 8), 50.0};
+            h.so_mass = {2e13, 2e13 * (1.1 + 0.2 * double(id) / double(n0 - 1))};
+            h.so_radius = {0.5, 0.7};
+            h.so_npart = {2000, 2400};
+            if (id >= n0) {
+                h.so_pos = {50.0, 50.0, id == n0 ? 0.5 : id == n0 + 1 ? 98.5 : id == n0 + 2 ? 4.0 : 10.0 * double(id - n0)};
+                h.so_mass[1] = 5e13;
+            }
+            if (id == n0) {
+                h.so_mass = {1e15, 1.2e15};
+                h.so_radius = {2.0, 2.5};
+            }
+            if (id == n0 + 2)
+                h.so_mass[1] = 2.2e13;
+            if (id == n0 + 3)
+                h.so_mass[1] = 9e14;
+            h.so_overlap = id == n0 + 4;
+            return h;
+        };
+        mine.clear();
+        for (long long int id = 0; id < ntot; id++)
+            if (id % FML::NTasks == FML::ThisTask)
+                mine.push_back(make(id));
+        const auto nchanged = AN::clean_so_masses<3>(mine, 1, {200.0, 100.0}, box);
+        check(nchanged == 3, "cleaning of 100m: the number of halos changed (" + num(nchanged) + ")");
+        bool same = true, cleaned = true;
+        // The median of the 40 isolated halos and the one outside the radius (ratio 1.1)
+        const double r = make(19).so_mass[1] / 2e13;
+        for (auto & h : mine) {
+            if (h.id == n0 + 1 or h.id >= n0 + 3)
+                cleaned = cleaned and std::abs(h.so_mass[1] / (2e13 * r) - 1.0) < 1e-12 and
+                          std::abs(h.so_radius[1] / (0.5 * std::cbrt(2.0 * r)) - 1.0) < 1e-12 and
+                          h.so_npart[1] == std::llround(2000.0 * r);
+            else
+                same = same and h.so_mass == make(h.id).so_mass and h.so_radius == make(h.id).so_radius and
+                       h.so_npart == make(h.id).so_npart;
+        }
+        check_local(cleaned, "cleaning of 100m: halos next to a heavier one get the median ratio, and R and N for it");
+        check_local(same, "cleaning of 100m: all other halos are unchanged");
+        AN::HaloSettings bad;
+        bad.so_definitions = {"200m", "100m"};
+        bool rejects = true;
+        for (auto def : {"200m", "50m"}) {
+            bad.so_clean_definitions = {def};
+            rejects = rejects and FML::TESTS::throws<std::runtime_error>([&] { bad.validate(); });
+        }
+        rejects = rejects and
+                  FML::TESTS::throws<std::runtime_error>([&] { AN::clean_so_masses<3>(mine, 1, {200.0, 500.0}, box); });
+        check_local(rejects, "cleaning: the first, a missing or a denser definition is rejected");
     }
 
     //=========================================================================

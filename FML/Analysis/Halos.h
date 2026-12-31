@@ -13,6 +13,7 @@
 #include <FML/GadgetUtils/GadgetUtilsHDF5.h>
 #endif
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <functional>
@@ -57,6 +58,8 @@ namespace FML {
             std::vector<std::string> so_definitions;
             int so_nmin_center;
             double so_grow_radius_factor;
+            std::vector<std::string> so_clean_definitions;
+            bool so_mass_ratio;
             // Relaxed FoF (fof_relaxed; the same names and defaults as SimulationCode's)
             bool relaxed;
             std::string relaxed_mode;
@@ -102,6 +105,17 @@ namespace FML {
                   so_grow_radius_factor,
                   2.0,
                   "Spherical overdensity: grow each sphere to this factor times its starting radius (1.5 R_200m of the FoF mass), doubled while the mean density inside is still above Delta, up to the buffer, and take the outermost crossing within it. 0: the whole buffer (then a small halo next to a cluster can get a mass larger than the cluster's, and it is much slower)");
+                f("so_clean_definitions",
+                  so_clean_definitions,
+                  std::vector<std::string>{},
+                  "Definitions of fof_so_definitions with a lower Delta than the first one, e.g. {\"100m\"} with "
+                  "{\"200m\", \"100m\"}, whose masses are cleaned: a halo inside that radius of a more massive one "
+                  "picks up the mass of its neighbour and gets the typical mass for its first definition instead");
+                f("so_mass_ratio",
+                  so_mass_ratio,
+                  false,
+                  "Write so_mass_ratio_<def>_z<z>.txt: the median mass of the first SO definition over that of <def>, for "
+                  "each other definition. In a converged run this is the calibration for halo_mass_ratio_table");
                 // The relaxed FoF defaults are FastPM's (fitted at 0.3 Mpc/h). For PM/COLA runs at 1-2 Mpc/h mean
                 // particle separation (2x CIC force grid, 40 steps) use the settings of
                 // RelaxedFoFParameters::pm_calibrated (FriendsOfFriends/RelaxedFoF.md): relaxed_velocity_rejection =
@@ -217,6 +231,11 @@ namespace FML {
                 throw std::runtime_error("fof_so_grow_radius_factor must be >= 0");
             for (auto & def : so_definitions)
                 parse_so_definition(def);
+            for (auto & def : so_clean_definitions)
+                if (std::find(so_definitions.begin(), so_definitions.end(), def) == so_definitions.end() or
+                    def == so_definitions[0])
+                    throw std::runtime_error("fof_so_clean_definitions: [" + def +
+                                             "] must be in fof_so_definitions, after the first one");
             if (relaxed) {
                 if (relaxed_mode != "fastpm" and relaxed_mode != "paper")
                     throw std::runtime_error("fof_relaxed_mode must be fastpm or paper");
@@ -372,16 +391,21 @@ namespace FML {
             return halos;
         }
 
-        /// Flag the halos whose SO center lies inside the radius (of the first definition) of a more massive halo (on
-        /// any task). Ties, e.g. a small FoF halo whose SO sphere moved to the center of its big neighbor: the one with more
-        /// FoF particles, then the lower ID, is the main halo. Positions and radii in box units. Collective
+        /// For each halo: does its SO center lie inside the radius (of definition number idef) of a more massive host (on
+        /// any task; more massive in the first definition; ties: more FoF particles, then the lower ID)? is_host(i): can halo i
+        /// be a host. boxsize: that of the positions and radii. Collective
         template <int NDIM>
-        void flag_overlapping_so_halos(std::vector<HaloRecord<NDIM>> & halos) {
+        std::vector<char> inside_more_massive_so_halo(const std::vector<HaloRecord<NDIM>> & halos,
+                                                      size_t idef,
+                                                      double boxsize,
+                                                      const std::function<bool(size_t)> & is_host) {
+            std::vector<char> inside(halos.size(), 0);
             std::vector<double> local;
-            for (auto & h : halos) {
+            for (size_t i = 0; i < halos.size(); i++) {
+                const auto & h = halos[i];
                 for (int idim = 0; idim < NDIM; idim++)
-                    local.push_back(h.so_pos[idim]);
-                local.push_back(h.so_radius.empty() ? 0.0 : h.so_radius[0]);
+                    local.push_back(h.so_pos[idim] / boxsize);
+                local.push_back(h.so_radius.size() > idef and is_host(i) ? h.so_radius[idef] / boxsize : 0.0);
                 local.push_back(h.so_mass.empty() ? 0.0 : h.so_mass[0]);
                 local.push_back(double(h.np));
                 local.push_back(double(h.id));
@@ -396,7 +420,7 @@ namespace FML {
             for (size_t j = 0; j < nall; j++)
                 rmax = std::max(rmax, all[j * stride + NDIM]);
             if (nall == 0 or rmax <= 0.0)
-                return;
+                return inside;
             // Cells of size >= rmax
             const int ncell = std::max(1, std::min(256, int(1.0 / rmax)));
             auto cell_of = [&](const double * x, int idim) { return std::min(int(x[idim] * ncell), ncell - 1); };
@@ -413,17 +437,19 @@ namespace FML {
                     c[idim] = cell_of(&all[j * stride], idim);
                 cells[key_of(c)].push_back(j);
             }
-            for (auto & h : halos) {
+            for (size_t i = 0; i < halos.size(); i++) {
+                const auto & h = halos[i];
                 const double m = h.so_mass.empty() ? 0.0 : h.so_mass[0];
+                const double * x = &local[i * stride];
                 std::array<int, NDIM> c0;
                 for (int idim = 0; idim < NDIM; idim++)
-                    c0[idim] = cell_of(h.so_pos.data(), idim);
+                    c0[idim] = cell_of(x, idim);
                 const int nr = std::min(1, ncell / 2);
                 std::array<int, NDIM> off;
                 off.fill(-nr);
                 bool done = false;
                 std::map<long long int, bool> visited;
-                while (not done and not h.so_overlap) {
+                while (not done and not inside[i]) {
                     std::array<int, NDIM> c;
                     for (int idim = 0; idim < NDIM; idim++)
                         c[idim] = c0[idim] + off[idim];
@@ -440,12 +466,12 @@ namespace FML {
                                     continue;
                                 double r2 = 0.0;
                                 for (int idim = 0; idim < NDIM; idim++) {
-                                    double d = h.so_pos[idim] - o[idim];
+                                    double d = x[idim] - o[idim];
                                     d -= std::round(d);
                                     r2 += d * d;
                                 }
                                 if (r2 < o[NDIM] * o[NDIM])
-                                    h.so_overlap = true;
+                                    inside[i] = 1;
                             }
                     }
                     int idim = 0;
@@ -458,6 +484,91 @@ namespace FML {
                     done = idim == NDIM;
                 }
             }
+            return inside;
+        }
+
+        /// Flag the halos whose SO center lies inside the radius (of the first definition) of a more massive halo (on
+        /// any task). Ties, e.g. a small FoF halo whose SO sphere moved to the center of its big neighbor: the one with more
+        /// FoF particles, then the lower ID, is the main halo. Positions and radii in box units. Collective
+        template <int NDIM>
+        void flag_overlapping_so_halos(std::vector<HaloRecord<NDIM>> & halos) {
+            const auto inside = inside_more_massive_so_halo<NDIM>(halos, 0, 1.0, [](size_t) { return true; });
+            for (size_t i = 0; i < halos.size(); i++)
+                if (inside[i])
+                    halos[i].so_overlap = true;
+        }
+
+        namespace detail {
+            inline double median(std::vector<double> v) {
+                std::sort(v.begin(), v.end());
+                return 0.5 * (v[(v.size() - 1) / 2] + v[v.size() / 2]);
+            }
+        } // namespace detail
+
+        /// Clean the masses of definition number idef, which has a lower threshold than the first definition (e.g. 100m
+        /// after 200m). The larger sphere of a halo next to a more massive one contains part of the neighbour, and its
+        /// mass can become that of the neighbour. The halos that are flagged as overlapping, that lie inside the
+        /// radius idef of a more massive halo or whose M_idef / M_first is larger than any halo profile gives (1.5
+        /// times the ratio of the thresholds: 3 for 100m and 200m) get M_first times the median M_idef / M_first of
+        /// the other halos in the same bin of 0.5 dex in M_first (bins with fewer than 10 halos: the median of the
+        /// other bins), and the radius and number of particles for that mass. Physical units, after
+        /// flag_overlapping_so_halos. Returns the number of halos changed (all tasks). Collective
+        template <int NDIM>
+        long long int clean_so_masses(std::vector<HaloRecord<NDIM>> & halos,
+                                      size_t idef,
+                                      const std::vector<double> & so_thresholds,
+                                      double boxsize) {
+            const double threshold_ratio = so_thresholds.at(0) / so_thresholds.at(idef);
+            if (idef == 0 or not(threshold_ratio > 1.0))
+                throw std::runtime_error("Cleaning of SO masses: the definition must have a lower overdensity than the first");
+            auto ratio = [&](const HaloRecord<NDIM> & h) { return h.so_mass[idef] / h.so_mass[0]; };
+            std::vector<char> bad(halos.size(), 0);
+            for (size_t i = 0; i < halos.size(); i++) {
+                const auto & h = halos[i];
+                bad[i] = h.so_overlap or not(h.so_mass[0] > 0.0) or not(h.so_mass[idef] > 0.0) or
+                         ratio(h) > 1.5 * threshold_ratio * (1.0 + 1e-6); // (small halos often have a ratio of exactly 3)
+            }
+            const auto inside =
+                inside_more_massive_so_halo<NDIM>(halos, idef, boxsize, [&](size_t i) { return not bad[i]; });
+            auto bin_of = [](double mass) { return (long long int)(std::floor(2.0 * std::log10(mass))); };
+            std::vector<double> good; // (bin, ratio)
+            for (size_t i = 0; i < halos.size(); i++) {
+                bad[i] = bad[i] or inside[i];
+                if (not bad[i]) {
+                    good.push_back(double(bin_of(halos[i].so_mass[0])));
+                    good.push_back(ratio(halos[i]));
+                }
+            }
+#ifdef USE_MPI
+            good = FML::COMMUNICATION::gather_records_checked(good, true);
+#endif
+            std::map<long long int, std::vector<double>> bins;
+            for (size_t i = 0; i + 1 < good.size(); i += 2)
+                bins[(long long int)(good[i])].push_back(good[i + 1]);
+            std::map<long long int, double> medians;
+            std::vector<double> values;
+            for (const auto & b : bins)
+                if (b.second.size() >= 10)
+                    values.push_back(medians[b.first] = detail::median(b.second));
+            if (values.empty())
+                for (const auto & b : bins)
+                    values.insert(values.end(), b.second.begin(), b.second.end());
+            // (no good halo at all: only possible without halos of positive mass; then nothing is changed)
+            const double typical = values.empty() ? 0.0 : detail::median(values);
+            long long int nchanged = 0;
+            for (size_t i = 0; i < halos.size(); i++) {
+                auto & h = halos[i];
+                if (not bad[i] or not(h.so_mass[0] > 0.0) or not(typical > 0.0))
+                    continue;
+                const auto it = medians.find(bin_of(h.so_mass[0]));
+                const double r = it == medians.end() ? typical : it->second;
+                h.so_mass[idef] = r * h.so_mass[0];
+                h.so_radius[idef] = h.so_radius[0] * std::cbrt(r * threshold_ratio);
+                h.so_npart[idef] = std::llround(r * double(h.so_npart[0]));
+                nchanged++;
+            }
+            FML::SumOverTasks(&nchanged);
+            return nchanged;
         }
 
         /// Box/particle units -> Mpc/h, Msun/h and peculiar km/s
@@ -489,6 +600,7 @@ namespace FML {
             std::vector<HaloRecord<NDIM>> halos;
             std::vector<std::string> so_definitions;
             std::vector<double> so_thresholds; // Delta in units of the mean density of the particles
+            std::vector<long long int> so_cleaned; // Halos with a cleaned mass per definition (-1: not cleaned)
             double particle_mass_msunh{0.0};   // Mean particle mass
             double Omega_particles{0.0};       // Density parameter of the particles today (from their mass)
             long long int npart_total{0};
@@ -537,6 +649,12 @@ namespace FML {
             if (not cat.so_thresholds.empty())
                 flag_overlapping_so_halos<NDIM>(cat.halos);
             halos_to_physical_units<NDIM>(cat.halos, context);
+            for (size_t id = 0; id < cat.so_definitions.size(); id++) {
+                const auto & clean = settings.so_clean_definitions;
+                const bool do_clean = std::find(clean.begin(), clean.end(), cat.so_definitions[id]) != clean.end();
+                cat.so_cleaned.push_back(
+                    do_clean ? clean_so_masses<NDIM>(cat.halos, id, cat.so_thresholds, context.boxsize) : -1);
+            }
             return cat;
         }
 
@@ -603,6 +721,33 @@ namespace FML {
             });
         }
 
+        /// The median ratio M_first / M_idef in bins of 0.2 dex of M_idef: rows of the median log10 M_idef (Msun/h), the
+        /// median of ln(M_first / M_idef) and the number of halos. Without overlapping halos and bins with fewer than 20
+        /// halos. The same on all tasks. Collective
+        template <int NDIM>
+        std::vector<std::array<double, 3>> so_mass_ratio_table(const std::vector<HaloRecord<NDIM>> & halos, size_t idef) {
+            std::vector<double> rows; // (log10 M_idef, ln ratio)
+            for (const auto & h : halos)
+                if (not h.so_overlap and h.so_mass.at(0) > 0.0 and h.so_mass.at(idef) > 0.0) {
+                    rows.push_back(std::log10(h.so_mass[idef]));
+                    rows.push_back(std::log(h.so_mass[0] / h.so_mass[idef]));
+                }
+#ifdef USE_MPI
+            rows = FML::COMMUNICATION::gather_records_checked(rows, true);
+#endif
+            std::map<long long int, std::array<std::vector<double>, 2>> bins;
+            for (size_t i = 0; i + 1 < rows.size(); i += 2) {
+                auto & b = bins[(long long int)(std::floor(rows[i] / 0.2))];
+                b[0].push_back(rows[i]);
+                b[1].push_back(rows[i + 1]);
+            }
+            std::vector<std::array<double, 3>> table;
+            for (const auto & b : bins)
+                if (b.second[0].size() >= 20)
+                    table.push_back({detail::median(b.second[0]), detail::median(b.second[1]), double(b.second[0].size())});
+            return table;
+        }
+
         namespace detail {
             /// All the halos as rows of doubles, gathered on task 0 (task order). Collective
             template <int NDIM>
@@ -662,6 +807,11 @@ namespace FML {
             const auto all = detail::gather_halo_rows<NDIM>(cat.halos, nso, stride, cat.relaxed);
             const int c_rfof = stride - 4; // the relaxed FoF columns (if cat.relaxed)
             write_on_root(filename, [&](std::ostream & fp) {
+                for (size_t id = 0; id < cat.so_cleaned.size(); id++)
+                    if (cat.so_cleaned[id] >= 0)
+                        fp << "# " << cat.so_definitions[id] << " cleaned: M, R and N of " << cat.so_cleaned[id]
+                           << " halos next to a more massive one are typical values for their M_"
+                           << cat.so_definitions[0] << "\n";
                 fp << "#            np     ";
                 fp << "mass (Msun/h)       ";
                 fp << "pos[] (Mpc/h)                                   ";
@@ -801,6 +951,9 @@ namespace FML {
                                                 H5T_NATIVE_DOUBLE,
                                                 &cat.so_thresholds[id],
                                                 1);
+                            if (cat.so_cleaned.size() > size_t(id) and cat.so_cleaned[id] >= 0)
+                                H5::write_attribute(
+                                    g, "NumCleaned", H5T_NATIVE_LLONG, H5T_NATIVE_LLONG, &cat.so_cleaned[id], 1);
                             write_d(g, "Mass", c, 1);
                             write_d(g, "Radius", c + 1, 1);
                             write_ll(g, "NumParticles", c + 2);
@@ -859,6 +1012,20 @@ namespace FML {
                                     mfso,
                                     header.str());
             }
+            if (settings.so_mass_ratio)
+                for (size_t id = 1; id < cat.so_definitions.size(); id++) {
+                    const auto table = so_mass_ratio_table<NDIM>(cat.halos, id);
+                    write_on_root(folder + "/so_mass_ratio_" + cat.so_definitions[id] + "_z" + z + ".txt",
+                                  [&](std::ostream & fp) {
+                                      fp << "# Median M_" << cat.so_definitions[0] << " / M_" << cat.so_definitions[id]
+                                         << " of the halos (for halo_mass_ratio_table)\n#  log10 M_"
+                                         << cat.so_definitions[id] << " (Msun/h)   ln(M_" << cat.so_definitions[0]
+                                         << " / M_" << cat.so_definitions[id] << ")   halos\n";
+                                      for (const auto & row : table)
+                                          fp << std::setw(15) << row[0] << " " << std::setw(15) << row[1] << " "
+                                             << std::setw(12) << row[2] << "\n";
+                                  });
+                }
 #ifdef USE_HDF5
             if (settings.output_fileformat == "HDF5") {
                 write_halo_catalogue_hdf5<NDIM>(folder + "/halos_z" + z + ".hdf5",

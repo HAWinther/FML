@@ -195,6 +195,9 @@ namespace FML {
             std::vector<int> fof_count_npart;
             // The halos for halopofk and haloprofile: a catalogue halos_z<z>.txt, or (empty) those of fof
             std::string halo_catalogue;
+            // Their SO mass: the definition (empty: the first), times the ratio in a table so_mass_ratio_<def>_z<z>.txt
+            std::string halo_so_definition;
+            std::string halo_mass_ratio_table;
             bool halopofk{false};
             FML::ANALYSIS::HaloPowerSpectrumSettings halopofk_settings;
             bool haloprofile{false};
@@ -254,6 +257,8 @@ namespace FML {
                 r.read(fof_settings);
                 get("fof_count_npart", fof_count_npart);
                 get("halo_catalogue", halo_catalogue);
+                get("halo_so_definition", halo_so_definition);
+                get("halo_mass_ratio_table", halo_mass_ratio_table);
                 get("halopofk", halopofk);
                 r.read(halopofk_settings);
                 get("haloprofile", haloprofile);
@@ -402,7 +407,7 @@ namespace FML {
                 if (options.fof)
                     find_halos();
                 if ((options.halopofk or options.haloprofile or options.halomatch) and not options.halo_catalogue.empty())
-                    measure_halo_statistics(ANALYSIS::read_halo_points(options.halo_catalogue, context),
+                    measure_halo_statistics(ANALYSIS::read_halo_points(options.halo_catalogue, context, halo_mass_choice()),
                                             options.halo_catalogue);
                 if (options.voids)
                     find_voids();
@@ -840,9 +845,18 @@ namespace FML {
                     std::cout << "P_ell(k) written: " << filename << "\n";
             }
 
+            ANALYSIS::HaloMassChoice halo_mass_choice() const {
+                return ANALYSIS::read_halo_mass_choice(options.halo_so_definition, options.halo_mass_ratio_table);
+            }
+
             /// Halo spectra and profiles (FML/Analysis/HaloStatistics.h)
             void measure_halo_statistics(const ANALYSIS::HaloPoints & points, const std::string & source) {
-                const std::string from = " of " + options.snapshot_input + ", halos: " + source + "\n";
+                std::string mass;
+                if (not options.halo_so_definition.empty())
+                    mass += ", SO mass " + options.halo_so_definition;
+                if (not options.halo_mass_ratio_table.empty())
+                    mass += " times the ratio in " + options.halo_mass_ratio_table;
+                const std::string from = " of " + options.snapshot_input + ", halos: " + source + mass + "\n";
                 if (options.halopofk) {
                     const auto r = ANALYSIS::measure_halo_power_spectra(mpiparticles.get_particles_ptr(),
                                                                         mpiparticles.get_npart(),
@@ -870,7 +884,7 @@ namespace FML {
                     const auto r = ANALYSIS::match_halos(
                         points, ANALYSIS::read_halo_points(s.reference_catalogue, context), s, context);
                     const std::string text = "# Halos " + source + " of " + options.snapshot_input + " against " +
-                                             s.reference_catalogue + ", mass: " + s.mass_definition + "\n";
+                                             s.reference_catalogue + ", mass: " + s.mass_definition + mass + "\n";
                     const auto filename = output_path("halomatch_z" + redshift_label() + ".txt");
                     ANALYSIS::write_halo_matching(filename, r, text);
                     ANALYSIS::write_abundance_matching(
@@ -910,7 +924,8 @@ namespace FML {
                 if (not options.fof_count_npart.empty())
                     write_halo_counts(catalogue);
                 if ((options.halopofk or options.haloprofile or options.halomatch) and options.halo_catalogue.empty())
-                    measure_halo_statistics(ANALYSIS::halo_points(catalogue, context), "the FoF halos");
+                    measure_halo_statistics(ANALYSIS::halo_points(catalogue, context, halo_mass_choice()),
+                                            "the FoF halos");
                 long long nhalos = (long long)catalogue.halos.size();
                 FML::SumOverTasks(&nhalos);
                 if (FML::ThisTask == 0)

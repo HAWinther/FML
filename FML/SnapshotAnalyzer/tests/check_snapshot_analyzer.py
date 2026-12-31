@@ -378,7 +378,8 @@ def halo_matching_check(r, tasks):
                 (b[:-lost] == j).sum()]
         ok &= list(p[j, 2:7]) == want and abs(p[j, 7] - factor[j]) < 1e-6 and p[j, 8] < 1e-6
         ok &= abs(p[j, 11] - 1.05) < 1e-6 and 0.025 < p[j, 9] < 0.05
-    check(ok, 'halomatch: counts, pairs, mass ratios, distances and velocity bias are those put in')
+        ok &= abs(p[j, 12] - 1.05) < 1e-6 and p[j, 13] < 1e-6  # (the dispersions of cat are the velocities)
+    check(ok, 'halomatch: counts, pairs, ratios of mass and dispersion, distances and velocity bias are those put in')
     line = [x for x in res[tasks[0]].splitlines() if x.startswith('# Offset')][0]
     got = np.array(line.split('=')[1].split(), float)
     check(abs(got - offset).max() < 0.01, f'halomatch: the offset {got} is the one put in')
@@ -389,6 +390,39 @@ def halo_matching_check(r, tasks):
           'halomatch: abundance matching pairs the masses of equal rank')
     code, out = r.run('hm_so', {**base, 'halomatch_mass_definition': 'so', 'output_folder': 'hm_np1'}, 1)
     check(code not in (0, 'timeout') and 'no SO masses' in out, 'halomatch: so without SO masses stops with an error')
+
+    # halo_so_definition and halo_mass_ratio_table: M_100m = 1.25 M_200m x 10% scatter, ranked by it, times a ratio with
+    # ln = -0.1 at 1e12 and -0.4 at 1e14 (linear in log10 M, constant outside)
+    m100 = 1.25 * mass * np.exp(0.1 * rng.standard_normal(nh))
+    so = lambda m1, m2: np.column_stack([cat(mass, pos, vel), pos, vel, vel, np.zeros((nh, 2)),
+                                         *[c for m in (m1, m2) for c in (m, np.full(nh, 0.5), np.full(nh, 100))]])
+    names = 'np SO: truncated  overlap' + ''.join(f'  M_{d} (Msun/h)  R_{d} (Mpc/h)  N_{d}' for d in ('200m', '100m'))
+    np.savetxt(r.workdir / 'hm_so2.txt', so(mass, m100), fmt='%.12g', header='100m cleaned: of their M_200m\n' + names)
+    np.savetxt(r.workdir / 'hm_ratio.txt', [[12.0, -0.1, 50], [14.0, -0.4, 50]], header='ratio')
+    base = {**base, 'halo_catalogue': 'hm_so2.txt', 'halomatch_reference_catalogue': 'hm_so2.txt',
+            'halomatch_mass_definition': 'so', 'halomatch_remove_offset': False, 'halopofk': True, 'halopofk_nmesh': 16,
+            'halopofk_mass_definition': 'so', 'halopofk_number_density': [1e-4]}
+    est = m100 * np.exp(np.interp(np.log10(m100), [12, 14], [-0.1, -0.4]))
+    for name, keys, want in (('first', {}, mass), ('100m', {'halo_so_definition': '100m'}, m100),
+                             ('ratio', {'halo_so_definition': '100m', 'halo_mass_ratio_table': 'hm_ratio.txt'}, est)):
+        ok = True
+        for n in tasks:
+            code, out = r.run(f'hm_{name}', {**base, **keys, 'output_folder': f'hm_{name}'}, n)
+            ok = ok and code == 0
+            if ok:
+                q = table(r.workdir / f'hm_{name}' / 'halomatch_abundance_z0.000.txt')
+                p = table(r.workdir / f'hm_{name}' / 'halomatch_z0.000.txt')
+                n = q[:, 0].astype(int) - 1
+                ok = np.allclose(q[:, 2], np.sort(want)[::-1][n], rtol=1e-6) and np.allclose(q[:, 3], c[n], rtol=1e-6)
+                ok = ok and list(p[:, 4]) == [(want >= 10**x).sum() for x in edges[:2]]
+                # The sample of halopofk: its mass limit is the 100th mass
+                text = [x for x in (r.workdir / f'hm_{name}' / 'halopofk_z0.000.txt').read_text().splitlines() if 'Sample 0' in x][0]
+                ok = ok and abs(float(text.split('>=')[1].split()[0]) / np.sort(want)[-100] - 1) < 1e-5
+        check(ok, f'halo_so_definition and halo_mass_ratio_table: the masses of halomatch and halopofk ({name}) on {tasks} tasks')
+    code, out = r.run('hm_nodef', {**base, 'halo_so_definition': '500c', 'output_folder': 'hm_np1'}, 1)
+    check(code not in (0, 'timeout') and 'no SO definition [500c]' in out, 'halo_so_definition: one that is not there stops with an error')
+    code, out = r.run('hm_notab', {**base, 'halo_mass_ratio_table': 'none.txt', 'output_folder': 'hm_np1'}, 1)
+    check(code not in (0, 'timeout') and 'table of mass ratios' in out, 'halo_mass_ratio_table: a missing file stops with an error')
 
 
 def phase_pair_check(r, tasks):
@@ -565,6 +599,23 @@ def halo_statistics_check(r, tasks):
         # (the catalogue has 10 digits)
         check(all(np.allclose(a, b, rtol=1e-4, atol=1e-4 * np.abs(a).max()) for a, b in zip(*pair)) and
               pair[0][1][:, 3].max() > 200, 'halo statistics: the halos of fof and of its catalogue give the same')
+    # Two definitions, cleaned, M_100m from fof and from its catalogue, and the table of ratios
+    two = {**fof, 'fof_so_definitions': ['200m', '100m'], 'fof_so_clean_definitions': ['100m'], 'fof_so_mass_ratio': True,
+           'halo_so_definition': '100m'}
+    code1, out = r.run('hs_two', {**two, 'output_folder': 'hs_two'}, n)
+    code2, _ = r.run('hs_two_cat', {**two, 'fof': False, 'halo_catalogue': 'hs_two/halos_z0.000.txt', 'output_folder': 'hs_two_cat'}, n)
+    if check(code1 == 0 and code2 == 0, 'halo_so_definition: with fof = true, and from the catalogue it wrote'):
+        a, b = [table(r.workdir / d / 'halopofk_z0.000.txt') for d in ('hs_two', 'hs_two_cat')]
+        check(np.allclose(a, b, rtol=1e-4, atol=1e-4 * np.abs(a).max()), 'halo_so_definition: both give the same halopofk')
+        h = np.atleast_2d(np.loadtxt(r.workdir / 'hs_two' / 'halos_z0.000.txt'))
+        h = h[(h[:, 21] == 0) & (h[:, 22] > 0) & (h[:, 25] > 0)]
+        l, q = np.log10(h[:, 25]), np.log(h[:, 22] / h[:, 25])
+        i = np.floor(l / 0.2)
+        want = [(np.median(l[i == j]), np.median(q[i == j]), (i == j).sum()) for j in np.unique(i) if (i == j).sum() >= 20]
+        text = (r.workdir / 'hs_two' / 'so_mass_ratio_100m_z0.000.txt').read_text().splitlines()
+        got = [[float(x) for x in s.split()] for s in text if s[0] != '#']
+        check(len(got) == len(want) and np.allclose(got, want, rtol=1e-6, atol=1e-6) and h.size > 0,
+              f'fof_so_mass_ratio: the medians are those of the catalogue ({len(got)} bins)')
     code, out = r.run('hs_none', {**fof, 'fof': False, 'output_folder': 'hs_cat'}, n)
     check(code not in (0, 'timeout') and 'halo_catalogue' in out, 'halo statistics: without halos stops with an error')
     code, out = r.run('hs_dens', {**base, 'halopofk_number_density': [1.0], 'output_folder': 'hs_cat'}, n)

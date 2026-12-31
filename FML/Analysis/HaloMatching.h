@@ -15,7 +15,7 @@
 // Halos against those of a reference simulation with the same initial phases:
 //   - counts N(> M) of both;
 //   - pairs of halos that are each other's nearest neighbour within max_distance: ratio of the masses, distance and
-//     velocity difference in bins of the reference mass. The positions are those of the FoF halos or of the SO centers,
+//     velocity difference, and ratio of the velocity dispersions, in bins of the reference mass. The positions are those of the FoF halos or of the SO centers,
 //     according to the mass definition; the velocities those of the SO halos if there are any;
 //   - abundance matching: the mass of the reference at the same number of more massive halos, i.e. the calibration
 //     M -> M_ref(n(> M)).
@@ -88,6 +88,8 @@ namespace FML {
                 double rms_distance{0.0};      // Mpc/h
                 double rms_velocity{0.0};      // rms |v - v_ref| (km/s)
                 double velocity_bias{0.0};     // <v . v_ref> / <v_ref^2>
+                double median_sigma_ratio{0.0}; // Median of the ratio of the velocity dispersions
+                double sigma_scatter{0.0};      // Half the 16-84% range of its logarithm
             };
             std::vector<Bin> bins;
             std::vector<double> mass, mass_ref; // Sorted, heaviest first (for the abundance matching)
@@ -210,7 +212,7 @@ namespace FML {
                     bin.count += m >= lo and m < hi;
                     bin.count_above += m >= lo;
                 }
-                std::vector<double> ratio;
+                std::vector<double> ratio, sigma_ratio;
                 double r2 = 0.0, dv2 = 0.0, vv = 0.0, v2 = 0.0;
                 for (size_t j = 0; j < b.size(); j++) {
                     const double m = out.mass_ref[j];
@@ -220,6 +222,8 @@ namespace FML {
                     if (m < lo or m >= hi or i < 0 or to_b[i] != (long long int)j)
                         continue;
                     ratio.push_back(std::log(out.mass[i] / m));
+                    if (a[i].sigma > 0.0 and b[j].sigma > 0.0)
+                        sigma_ratio.push_back(std::log(a[i].sigma / b[j].sigma));
                     for (int c = 0; c < 3; c++) {
                         double d = std::fabs(a[i].center[c] - b[j].center[c]);
                         d = std::min(d, 1.0 - d) * context.boxsize;
@@ -231,14 +235,19 @@ namespace FML {
                 }
                 bin.pairs = (long long int)ratio.size();
                 if (bin.pairs > 0) {
-                    std::sort(ratio.begin(), ratio.end());
-                    auto quantile = [&](double q) {
-                        const double x = q * double(ratio.size() - 1);
-                        const size_t i = size_t(x);
-                        return i + 1 < ratio.size() ? ratio[i] + (x - double(i)) * (ratio[i + 1] - ratio[i]) : ratio[i];
+                    // Median of the ratio and half the 16-84% range of its logarithm
+                    auto summary = [](std::vector<double> & v) {
+                        std::sort(v.begin(), v.end());
+                        auto quantile = [&](double q) {
+                            const double x = q * double(v.size() - 1);
+                            const size_t i = size_t(x);
+                            return i + 1 < v.size() ? v[i] + (x - double(i)) * (v[i + 1] - v[i]) : v[i];
+                        };
+                        return std::make_pair(std::exp(quantile(0.5)), 0.5 * (quantile(0.84) - quantile(0.16)));
                     };
-                    bin.median_mass_ratio = std::exp(quantile(0.5));
-                    bin.scatter = 0.5 * (quantile(0.84) - quantile(0.16));
+                    std::tie(bin.median_mass_ratio, bin.scatter) = summary(ratio);
+                    if (not sigma_ratio.empty())
+                        std::tie(bin.median_sigma_ratio, bin.sigma_scatter) = summary(sigma_ratio);
                     bin.rms_distance = std::sqrt(r2 / double(bin.pairs));
                     bin.rms_velocity = std::sqrt(dv2 / double(bin.pairs));
                     bin.velocity_bias = v2 > 0.0 ? vv / v2 : 0.0;
@@ -256,11 +265,12 @@ namespace FML {
                 fp << "# Offset (subtracted, Mpc/h) = " << r.offset[0] << " " << r.offset[1] << " " << r.offset[2] << "\n";
                 fp << "#  log10M_lo  log10M_hi (reference mass, Msun/h)   N(bin)   N_ref(bin)   N(>lo)   N_ref(>lo)   "
                       "pairs   median M/M_ref   scatter of ln(M/M_ref)   rms distance (Mpc/h)   rms |v - v_ref| (km/s)   "
-                      "<v.v_ref>/<v_ref^2>\n";
+                      "<v.v_ref>/<v_ref^2>   median sigma/sigma_ref   scatter of ln(sigma/sigma_ref)\n";
                 for (const auto & b : r.bins) {
                     for (double x : {b.log10mass_lo, b.log10mass_hi, double(b.count), double(b.count_ref),
                                      double(b.count_above), double(b.count_above_ref), double(b.pairs),
-                                     b.median_mass_ratio, b.scatter, b.rms_distance, b.rms_velocity, b.velocity_bias})
+                                     b.median_mass_ratio, b.scatter, b.rms_distance, b.rms_velocity, b.velocity_bias,
+                                     b.median_sigma_ratio, b.sigma_scatter})
                         fp << std::setw(15) << x << " ";
                     fp << "\n";
                 }

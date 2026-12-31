@@ -5,6 +5,14 @@ The entries below are relative to upstream commit `f9f666a` (April 2026).
 
 ## [Unreleased]
 
+### `SnapshotAnalyzer`: clean SO masses of a low overdensity
+- `fof_so_clean_definitions`, e.g. `{"100m"}` with `fof_so_definitions = {"200m", "100m"}`: halos inside R_100m of a more
+  massive halo pick up its mass, which spoils a ranking by M_100m. They get the median M_100m of halos with the same M_200m
+  (`clean_so_masses` in `FML/Analysis/Halos.h`). Off by default.
+- `halo_so_definition` and `halo_mass_ratio_table`: `halopofk`, `haloprofile` and `halomatch` with another SO mass than the
+  first, e.g. M_100m, and its conversion with the median ratio measured in a converged run (`fof_so_mass_ratio = true`).
+- `halomatch`: also the median ratio of the velocity dispersions of the matched halos (two more columns).
+
 ### `SimulationCode`: the scale-dependent kick for BullFrog and PowerFrog
 - `timestep_scaledependent_kick = true` now also works with `timestep_method = BullFrog` and `PowerFrog`: the linear
   growth D(k, a) of f(R), massive neutrinos, ... is followed exactly at every k for any number of steps, and the

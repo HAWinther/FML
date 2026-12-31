@@ -32,8 +32,9 @@ namespace FML {
             double pos[3];     // Center of mass of the FoF halo, box units
             double center[3];  // SO center (FoF without SO), box units
             double vel[3];     // SO velocity (FoF without SO), km/s
+            double sigma;      // Velocity dispersion of one component, km/s: of the particles in the SO sphere (FoF without SO)
             double mass_fof;   // Msun/h
-            double mass_so;    // Msun/h (0 without SO)
+            double mass_so;    // Msun/h (0 without SO); of the definition in HaloMassChoice
             double radius;     // Box units: SO, or (without SO) that of 200 times the mean density for the FoF mass
             long long int np;  // Particles of the FoF halo
             long long int overlap;
@@ -60,10 +61,70 @@ namespace FML {
             }
         } // namespace detail
 
+        /// Which SO mass the statistics use (mass_so): that of a definition (empty: the first one), times the ratio
+        /// interpolated in a table of so_mass_ratio_table (empty: none; constant outside its range). E.g. "100m" and the
+        /// table of a converged run: an estimate of M_200m from the mass in a larger, better resolved sphere. The
+        /// centers, radii, velocities and overlap flags are always those of the first definition
+        struct HaloMassChoice {
+            std::string definition;
+            std::vector<std::array<double, 2>> table; // log10 of the mass of the definition (Msun/h), ln(ratio)
+
+            double mass(double m) const {
+                if (table.empty() or not(m > 0.0))
+                    return m;
+                const double x = std::log10(m);
+                size_t i = 0;
+                while (i < table.size() and table[i][0] <= x)
+                    i++;
+                double y = i == 0 ? table.front()[1] : table.back()[1];
+                if (i > 0 and i < table.size())
+                    y = table[i - 1][1] +
+                        (x - table[i - 1][0]) / (table[i][0] - table[i - 1][0]) * (table[i][1] - table[i - 1][1]);
+                return m * std::exp(y);
+            }
+        };
+
+        /// The choice for the keys halo_so_definition and halo_mass_ratio_table (a file so_mass_ratio_<def>_z<z>.txt).
+        /// Collective
+        inline HaloMassChoice read_halo_mass_choice(const std::string & definition, const std::string & filename) {
+            HaloMassChoice choice;
+            choice.definition = definition;
+            std::string error;
+            if (not filename.empty()) {
+                std::ifstream in(filename);
+                std::string line;
+                while (std::getline(in, line)) {
+                    if (line.empty() or line[0] == '#')
+                        continue;
+                    std::istringstream words(line);
+                    std::array<double, 2> row;
+                    if (not(words >> row[0] >> row[1]) or
+                        (not choice.table.empty() and not(row[0] > choice.table.back()[0]))) {
+                        choice.table.clear();
+                        break;
+                    }
+                    choice.table.push_back(row);
+                }
+                if (choice.table.empty())
+                    error = "Cannot read the table of mass ratios " + filename + " (log10 mass increasing, ln ratio)";
+            }
+            throw_if_any_task_failed(error, "Reading the mass ratios");
+            return choice;
+        }
+
         /// The halos of find_halos (physical units)
-        inline HaloPoints halo_points(const HaloCatalogue<3> & catalogue, const AnalysisContext & context) {
+        inline HaloPoints halo_points(const HaloCatalogue<3> & catalogue,
+                                      const AnalysisContext & context,
+                                      const HaloMassChoice & choice = {}) {
             HaloPoints out;
             out.has_so = not catalogue.so_definitions.empty();
+            size_t idef = 0;
+            if (not choice.definition.empty()) {
+                const auto & d = catalogue.so_definitions;
+                idef = size_t(std::find(d.begin(), d.end(), choice.definition) - d.begin());
+                if (idef == d.size())
+                    throw std::runtime_error("The halos have no SO definition [" + choice.definition + "]");
+            }
             const double mass_box = catalogue.particle_mass_msunh * double(catalogue.npart_total);
             for (const auto & h : catalogue.halos) {
                 HaloPoint p{};
@@ -71,9 +132,12 @@ namespace FML {
                     p.pos[c] = detail::wrap_unit(h.pos[c] / context.boxsize);
                     p.center[c] = out.has_so ? detail::wrap_unit(h.so_pos[c] / context.boxsize) : p.pos[c];
                     p.vel[c] = out.has_so ? h.so_vel[c] : h.vel[c];
+                    const double s = out.has_so ? h.so_vel_rms[c] : h.vel_rms[c];
+                    p.sigma += s * s / 3.0;
                 }
+                p.sigma = std::sqrt(p.sigma);
                 p.mass_fof = h.mass;
-                p.mass_so = out.has_so ? h.so_mass[0] : 0.0;
+                p.mass_so = out.has_so ? choice.mass(h.so_mass[idef]) : 0.0;
                 p.radius = out.has_so ? h.so_radius[0] / context.boxsize : detail::radius_200m(h.mass, mass_box);
                 p.np = h.np;
                 p.overlap = h.so_overlap;
@@ -84,7 +148,9 @@ namespace FML {
 
         /// The halos of an ascii catalogue of write_halo_catalogue_ascii, shared out over the tasks. Collective.
         /// Without SO masses the radius is that of 200 times the mean matter density of the cosmology
-        inline HaloPoints read_halo_points(const std::string & filename, const AnalysisContext & context) {
+        inline HaloPoints read_halo_points(const std::string & filename,
+                                           const AnalysisContext & context,
+                                           const HaloMassChoice & choice = {}) {
             HaloPoints out;
             std::string error;
             int has_so = 0;
@@ -94,7 +160,17 @@ namespace FML {
             std::string line;
             long long int row = 0;
             size_t ncol = 0;
+            // The column of the mass: the header has M_<def> (Msun/h) for each definition, three columns apart
+            size_t column = choice.definition.empty() ? 22 : 0;
             while (error.empty() and std::getline(in, line)) {
+                if (not line.empty() and line[0] == '#' and column == 0) {
+                    const auto here = line.find("  M_" + choice.definition + " (Msun/h)");
+                    if (here != std::string::npos) {
+                        column = 22;
+                        for (auto i = line.find("  M_"); i < here; i = line.find("  M_", i + 1))
+                            column += 3;
+                    }
+                }
                 if (line.empty() or line[0] == '#')
                     continue;
                 std::istringstream words(line);
@@ -117,10 +193,17 @@ namespace FML {
                     p.pos[c] = detail::wrap_unit(v[2 + c] / context.boxsize);
                     p.center[c] = has_so ? detail::wrap_unit(v[11 + c] / context.boxsize) : p.pos[c];
                     p.vel[c] = has_so ? v[14 + c] : v[5 + c];
+                    const double s = has_so ? v[17 + c] : v[8 + c];
+                    p.sigma += s * s / 3.0;
                 }
+                p.sigma = std::sqrt(p.sigma);
                 p.np = (long long int)v[0];
                 p.mass_fof = v[1];
-                p.mass_so = has_so ? v[22] : 0.0;
+                if (has_so and (column == 0 or column >= v.size())) {
+                    error = "The halo catalogue " + filename + " has no SO definition [" + choice.definition + "]";
+                    break;
+                }
+                p.mass_so = has_so ? choice.mass(v[column]) : 0.0;
                 p.radius = has_so ? v[23] / context.boxsize :
                                     detail::radius_200m(v[1], detail::mean_matter_mass(context));
                 p.overlap = has_so ? (long long int)v[21] : 0;

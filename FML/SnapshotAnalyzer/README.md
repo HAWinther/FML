@@ -273,6 +273,8 @@ fof_so_definitions = {} -- e.g. {"200m", "500c", "vir"}
 fof_count_npart = {} -- e.g. {50, 100}: also halo_counts_z<z>.txt, the number of halos with >= n particles
 
 halo_catalogue = "" -- halos_z<z>.txt for halopofk, haloprofile and halomatch; empty: the halos of fof = true
+halo_so_definition = "" -- the SO mass for the so options of these three: e.g. "100m" (in fof_so_definitions); empty: the first one
+halo_mass_ratio_table = "" -- so_mass_ratio_<def>_z<z>.txt of a converged run (fof_so_mass_ratio): multiply that mass by the ratio
 halomatch = false
 halomatch_reference_catalogue = "" -- halos_z<z>.txt of the reference
 halomatch_mass_definition = "fof" -- or so: the first SO definition, without overlapping halos
@@ -307,6 +309,8 @@ shotnoise_step = 2
 shotnoise_id_tile = 0 -- as compare_id_tile
 fof_so_nmin_center = 20
 fof_so_grow_radius_factor = 2.0 -- SO spheres grown to this x 1.5 R_200m(FoF mass), doubled while above Delta; 0: the whole buffer
+fof_so_clean_definitions = {} -- e.g. {"100m"} with fof_so_definitions = {"200m", "100m"}: a halo inside R_100m of a heavier one gets the typical M_100m for its M_200m (for ranking halos by M_100m, e.g. abundance matching)
+fof_so_mass_ratio = false -- write so_mass_ratio_<def>_z<z>.txt, the median M_first / M_<def>, for each other SO definition
 fof_relaxed = false -- relaxed FoF instead (then fof_linking_length and fof_nmin_per_halo are not used)
 fof_relaxed_mode = "fastpm" -- or "paper" (shorter linking lengths for the particles of rejected halos)
 fof_relaxed_l1 = 0.25 -- linking length of the smallest halos: l1 - a1 / (1 + z)
