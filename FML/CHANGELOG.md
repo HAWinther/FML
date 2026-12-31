@@ -5,6 +5,11 @@ The entries below are relative to upstream commit `f9f666a` (April 2026).
 
 ## [Unreleased]
 
+### Halos on the lightcone found at mid-step
+- `plc_halos_midstep = true` (new default) in `SimulationCode`: the lightcone halos are found with the particles in the middle of
+  the step, not at its start, where on average half a step of growth is missing (1-3% fewer halos with >= 20 particles, 3-8%
+  with >= 300, for 40 steps to z = 0). `plc_halos_midstep = false`: as before.
+
 ### Reading lightcone particles
 - `GadgetReader::set_periodic_wrap(false)`: read positions outside the box as they are, e.g. lightcones with replicas. By default
   the reader moves them by one box length: particles between one and two box lengths away were read at the wrong position without

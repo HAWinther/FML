@@ -21,8 +21,8 @@
 #             FoF on all of them (a halo can straddle a face of the box: the members at x ~ 1 of a halo at x ~ 0 in the
 #             octant were left out), on 1 and 2 tasks. Against FoF run afterwards on the particle lightcone (scipy,
 #             halos > 8 Mpc/h from the edges of the octant): the same number of halos per radial shell (to 5%), >= 97%
-#             of the halos with >= 50 particles matched within 2 Mpc/h and median mass ratio 1 to 3% (the halos are
-#             found at the start of the step they cross in; measured 0.99)
+#             of the halos with >= 50 particles matched within 2 Mpc/h and median mass ratio 1 to 0.5% (the halos are
+#             found in the middle of the step they cross in; measured 1.000; 0.99 at the start of the step)
 #  healpix  : (if compiled with USE_HEALPIX, needs healpy) the onion density maps of an octant (no replicas)
 #             compared with the full sky (replicas): delta = 0 outside the octant (pixel centers), zero mean and
 #             the same delta as the full sky map (up to the mean) inside, and the C_ell are those of the full sky
@@ -277,9 +277,9 @@ if "halos" in tests:
     big = num[A] >= 50
     found = np.isfinite(dist) & big
     ratio = a[j[found], 8] / num[A][found]
-    report(found.sum() / big.sum() >= 0.97 and abs(np.median(ratio) - 1) < 0.03,
+    report(found.sum() / big.sum() >= 0.97 and abs(np.median(ratio) - 1) < 0.005,
            f"halos: {found.sum()} of {big.sum()} halos with >= 50 particles of the particle lightcone matched within "
-           f"2 Mpc/h (>= 97%), median mass ratio {np.median(ratio):.3f} (1 to 3%)")
+           f"2 Mpc/h (>= 97%), median mass ratio {np.median(ratio):.3f} (1 to 0.5%)")
 
 if "healpix" in tests:
     features = subprocess.run(mpirun + [exe, "--features"], capture_output=True, text=True, env=env).stdout

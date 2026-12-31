@@ -1541,6 +1541,7 @@ namespace SIMCODE {
         double halos_linking_length{0.2};
         double halos_buffer_mpch{0.0};
         bool halos_shell_only{true};
+        bool halos_midstep{true};
 
         /// The parameters (see ParameterFields.h)
         template <class F>
@@ -1618,6 +1619,11 @@ namespace SIMCODE {
                                       "Link only the particles within plc_boundary_mpch (plus the largest "
                                       "displacement of the step) of the lightcone shell of the step (in any "
                                       "replica). false: all the particles every step (for tests; the same halos)");
+                    f.always_optional("plc_halos_midstep",
+                                      halos_midstep,
+                                      true,
+                                      "Find the lightcone halos in the middle of the step they cross in. false: at the "
+                                      "start of the step (the masses then lack half a step of growth on average)");
                 });
                 f.optional("plc_make_onion_density_maps",
                            make_onion_density_maps,

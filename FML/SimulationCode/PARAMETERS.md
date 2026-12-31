@@ -254,6 +254,7 @@ Parameters marked *optional* take the default value if they are not in the param
 | `plc_halos_linking_length` | double | `0.2` | lightcone = true and plc_halos = true | Linking length of the lightcone halos in units of the mean particle separation |
 | `plc_halos_buffer_mpch` | double | `0` | lightcone = true and plc_halos = true | FoF buffer region from neighbor tasks for the lightcone halos (Mpc/h; larger than the largest halo). 0: the larger of 3 Mpc/h and 10 linking lengths |
 | `plc_halos_shell_only` | bool | `true` | lightcone = true and plc_halos = true | Link only the particles within plc_boundary_mpch (plus the largest displacement of the step) of the lightcone shell of the step (in any replica). false: all the particles every step (for tests; the same halos) |
+| `plc_halos_midstep` | bool | `true` | lightcone = true and plc_halos = true | Find the lightcone halos in the middle of the step they cross in. false: at the start of the step (the masses then lack half a step of growth on average) |
 | `plc_make_onion_density_maps` | bool | `false` | lightcone = true | Make (Healpix) density maps delta(z, theta) |
 | `plc_nside` | int | `256` | lightcone = true and plc_make_onion_density_maps = true | Healpix nside of the maps (npix = 12 nside^2; at most 8192) |
 | `plc_da_maps` | double | `0.02` | lightcone = true and plc_make_onion_density_maps = true | Roughly the size of the bins in a for the maps |

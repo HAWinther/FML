@@ -135,6 +135,7 @@ class Lightcone {
     double halos_linking_length{0.2};
     double halos_buffer_mpch{0.0};
     bool halos_shell_only{true};
+    bool halos_midstep{true};
     double halos_shell_boundary_mpch{20.0};
     std::string halos_filename;
     size_t halos_total{0};
@@ -324,6 +325,7 @@ void Lightcone<NDIM, T, U>::set_parameters(const SIMCODE::SimulationParameters &
     halos_linking_length = plc.halos_linking_length;
     halos_buffer_mpch = plc.halos_buffer_mpch;
     halos_shell_only = plc.halos_shell_only;
+    halos_midstep = plc.halos_midstep;
     halos_shell_boundary_mpch = plc.boundary_mpch;
 
     // Only allocate for cb now
@@ -380,7 +382,8 @@ void Lightcone<NDIM, T, U>::init(std::vector<std::string> & particle_types) {
             fp << "# Friends-of-friends halos on the lightcone of " << simulation_name << " (linking length "
                << halos_linking_length << ", at least " << halos_nmin_per_halo
                << " particles). Each halo is recorded where its center of mass crosses the lightcone; the halo is "
-                  "found at the start of the step it crosses in\n";
+                  "found at "
+               << (halos_midstep ? "the middle" : "the start") << " of the step it crosses in\n";
             fp << "# Observer at (" << pos_observer[0] * boxsize;
             for (int idim = 1; idim < NDIM; idim++)
                 fp << ", " << pos_observer[idim] * boxsize;
@@ -907,7 +910,26 @@ void Lightcone<NDIM, T, U>::create_halo_lightcone(MPIParticles<T> & part,
         }
         fofpart.push_back(q);
     }
-    size_t nlinked = fofpart.size();
+    // Link the particles as they are in the middle of the step: the halos cross at all times during the step, so the
+    // growth that is missing (or in excess) cancels to first order. Found at the start of the step the masses lack half
+    // a step of growth on average. A particle can move to another task
+    const double fraction_fof = halos_midstep ? 0.5 : 0.0;
+    FML::PARTICLE::MPIParticles<HaloParticle> moved(part.get_domain());
+    if (halos_midstep) {
+        for (auto & q : fofpart)
+            for (int idim = 0; idim < NDIM; idim++) {
+                q.pos[idim] += fraction_fof * q.vel[idim] * delta_time_drift;
+                q.pos[idim] -= std::floor(q.pos[idim]);
+                if (q.pos[idim] >= 1.0)
+                    q.pos[idim] = 0.0;
+            }
+        moved.create(fofpart, fofpart.size() + fofpart.size() / 8 + 1000, FML::PARTICLE::Input::Local);
+        std::vector<HaloParticle>().swap(fofpart);
+        moved.communicate_particles();
+    }
+    HaloParticle * fofpart_ptr = halos_midstep ? moved.get_particles_ptr() : fofpart.data();
+    const size_t nfofpart = halos_midstep ? moved.get_npart() : fofpart.size();
+    size_t nlinked = nfofpart;
     FML::SumOverTasks(&nlinked);
     const double time_selected = MPI_Wtime_or_clock();
 
@@ -919,8 +941,8 @@ void Lightcone<NDIM, T, U>::create_halo_lightcone(MPIParticles<T> & part,
     FML::FOF::FoF_verbose = false;
     const double buffer = halos_buffer_mpch > 0.0 ? halos_buffer_mpch / boxsize
                                                   : std::max(3.0 / boxsize, 10.0 * halos_linking_length * mean_separation);
-    FML::FOF::FriendsOfFriends<HaloParticle, NDIM>(fofpart.data(),
-                                                   fofpart.size(),
+    FML::FOF::FriendsOfFriends<HaloParticle, NDIM>(fofpart_ptr,
+                                                   nfofpart,
                                                    halos_linking_length,
                                                    halos_nmin_per_halo,
                                                    true,
@@ -934,6 +956,7 @@ void Lightcone<NDIM, T, U>::create_halo_lightcone(MPIParticles<T> & part,
     FML::SumOverTasks(&ngroups);
     size_t nreaching = FML::FOF::FoF_number_of_groups_reaching_buffer_edge;
     std::vector<HaloParticle>().swap(fofpart);
+    moved.free();
 
     // The mass of a particle (Msun/h) and the velocity unit (code -> peculiar km/s)
     const double particle_mass_msunh = 3.0 * (cosmo->get_Omegab() + cosmo->get_OmegaCDM()) *
@@ -942,14 +965,20 @@ void Lightcone<NDIM, T, U>::create_halo_lightcone(MPIParticles<T> & part,
                                        cosmo->cb_mass_factor(apos);
     const double vel_norm = 100 * boxsize / avel;
 
+    // The scale factor the halos are found at
+    const double a_found = apos + fraction_fof * (apos_new - apos);
+
     // The crossings: the center of mass moves with the mean velocity of the particles
     constexpr int ncols = 2 * NDIM + 6;
     std::vector<double> rows;
     for (auto & g : groups) {
         Point pos_rel0, delta_pos;
         for (int idim = 0; idim < NDIM; idim++) {
-            pos_rel0[idim] = g.pos[idim] - pos_observer[idim];
             delta_pos[idim] = g.vel[idim] * delta_time_drift;
+            // The position at the start of the step (in the box)
+            double x = g.pos[idim] - fraction_fof * delta_pos[idim];
+            x -= std::floor(x);
+            pos_rel0[idim] = x - pos_observer[idim];
         }
         double sigma2 = 0.0;
         for (int idim = 0; idim < NDIM; idim++)
@@ -978,7 +1007,7 @@ void Lightcone<NDIM, T, U>::create_halo_lightcone(MPIParticles<T> & part,
             rows.push_back(double(g.np));
             rows.push_back(double(g.np) * particle_mass_msunh);
             rows.push_back(sigma_v);
-            rows.push_back(apos);
+            rows.push_back(a_found);
         }
     }
 
