@@ -375,6 +375,83 @@ double force_reflection_error(int Nmesh, const NBODY::ForceOptions & options, bo
     return maxerr / maxval;
 }
 
+/// The kick from the potential in one grid (KickParticlesFromPotential) against that from three force grids with the same
+/// gradient: finite differences (2, 4, 6 points) and the Fourier kernels discrete_2pt and discrete_4pt
+struct OneMeshParticle {
+    double x[3], v[3];
+    double * get_pos() { return x; }
+    double * get_vel() { return v; }
+    constexpr int get_ndim() const { return 3; }
+};
+void test_one_mesh_kick() {
+    const int Nmesh = 32, npart = 4000;
+    for (std::string method : {"NGP", "CIC", "TSC", "PCS", "PQS"}) {
+        const auto nextra = FML::INTERPOLATION::get_extra_slices(method);
+        double worst_fd = 0.0, worst_fourier = 0.0;
+        for (int order : {2, 4, 6})
+            for (bool deconvolve : {false, true}) {
+                NBODY::ForceOptions options;
+                options.deconvolve = deconvolve;
+                options.gradient_kernel =
+                    order == 2 ? NBODY::DISCRETE_TWO_POINT_GRADIENT : NBODY::DISCRETE_FOUR_POINT_GRADIENT;
+                // The same particles on any number of tasks, with some on the edges of cells and of the box
+                std::vector<OneMeshParticle> mine;
+                uint64_t state = 12345;
+                auto uniform = [&]() {
+                    state = state * 6364136223846793005ULL + 1442695040888963407ULL;
+                    return double(state >> 11) / double(1ULL << 53);
+                };
+                for (int i = 0; i < npart; i++) {
+                    OneMeshParticle q;
+                    for (int d = 0; d < 3; d++) {
+                        q.x[d] = i % 10 == 0 ? int(uniform() * Nmesh) / double(Nmesh) : uniform();
+                        q.v[d] = uniform();
+                    }
+                    mine.push_back(q);
+                }
+                auto make = [&](MPIParticles<OneMeshParticle> & part) {
+
+                    part.create(mine.data(), mine.size(), mine.size() + 10, FML::PARTICLE::Input::Replicated);
+                };
+                MPIParticles<OneMeshParticle> start, one, three, fourier;
+                make(start);
+                make(one);
+                make(three);
+                make(fourier);
+                FFTWGrid delta(Nmesh, nextra.first + order / 2, nextra.second + order / 2);
+                delta.fill_real_grid([&](std::array<double, 3> & x) -> FloatType { return noise(x, Nmesh); });
+                delta.fftw_r2c();
+                std::array<FFTWGrid, 3> force;
+                FFTWGrid potential;
+                NBODY::compute_potential_real_from_density_fourier<3>(delta, potential, 1.7, order / 2, options);
+                NBODY::compute_force_from_potential_real<3>(potential, force, method, order, options);
+                NBODY::KickParticles<3, OneMeshParticle>(force, three, 0.3, method, 0.9);
+                FFTWGrid delta_copy(Nmesh, nextra.first, nextra.second);
+                delta_copy.fill_real_grid([&](std::array<double, 3> & x) -> FloatType { return noise(x, Nmesh); });
+                delta_copy.fftw_r2c();
+                NBODY::compute_force_from_density_fourier<3>(delta_copy, force, method, 1.7, options);
+                NBODY::KickParticles<3, OneMeshParticle>(force, fourier, 0.3, method, 0.9);
+                NBODY::density_fourier_to_potential_real_in_place(delta, method, 1.7, options);
+                NBODY::KickParticlesFromPotential<OneMeshParticle>(delta, one, 0.3, method, order, 0.9);
+                double scale = 0.0, fd = 0.0, fk = 0.0;
+                for (size_t i = 0; i < one.get_npart(); i++)
+                    for (int d = 0; d < 3; d++) {
+                        scale = std::max(scale, std::fabs(three[i].v[d] - 0.9 * start[i].v[d]));
+                        fd = std::max(fd, std::fabs(one[i].v[d] - three[i].v[d]));
+                        fk = std::max(fk, std::fabs(one[i].v[d] - fourier[i].v[d]));
+                    }
+                FML::MaxOverTasks(&scale);
+                FML::MaxOverTasks(&fd);
+                FML::MaxOverTasks(&fk);
+                worst_fd = std::max(worst_fd, fd / scale);
+                if (order != 6)
+                    worst_fourier = std::max(worst_fourier, fk / scale);
+            }
+        check_local(worst_fd < FML::TESTS::grid_tol(1e-12, 2e-5) and worst_fourier < FML::TESTS::grid_tol(1e-12, 2e-5),
+                    "One-mesh kick = kick from three force grids, " + method + " (" + std::to_string(worst_fd) + ")");
+    }
+}
+
 int main(int argc, char ** argv) {
     std::string mode = argc > 1 ? argv[1] : "all";
     if (mode == "streamed_pgd") {
@@ -390,6 +467,7 @@ int main(int argc, char ** argv) {
     density.fftw_r2c();
 
     test_explicit_force_options();
+    test_one_mesh_kick();
 
     //=====================================================
     // Bad input: fewer extra slices than the stencil needs

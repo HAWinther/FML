@@ -349,6 +349,8 @@ class NBodySimulation {
     // Released before the analysis at the outputs, which needs the memory for other grids
     FFTWGrid<NDIM> pm_density_grid;
     std::array<FFTWGrid<NDIM>, NDIM> pm_force_grids;
+    bool force_one_mesh{false};          // The kick from the potential, in the density grid (no pm_force_grids)
+    int force_one_mesh_stencil_order{4}; // 2, 4 or 6
     // Other grids of the step kept between steps (the second CDM+baryon species, the neutrino particles, the lightcone
     // density), by name; freed with the PM grids
     std::map<std::string, FFTWGrid<NDIM>> pm_extra_grids;

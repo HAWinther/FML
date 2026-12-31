@@ -55,6 +55,27 @@ void NBodySimulation<NDIM, T>::read_parameters(const ParameterMap & param, const
                                      "Use force_gradient_kernel = fiducial");
     }
 
+    // The force from one mesh: the potential, with the finite differences at the particles
+    force_one_mesh = SIMCODE::get_parameter<bool>(param, "force_one_mesh");
+    if (force_one_mesh) {
+        force_one_mesh_stencil_order = SIMCODE::get_parameter<int>(param, "force_finite_difference_stencil_order");
+        if (not FML::NBODY::is_valid_finite_difference_stencil_order(force_one_mesh_stencil_order))
+            throw std::runtime_error("Parameterfile: force_finite_difference_stencil_order = " +
+                                     std::to_string(force_one_mesh_stencil_order) +
+                                     " is not implemented. Valid options are: 2 4 6");
+        const auto & f = params.force;
+        if (NDIM != 3 or grav->get_name() != "GR" or f.interlacing_order > 1 or f.density_method != "assignment" or
+            f.interpolation_method == "nufft" or (f.early_method != "" and f.early_method != "none") or
+            has_neutrino_particles() or cdm_fifth_force_separate() or
+            SIMCODE::get_parameter<bool>(param, "force_use_finite_difference_force") or
+            (f.gradient_kernel != "fiducial" and f.gradient_kernel != ""))
+            throw std::runtime_error(
+                "Parameterfile: force_one_mesh needs 3D, gravity_model = GR, force_density_method = assignment, no "
+                "force interlacing, no nufft, no force_early_method, no neutrino particles, no "
+                "force_use_finite_difference_force and force_gradient_kernel = fiducial (the gradient is the finite "
+                "difference of order force_finite_difference_stencil_order)");
+    }
+
     cola.enabled = params.simulation.use_cola;
     cola.scaledependent = params.simulation.use_scaledependent_cola;
     cola.LPT_order = params.simulation.cola_LPT_order;

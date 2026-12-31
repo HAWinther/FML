@@ -1184,6 +1184,169 @@ namespace FML {
             return max_result;
         }
 
+        //==============================================================================
+        /// The gradient of a real 3D grid (e.g. the potential) at the particle positions, without grids for the gradient:
+        /// the central difference with 2 HALF points (HALF = 1, 2, 3: 2-, 4-, 6-point) of the grid, interpolated with
+        /// the kernel of the given ORDER. The same as making the three grids with the finite differences first and
+        /// interpolating these, but both are done at once: along the direction of the derivative the weights are those of
+        /// the kernel convolved with the stencil. Calls apply(index, gradient) for each particle (box units, d/dx with
+        /// x in [0,1)) and returns the local maximum of what apply returns. The grid needs HALF more extra slices on both
+        /// sides than the kernel, and they must be filled (communicate_boundaries)
+        //==============================================================================
+        template <int ORDER, int HALF, class T, class Apply>
+        double interpolate_grid_gradient_to_particle_positions_apply(const FFTWGrid<3> & grid,
+                                                                     const T * part,
+                                                                     size_t NumPart,
+                                                                     Apply && apply) {
+            static_assert(HALF >= 1 and HALF <= 3, "Only the 2-, 4- and 6-point stencils are implemented");
+            const auto nextra = get_extra_slices_needed_by_order<ORDER>();
+            const int Nmesh = grid.get_nmesh();
+            const int Local_nx = int(grid.get_local_nx());
+            const int Local_x_start = int(grid.get_local_x_start());
+            assert_mpi(Nmesh > 0, "[interpolate_grid_gradient_to_particle_positions] The grid is not allocated\n");
+            assert_mpi(grid.get_n_extra_slices_left() >= nextra.first + HALF and
+                           grid.get_n_extra_slices_right() >= nextra.second + HALF,
+                       "[interpolate_grid_gradient_to_particle_positions] Too few extra slices\n");
+            assert_mpi(Nmesh >= ORDER + 2 * HALF and
+                           (FML::NTasks == 1 or
+                            Local_nx >= std::max(grid.get_n_extra_slices_left(), grid.get_n_extra_slices_right())),
+                       "[interpolate_grid_gradient_to_particle_positions] Fewer slices on a task than extra slices "
+                       "(use fewer tasks or a larger grid)\n");
+
+            // The coefficients of phi(i+m) - phi(i-m), in units of the cell
+            constexpr std::array<double, 3> stencil =
+                HALF == 1 ? std::array<double, 3>{0.5, 0.0, 0.0} :
+                            (HALF == 2 ? std::array<double, 3>{2.0 / 3.0, -1.0 / 12.0, 0.0} :
+                                         std::array<double, 3>{0.75, -0.15, 1.0 / 60.0});
+            constexpr int WIDTH = ORDER + 2 * HALF;
+            const FloatType * phi = const_cast<FFTWGrid<3> &>(grid).get_real_grid();
+            double max_result = 0.0;
+#ifdef USE_OMP
+#pragma omp parallel for reduction(max : max_result)
+#endif
+            for (size_t ind = 0; ind < NumPart; ind++) {
+                const auto * pos = FML::PARTICLE::GetPos(const_cast<T *>(part)[ind]);
+
+                // For each dimension: the cells the particle gets something from, their weight (0 for those only the
+                // derivative needs) and the weight of the derivative
+                std::array<std::array<double, WIDTH>, 3> w, dw;
+                std::array<std::array<int, WIDTH>, 3> cell;
+                for (int idim = 0; idim < 3; idim++) {
+                    double x = pos[idim] * Nmesh;
+                    int ix = int(x);
+                    if (idim == 0) {
+                        // (round-off at the edges of the slab, as in the interpolation of a grid)
+                        if (ix >= Local_x_start + Local_nx) {
+                            ix = Local_x_start + Local_nx - 1;
+                            if (FML::NTasks > 1)
+                                detail::check_cells_outside_local_domain(
+                                    x - (ix + 1), "[interpolate_grid_gradient_to_particle_positions]");
+                        }
+                        if (ix < Local_x_start) {
+                            ix = Local_x_start;
+                            if (FML::NTasks > 1)
+                                detail::check_cells_outside_local_domain(
+                                    ix - x, "[interpolate_grid_gradient_to_particle_positions]");
+                        }
+                    } else if (ix == Nmesh)
+                        ix = Nmesh - 1;
+                    x -= ix;
+                    if (idim == 0)
+                        ix -= Local_x_start;
+                    int first = ORDER % 2 == 0 ? -ORDER / 2 + 1 : -ORDER / 2;
+#ifndef CELLCENTERSHIFTED
+                    if (ORDER > 1 and ORDER % 2 == 1 and x > 0.5)
+                        first += 1;
+                    const double shift = 0.0;
+#else
+                    if (ORDER % 2 == 0)
+                        first = -ORDER / 2 + (x > 0.5 ? 1 : 0);
+                    const double shift = 0.5;
+#endif
+                    w[idim].fill(0.0);
+                    dw[idim].fill(0.0);
+                    for (int j = 0; j < ORDER; j++) {
+                        const double weight = ORDER == 1 ? 1.0 : kernel<ORDER>(std::fabs(-x + first + j + shift));
+                        w[idim][j + HALF] = weight;
+                        for (int m = 1; m <= HALF; m++) {
+                            dw[idim][j + HALF + m] += weight * stencil[m - 1];
+                            dw[idim][j + HALF - m] -= weight * stencil[m - 1];
+                        }
+                    }
+                    for (int j = 0; j < WIDTH; j++) {
+                        int icoord = ix + first + j - HALF;
+                        // Periodic in all but x (extra slices)
+                        if (idim > 0) {
+                            if (icoord >= Nmesh)
+                                icoord -= Nmesh;
+                            if (icoord < 0)
+                                icoord += Nmesh;
+                        }
+                        cell[idim][j] = icoord;
+                    }
+                }
+
+                // Sum over the rows along z: only those with a weight in x or in y
+                std::array<double, 3> gradient{0.0, 0.0, 0.0};
+                for (int i = 0; i < WIDTH; i++) {
+                    const bool inner_i = i >= HALF and i < HALF + ORDER;
+                    for (int j = inner_i ? 0 : HALF; j < (inner_i ? WIDTH : HALF + ORDER); j++) {
+                        const bool inner = inner_i and j >= HALF and j < HALF + ORDER;
+                        const auto * row = phi + grid.get_index_real({cell[0][i], cell[1][j], 0});
+                        double sum = 0.0;
+                        for (int k = HALF; k < HALF + ORDER; k++)
+                            sum += row[cell[2][k]] * w[2][k];
+                        gradient[0] += dw[0][i] * w[1][j] * sum;
+                        gradient[1] += w[0][i] * dw[1][j] * sum;
+                        if (inner) {
+                            double dsum = 0.0;
+                            for (int k = 0; k < WIDTH; k++)
+                                dsum += row[cell[2][k]] * dw[2][k];
+                            gradient[2] += w[0][i] * w[1][j] * dsum;
+                        }
+                    }
+                }
+                std::array<FloatType, 3> value;
+                for (int idim = 0; idim < 3; idim++)
+                    value[idim] = FloatType(gradient[idim] * Nmesh);
+                max_result = std::max(max_result, double(apply(ind, value)));
+            }
+            return max_result;
+        }
+
+        /// The same with the method by name (NGP, CIC, TSC, PCS, PQS) and the number of points of the stencil (2, 4, 6)
+        template <class T, class Apply>
+        double interpolate_grid_gradient_to_particle_positions_apply(const FFTWGrid<3> & grid,
+                                                                     const T * part,
+                                                                     size_t NumPart,
+                                                                     const std::string & interpolation_method,
+                                                                     int stencil_order,
+                                                                     Apply && apply) {
+            assert_mpi(is_known_interpolation_method(interpolation_method) and
+                           (stencil_order == 2 or stencil_order == 4 or stencil_order == 6),
+                       "[interpolate_grid_gradient_to_particle_positions] Unknown interpolation method or stencil\n");
+            const int order = interpolation_order_from_name(interpolation_method);
+            auto with_order = [&](auto order_tag) {
+                constexpr int ORDER = decltype(order_tag)::value;
+                if (stencil_order == 2)
+                    return interpolate_grid_gradient_to_particle_positions_apply<ORDER, 1, T>(
+                        grid, part, NumPart, apply);
+                if (stencil_order == 4)
+                    return interpolate_grid_gradient_to_particle_positions_apply<ORDER, 2, T>(
+                        grid, part, NumPart, apply);
+                return interpolate_grid_gradient_to_particle_positions_apply<ORDER, 3, T>(grid, part, NumPart, apply);
+            };
+            if (order == 1)
+                return with_order(std::integral_constant<int, 1>{});
+            if (order == 2)
+                return with_order(std::integral_constant<int, 2>{});
+            if (order == 3)
+                return with_order(std::integral_constant<int, 3>{});
+            if (order == 4)
+                return with_order(std::integral_constant<int, 4>{});
+            return with_order(std::integral_constant<int, 5>{});
+        }
+
         template <int N, class T>
         void interpolate_grid_vector_to_particle_positions(const std::array<FFTWGrid<N>, N> & grid,
                                                            const T * part,

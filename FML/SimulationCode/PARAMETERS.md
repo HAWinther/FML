@@ -228,6 +228,7 @@ Parameters marked *optional* take the default value if they are not in the param
 | `force_nbody_gauge_filename` | string | *required* | force_nbody_gauge = true and ic_type_of_input = camb | The table T_extra(k,z) (nbgauge_extra.txt from scripts/make_nbody_gauge_transfer.py) |
 | `force_use_finite_difference_force` | bool | `false` | always | Experimental: compute forces with finite differences of the potential |
 | `force_finite_difference_stencil_order` | int | `4` | always | Experimental: order of the finite difference stencil |
+| `force_one_mesh` | bool | `false` | always | One mesh and two Fourier transforms per step instead of four and four: the density mesh becomes the potential, and the finite differences (force_finite_difference_stencil_order: 2, 4 or 6 points) are taken at the particles. Order 4 gives the same force as force_gradient_kernel = discrete_4pt. 3D, gravity_model = GR, no force interlacing, no nufft, no neutrino particles |
 
 ## Lightcone
 

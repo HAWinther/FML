@@ -242,6 +242,13 @@ namespace SIMCODE {
             b.always_optional("force_finite_difference_stencil_order",
                               4,
                               "Experimental: order of the finite difference stencil");
+            b.always_optional("force_one_mesh",
+                              false,
+                              "One mesh and two Fourier transforms per step instead of four and four: the density mesh "
+                              "becomes the potential, and the finite differences (force_finite_difference_stencil_order: "
+                              "2, 4 or 6 points) are taken at the particles. Order 4 gives the same force as "
+                              "force_gradient_kernel = discrete_4pt. 3D, gravity_model = GR, no force interlacing, no nufft, "
+                              "no neutrino particles");
 
             b.section("Lightcone");
             LightconeSettings{}.fields(fields);

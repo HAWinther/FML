@@ -326,7 +326,12 @@ void NBodySimulation<NDIM, T>::step(const Step & s) {
         update_ide_masses(s.apos);
 
     // Force interlacing: average the force over copies of the particles shifted relative to the grid
-    const auto nleftright = FML::INTERPOLATION::get_extra_slices(force.density_assignment_method);
+    auto nleftright = FML::INTERPOLATION::get_extra_slices(force.density_assignment_method);
+    if (force_one_mesh) {
+        // (for the finite differences of the potential)
+        nleftright.first += force_one_mesh_stencil_order / 2;
+        nleftright.second += force_one_mesh_stencil_order / 2;
+    }
     if (force.interlacing_order > 1 and s.delta_time_kick != 0.0 and not sim.enforce_LPT_trajectories) {
         kick_with_interlaced_force(s);
         drift_and_lightcone(s);
@@ -359,16 +364,35 @@ void NBodySimulation<NDIM, T>::step(const Step & s) {
             scaledependent_kick->apply(density_grid_fourier, params.simulation.boxsize);
         apply_force_correction(density_grid_fourier, s.apos);
         timer.StartTiming("ComputeForce");
-        grav->compute_force(s.apos,
-                            grav->H0_hmpc * sim.boxsize,
-                            density_grid_fourier,
-                            force.density_assignment_method,
-                            force_real,
-                            force_options);
+        if constexpr (NDIM == 3)
+            if (force_one_mesh)
+                FML::NBODY::density_fourier_to_potential_real_in_place(
+                    density_grid_fourier,
+                    force.density_assignment_method,
+                    1.5 * cosmo->get_OmegaM() * cosmo->clustering_mass_factor(s.apos) * s.apos,
+                    force_options);
+        if (not force_one_mesh)
+            grav->compute_force(s.apos,
+                                grav->H0_hmpc * sim.boxsize,
+                                density_grid_fourier,
+                                force.density_assignment_method,
+                                force_real,
+                                force_options);
         timer.EndTiming("ComputeForce");
 
         timer.StartTiming("Kick");
-        if (force.interpolation_method == "nufft") {
+        if (force_one_mesh) {
+            if constexpr (NDIM == 3)
+                for_each_species([&](auto & particles, const SIMCODE::SpeciesInfo & info) {
+                    const Step & si = step_of(s, info);
+                    FML::NBODY::KickParticlesFromPotential(density_grid_fourier,
+                                                           particles,
+                                                           si.delta_time_kick,
+                                                           force.density_assignment_method,
+                                                           force_one_mesh_stencil_order,
+                                                           si.velocity_scale);
+                });
+        } else if (force.interpolation_method == "nufft") {
             // Exact evaluation of the Fourier series of the force at the particle positions (the force grids are
             // transformed once and used for all the species)
             for (int idim = 0; idim < NDIM; idim++)

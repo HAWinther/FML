@@ -798,6 +798,104 @@ namespace FML {
                 std::cout << "[Kick] Max delta_vel : " << max_dvel << "\n";
         }
 
+        //===================================================================================
+        /// @brief The density contrast in Fourier space -> the potential in real space, D^2 Phi = norm delta, in the same
+        /// grid. With the deconvolution and the lattice-calibrated factor of the options, as in
+        /// compute_force_from_density_fourier. For KickParticlesFromPotential
+        //===================================================================================
+        inline void density_fourier_to_potential_real_in_place(FFTWGrid<3> & grid,
+                                                               const std::string & density_assignment_method_used,
+                                                               double norm_poisson_equation,
+                                                               const ForceOptions & options) {
+            options.validate();
+            const int Nmesh = grid.get_nmesh();
+            const int nover2 = Nmesh / 2, nover2plus1 = Nmesh / 2 + 1;
+            const int Local_nx = int(grid.get_local_nx()), Local_x_start = int(grid.get_local_x_start());
+            const FML::INTERPOLATION::WindowFunctionTable<3> window_table(density_assignment_method_used, Nmesh);
+            if (options.lattice_greens)
+                options.lattice_greens->prepare(Local_x_start, Local_nx);
+#ifdef USE_OMP
+#pragma omp parallel for collapse(2)
+#endif
+            for (int islice = 0; islice < Local_nx; islice++) {
+                for (int iy = 0; iy < Nmesh; iy++) {
+                    const int ix = islice + Local_x_start;
+                    std::array<int, 3> n{ix <= nover2 ? ix : ix - Nmesh, iy <= nover2 ? iy : iy - Nmesh, 0};
+                    std::array<double, 3> kvec{2.0 * M_PI * n[0], 2.0 * M_PI * n[1], 0.0};
+                    size_t index = (size_t(islice) * Nmesh + iy) * nover2plus1;
+                    for (int iz = 0; iz < nover2plus1; iz++, index++) {
+                        n[2] = iz;
+                        kvec[2] = 2.0 * M_PI * iz;
+                        const double kmag2 = kvec[0] * kvec[0] + kvec[1] * kvec[1] + kvec[2] * kvec[2];
+                        if (kmag2 == 0.0) {
+                            grid.set_fourier_from_index(index, 0.0);
+                            continue;
+                        }
+                        double factor = norm_poisson_equation;
+                        if (options.laplace_kernel == CONTINUOUS_GREENS_FUNCTION)
+                            factor *= -1.0 / kmag2;
+                        else
+                            factor *= greens_function_laplace_operator_fourier<3>(
+                                kmag2, kvec, Nmesh, options.laplace_kernel);
+                        if (options.lattice_greens)
+                            factor *= options.lattice_greens->correction(n);
+                        if (options.deconvolve)
+                            for (int i = 0; i < options.deconvolve_window_power; i++)
+                                factor /= window_table(kvec);
+                        grid.set_fourier_from_index(
+                            index, grid.get_fourier_from_index(index) * FML::GRID::FloatType(factor));
+                    }
+                }
+            }
+            grid.fftw_c2r();
+        }
+
+        //===================================================================================
+        /// @brief As KickParticles (v -> velocity_scale v - D Phi delta_time), but from the potential in real space and not
+        /// from three force grids: the finite differences of the potential are taken at the particles
+        /// (interpolate_grid_gradient_to_particle_positions_apply). The force is the same as that of
+        /// compute_force_from_potential_real, or of compute_force_from_density_fourier with the gradient kernel
+        /// discrete_2pt or discrete_4pt. With density_fourier_to_potential_real_in_place a step then needs one grid and
+        /// two Fourier transforms, and not four and four
+        ///
+        /// @param[in] potential_real The potential, with stencil_order/2 more extra slices on both sides than the
+        /// interpolation method needs
+        /// @param[in] stencil_order 2, 4 or 6
+        //===================================================================================
+        template <class T>
+        void KickParticlesFromPotential(FFTWGrid<3> & potential_real,
+                                        MPIParticles<T> & part,
+                                        double delta_time,
+                                        const std::string & interpolation_method,
+                                        int stencil_order,
+                                        double velocity_scale = 1.0) {
+            auto * p = part.get_particles_ptr();
+            if (delta_time == 0.0)
+                return ScaleVelocities<3, T>(p, part.get_npart(), velocity_scale);
+            potential_real.communicate_boundaries();
+            double max_dvel = FML::INTERPOLATION::interpolate_grid_gradient_to_particle_positions_apply<T>(
+                potential_real,
+                p,
+                part.get_npart(),
+                interpolation_method,
+                stencil_order,
+                [&](size_t index, const std::array<FML::GRID::FloatType, 3> & force) {
+                    auto * vel = FML::PARTICLE::GetVel(p[index]);
+                    double max_change = 0.0;
+                    for (int idim = 0; idim < 3; idim++) {
+                        const double dvel = -force[idim] * delta_time;
+                        max_change = std::max(max_change, std::abs(dvel));
+                        if (velocity_scale != 1.0)
+                            vel[idim] *= velocity_scale;
+                        vel[idim] += dvel;
+                    }
+                    return max_change;
+                });
+            FML::MaxOverTasks(&max_dvel);
+            if (FML::ThisTask == 0)
+                std::cout << "[Kick] Max delta_vel : " << max_dvel << "\n";
+        }
+
         /// Options of the LPT fields of NBodyInitialConditions
         struct LPTInitialConditionsOptions {
             /// Dealiasing of the nonlinear (2LPT, 3LPT) sources: Padding computes them on a 3N/2 (2LPT) or 2N (3LPT)
