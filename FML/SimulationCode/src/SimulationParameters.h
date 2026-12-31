@@ -11,6 +11,7 @@
 #include "ParameterDefaults.h"
 #include "ParameterFields.h"
 #include <FML/Analysis/Images.h>
+#include <FML/Analysis/VelocityKickSettings.h>
 #include <FML/Global/Global.h>
 #include <FML/Interpolation/ParticleGridInterpolation.h>
 #include <FML/ParameterMap/ParameterMap.h>
@@ -1186,6 +1187,95 @@ namespace SIMCODE {
         }
     };
 
+    struct PGDSettings {
+        bool enabled;                          // Apply PGD to a copy of the particles at every output
+        double alpha;                          // alpha at a = 1 (norm 1.5 OmegaM); 0: calibrated (alpha0_of_Delta)
+        double alpha_a_power;                  // alpha(a) = alpha a^alpha_a_power
+        double klowpass;                       // k_l (h/Mpc) of the filter exp(-k_l^2/k^2)
+        double khighpass;                      // k_s (h/Mpc) of the filter exp(-k^4/k_s^4); 0: 6 / Delta
+        int nmesh;                             // The grid of the PGD force; 0: 2 particle_Npart_1D
+        std::string density_assignment_method; // Density assignment for the PGD force (NGP, CIC, ...)
+
+        /// The calibrated alpha at a = 1 for a mean particle separation Delta (Mpc/h): fitted against EuclidEmulator2
+        /// at Delta = 0.977 and 1.953 Mpc/h (runs/pgd) with alpha_a_power = -1.25, k_l = 1.5 h/Mpc, k_s = 6 / Delta
+        static double alpha0_of_Delta(double Delta) { return 0.0044 * std::pow(Delta / 0.977, 2.69); }
+        /// alpha at the scale factor a for a mean particle separation Delta (Mpc/h)
+        double alpha_of_a(double a, double Delta) const {
+            return (alpha > 0.0 ? alpha : alpha0_of_Delta(Delta)) * std::pow(a, alpha_a_power);
+        }
+
+        /// The parameters (see ParameterFields.h)
+        template <class F>
+        void fields(F && f) {
+            f.optional("pgd",
+                       enabled,
+                       false,
+                       "Potential gradient descent (Dai, Feng & Seljak 2018) at every output, on a copy of the "
+                       "particles: P(k) of the displaced particles in pofk_pgd_z<z>.txt (with pofk = true, the same "
+                       "settings) and their snapshot gadget_pgd_z<z> (with output_particles = true). The halos and the "
+                       "other outputs use the particles without PGD");
+            f.if_true("pgd", [&]() {
+                f.optional("pgd_alpha",
+                           alpha,
+                           0.0,
+                           "The strength alpha at z = 0 (the normalisation 1.5 OmegaM of the paper); 0: calibrated "
+                           "against EuclidEmulator2 for COLA with a 2x CIC force grid and 40 steps (runs/pgd): "
+                           "0.0044 (Delta / 0.977 Mpc/h)^2.69 with Delta the mean particle separation, fitted at "
+                           "Delta = 1 and 2 Mpc/h (rms of P/P_EE2 - 1 up to k_Ny 1.1-2.7% at z <= 1). The paper's "
+                           "fitting formula is for Delta <= 1 Mpc/h and FastPM",
+                           check::non_negative());
+                f.optional("pgd_alpha_a_power",
+                           alpha_a_power,
+                           -1.25,
+                           "alpha(a) = pgd_alpha a^pgd_alpha_a_power (-1.25: fitted with the calibrated pgd_alpha)");
+                f.optional("pgd_klowpass",
+                           klowpass,
+                           1.5,
+                           "k_l (h/Mpc) of the filter exp(-k_l^2/k^2) that removes the large scales",
+                           check::positive());
+                f.optional("pgd_khighpass",
+                           khighpass,
+                           0.0,
+                           "k_s (h/Mpc) of the filter exp(-k^4/k_s^4) that removes the small scales; 0: 6 / Delta with "
+                           "Delta the mean particle separation in Mpc/h (fitted: 6 at 1 Mpc/h, 3 at 2 Mpc/h)",
+                           check::non_negative());
+                f.optional("pgd_nmesh",
+                           nmesh,
+                           0,
+                           "Grid size of the PGD force; 0: 2 particle_Npart_1D (as fitted)",
+                           check::non_negative());
+                f.optional("pgd_density_assignment_method",
+                           density_assignment_method,
+                           "CIC",
+                           "Density assignment method of the PGD force",
+                           choices::assignment_methods);
+            });
+        }
+    };
+
+    struct VelocityKickSettings {
+        bool enabled;                             // Correct the velocities of a copy of the particles at every output
+        FML::ANALYSIS::VelocityKickSettings kick; // velocity_kick_<name>
+
+        /// The parameters (see ParameterFields.h): as in FML/Analysis/VelocityKickSettings.h (also SnapshotAnalyzer)
+        template <class F>
+        void fields(F && f) {
+            f.always_optional("velocity_kick",
+                              enabled,
+                              false,
+                              "Velocity correction of PM halos (FML/Analysis/VelocityKick.h) at every output, on a copy of "
+                              "the particles and after pgd: P(k), P_ell(k) and snapshot of the copy (pofk_kick_z<z>.txt, "
+                              "pofk_multipole_kick_z<z>.txt, gadget_kick_z<z>; with the settings of pofk, pofk_multipole "
+                              "and output_particles). Needs fof = true, whose halo definition is used");
+            f.if_true("velocity_kick", [&]() {
+                kick.parameters([&](const char * name, auto & value, const auto & default_value, const char * text) {
+                    f.always_optional(
+                        std::string(FML::ANALYSIS::VelocityKickSettings::prefix) + name, value, default_value, text);
+                });
+            });
+        }
+    };
+
     struct ImagesSettings {
         bool enabled;                       // Draw images of fields at every output
         FML::ANALYSIS::ImageSettings image; // Which fields, the grid, the slab and the colours (images_<name>)
@@ -1564,6 +1654,8 @@ namespace SIMCODE {
         PofkSettings pofk;
         PofkMultipoleSettings pofk_multipole;
         BispectrumSettings bispectrum;
+        PGDSettings pgd;
+        VelocityKickSettings velocity_kick;
         ImagesSettings images;
         HybridBiasSettings hybridbias;
         OutputSettings output;
@@ -1599,6 +1691,8 @@ namespace SIMCODE {
             pofk.fields(f);
             pofk_multipole.fields(f);
             bispectrum.fields(f);
+            pgd.fields(f);
+            velocity_kick.fields(f);
             hybridbias.fields(f);
             images.fields(f);
             output.fields(f);
@@ -1707,6 +1801,17 @@ namespace SIMCODE {
                 simulation.use_cola = simulation.use_scaledependent_cola = false;
                 if (FML::ThisTask == 0)
                     std::cout << "NB: simulation_cola_LPT_order < 1 so turning off COLA\n";
+            }
+            if (velocity_kick.enabled) {
+                try {
+                    velocity_kick.kick.validate();
+                } catch (const std::exception & e) {
+                    fail(e.what());
+                }
+                if (velocity_kick.kick.measure())
+                    fail("velocity_kick_mode = measure is for SnapshotAnalyzer");
+                if (not fof.enabled)
+                    fail("velocity_kick needs fof = true (its halo definition)");
             }
             if (fof.enabled) {
                 if (fof.output_fileformat != "ascii" and fof.output_fileformat != "HDF5")
@@ -1999,6 +2104,14 @@ namespace SIMCODE {
             {"`lightcone = false`", true, true, [](P p) { return not p.lightcone.enabled; }},
             {"`pofk_multipole = false`", true, true, [](P p) { return not p.pofk_multipole.enabled; }},
             {"`bispectrum = false`", true, true, [](P p) { return not p.bispectrum.enabled; }},
+            {"`pgd = false` (PGD is applied to one set of particles)",
+             true,
+             true,
+             [](P p) { return not p.pgd.enabled; }},
+            {"`velocity_kick = false` (applied to one set of particles)",
+             true,
+             true,
+             [](P p) { return not p.velocity_kick.enabled; }},
             {"`hybridbias = false`", true, false, [](P p) { return not p.hybridbias.enabled; }},
         };
     }

@@ -362,6 +362,35 @@ Parameters marked *optional* take the default value if they are not in the param
 | `bispectrum_subtract_shotnoise` | bool | `false` | bispectrum = true | Subtract shot-noise |
 | `bispectrum_shell_overlap_weights` | bool | `false` | bispectrum = true | Weight the Fourier cells by their volume overlap with the k-shells (continuous shells, as in CONCEPT) instead of 0/1 from the cell centre |
 
+## Potential gradient descent (PGD)
+
+| Parameter | Type | Default | Used when | Description |
+|---|---|---|---|---|
+| `pgd` | bool | `false` | always | Potential gradient descent (Dai, Feng & Seljak 2018) at every output, on a copy of the particles: P(k) of the displaced particles in pofk_pgd_z<z>.txt (with pofk = true, the same settings) and their snapshot gadget_pgd_z<z> (with output_particles = true). The halos and the other outputs use the particles without PGD |
+| `pgd_alpha` | double | `0` | pgd = true | The strength alpha at z = 0 (the normalisation 1.5 OmegaM of the paper); 0: calibrated against EuclidEmulator2 for COLA with a 2x CIC force grid and 40 steps (runs/pgd): 0.0044 (Delta / 0.977 Mpc/h)^2.69 with Delta the mean particle separation, fitted at Delta = 1 and 2 Mpc/h (rms of P/P_EE2 - 1 up to k_Ny 1.1-2.7% at z <= 1). The paper's fitting formula is for Delta <= 1 Mpc/h and FastPM |
+| `pgd_alpha_a_power` | double | `-1.25` | pgd = true | alpha(a) = pgd_alpha a^pgd_alpha_a_power (-1.25: fitted with the calibrated pgd_alpha) |
+| `pgd_klowpass` | double | `1.5` | pgd = true | k_l (h/Mpc) of the filter exp(-k_l^2/k^2) that removes the large scales |
+| `pgd_khighpass` | double | `0` | pgd = true | k_s (h/Mpc) of the filter exp(-k^4/k_s^4) that removes the small scales; 0: 6 / Delta with Delta the mean particle separation in Mpc/h (fitted: 6 at 1 Mpc/h, 3 at 2 Mpc/h) |
+| `pgd_nmesh` | int | `0` | pgd = true | Grid size of the PGD force; 0: 2 particle_Npart_1D (as fitted) |
+| `pgd_density_assignment_method` | string | `"CIC"` | pgd = true | Density assignment method of the PGD force. Options: `NGP`, `CIC`, `TSC`, `PCS`, `PQS` |
+
+## Velocity correction
+
+| Parameter | Type | Default | Used when | Description |
+|---|---|---|---|---|
+| `velocity_kick` | bool | `false` | always | Velocity correction of PM halos (FML/Analysis/VelocityKick.h) at every output, on a copy of the particles and after pgd: P(k), P_ell(k) and snapshot of the copy (pofk_kick_z<z>.txt, pofk_multipole_kick_z<z>.txt, gadget_kick_z<z>; with the settings of pofk, pofk_multipole and output_particles). Needs fof = true, whose halo definition is used |
+| `velocity_kick_mode` | string | `"apply"` | velocity_kick = true | apply: change the velocities with the table; measure: write the table of this (converged) simulation |
+| `velocity_kick_table` | string | `""` | velocity_kick = true | The table to use (mode = apply), from mode = measure; <z> in the name is replaced by the redshift, e.g. velocity_kick_table_z<z>.txt |
+| `velocity_kick_nparticle_edges` | double list | `{20, 50, 100, 300, 1000, 2000, 4000, 8000, 16000, 32000, 64000}` | velocity_kick = true | mode = measure: edges of the bins in the number of particles of the halo; the last bin is open |
+| `velocity_kick_min_halos` | int | `10` | velocity_kick = true | Bins of the table with fewer halos use the next smaller bin (mode = apply) |
+| `velocity_kick_max_sigma_ratio` | double | `2` | velocity_kick = true | Leave halos with a larger dispersion than this times the expected one (unbound groups) out of the mean profiles; 0: use all |
+| `velocity_kick_correlation_length` | double | `0.1` | velocity_kick = true | Correlation length of the random velocities in a halo in units of R200m; 0: independent particles |
+| `velocity_kick_field` | bool | `true` | velocity_kick = true | Also change the velocities of the particles outside halos |
+| `velocity_kick_field_nmesh` | int | `0` | velocity_kick = true | Grid for the local density and mean velocity of the field; 0: one cell per particle |
+| `velocity_kick_thin` | int | `1` | velocity_kick = true | mode = measure: use only every thin-th particle of the initial lattice in each direction (from the IDs), to get the table for a simulation with thin times the mean particle separation |
+| `velocity_kick_seed` | int | `1234` | velocity_kick = true | Seed of the random velocities |
+| `velocity_kick_sigma8` | double | `0` | velocity_kick = true | sigma8 at z = 0 of this simulation: stored in the table, and used to scale the table to this cosmology. 0: the field part of the table is not scaled (SimulationCode: from the initial power spectrum) |
+
 ## Hybrid bias spectra
 
 | Parameter | Type | Default | Used when | Description |
@@ -422,4 +451,6 @@ Not everything is implemented yet for CDM and baryons as separate particles (`pa
 | `lightcone = false` | yes | yes |
 | `pofk_multipole = false` | yes | yes |
 | `bispectrum = false` | yes | yes |
+| `pgd = false` (PGD is applied to one set of particles) | yes | yes |
+| `velocity_kick = false` (applied to one set of particles) | yes | yes |
 | `hybridbias = false` | yes |  |

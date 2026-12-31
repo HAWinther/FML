@@ -724,6 +724,9 @@ void NBodySimulation<NDIM, T>::analyze_and_output(int ioutput, double redshift) 
          params.pofk_multipole.enabled,
          [&]() { compute_power_spectrum_multipoles(*this, redshift, snapshot_folder); }},
         {"FOF", params.fof.enabled, [&]() { compute_fof_halos(*this, redshift, snapshot_folder); }},
+        // after the halos, which use the particles without PGD (PGD works on a copy)
+        {"PGD", params.pgd.enabled, [&]() { compute_pgd_output(*this, redshift, snapshot_folder); }},
+        {"Velocity kick", params.velocity_kick.enabled, [&]() { compute_velocity_kick_output(*this, redshift, snapshot_folder); }},
         {"Bispectrum", params.bispectrum.enabled, [&]() { compute_bispectrum(*this, redshift, snapshot_folder); }},
         {"Images", params.images.enabled, [&]() { output_images(*this, redshift, snapshot_folder); }},
         {"Hybrid bias spectra",

@@ -12,6 +12,8 @@
 #include <FML/Analysis/CosmicWeb.h>
 #include <FML/Analysis/DTFE.h>
 #include <FML/Analysis/BulkVelocities.h>
+#include <FML/Analysis/PGDCorrection.h>
+#include <FML/Analysis/VelocityKick.h>
 #include <FML/Analysis/GalaxyMocks.h>
 #include <FML/Analysis/HaloMatching.h>
 #include <FML/Analysis/HaloStatistics.h>
@@ -181,6 +183,10 @@ namespace FML {
             bool pofk{true};
             FML::ANALYSIS::PowerSpectrumSettings pofk_settings;
             bool pofk_multipole{false};
+            bool pgd{false};           // Changes the particles before all analyses
+            FML::ANALYSIS::PGDSettings pgd_settings;
+            bool velocity_kick{false}; // Uses the settings of fof. mode = apply: changes the velocities before all analyses
+            FML::ANALYSIS::VelocityKickSettings velocity_kick_settings;
             bool bulkvelocity{false}; // Uses the settings of pofk_multipole and fof
             FML::ANALYSIS::BulkVelocitySettings bulkvelocity_settings;
             FML::ANALYSIS::PowerSpectrumMultipoleSettings pofk_multipole_settings;
@@ -251,6 +257,10 @@ namespace FML {
                 r.read(pofk_settings);
                 get("pofk_multipole", pofk_multipole);
                 r.read(pofk_multipole_settings);
+                get("pgd", pgd);
+                r.read(pgd_settings);
+                get("velocity_kick", velocity_kick);
+                r.read(velocity_kick_settings);
                 get("bulkvelocity", bulkvelocity);
                 r.read(bulkvelocity_settings);
                 get("bispectrum", bispectrum);
@@ -324,11 +334,11 @@ namespace FML {
                     throw std::runtime_error("particle_allocation_factor must be >= 1");
                 if (not(cosmology_Omega_r >= 0.0))
                     throw std::runtime_error("cosmology_Omega_r must be >= 0");
-                if (not pofk and not pofk_multipole and not bulkvelocity and not bispectrum and not compare and not hybridbias and
+                if (not velocity_kick and not pofk and not pofk_multipole and not bulkvelocity and not bispectrum and not compare and not hybridbias and
                     not cosmicweb and not minkowski and not fof and not voids and not spherical_voids and not zobov_voids and not dtfe and
                     not baryonification and not images and not halopofk and not haloprofile and not shotnoise and
                     not newtonian_gauge and not halomatch and not hod and not phasepair)
-                    throw std::runtime_error("Enable at least one analysis: pofk, pofk_multipole, bulkvelocity, bispectrum, compare, "
+                    throw std::runtime_error("Enable at least one analysis: velocity_kick, pofk, pofk_multipole, bulkvelocity, bispectrum, compare, "
                                              "hybridbias, cosmicweb, minkowski, fof, baryonification, voids, "
                                              "spherical_voids, zobov_voids, dtfe, images, halopofk, haloprofile, "
                                              "halomatch, hod, phasepair, shotnoise or newtonian_gauge");
@@ -336,6 +346,12 @@ namespace FML {
                     pofk_settings.validate();
                 if (pofk_multipole or bulkvelocity)
                     pofk_multipole_settings.validate();
+                if (pgd)
+                    pgd_settings.validate();
+                if (velocity_kick) {
+                    velocity_kick_settings.validate();
+                    fof_settings.validate();
+                }
                 if (bulkvelocity) {
                     bulkvelocity_settings.validate();
                     fof_settings.validate();
@@ -412,6 +428,10 @@ namespace FML {
 
                 if (options.compare and options.compare_settings.use_reference_velocities)
                     take_reference_velocities();
+                if (options.pgd)
+                    ANALYSIS::apply_pgd(mpiparticles, options.pgd_settings, context);
+                if (options.velocity_kick)
+                    velocity_kick();
                 if (options.pofk)
                     measure_pofk();
                 if (options.pofk_multipole)
@@ -874,6 +894,37 @@ namespace FML {
                                                       "# Minkowski functionals of " + options.snapshot_input + "\n");
                 if (FML::ThisTask == 0)
                     std::cout << "Minkowski functionals written: " << filename << "\n";
+            }
+
+            /// The velocity correction of PM simulations, or its table (FML/Analysis/VelocityKick.h)
+            void velocity_kick() {
+                const auto & s = options.velocity_kick_settings;
+                auto * part = mpiparticles.get_particles_ptr();
+                const size_t npart = mpiparticles.get_npart();
+                auto id_of = [&](size_t i) { return part[i].get_id(); };
+                const std::string source = "# " + options.snapshot_input + (options.pgd ? " (with PGD)" : "");
+                if (s.measure()) {
+                    const auto table = ANALYSIS::measure_velocity_kick_table(part, npart, id_of, s, options.fof_settings,
+                                                                             context, options.particle_allocation_factor);
+                    const auto filename = output_path("velocity_kick_table_z" + redshift_label() + ".txt");
+                    table.write(filename, source + "\n");
+                    if (FML::ThisTask == 0)
+                        std::cout << "Velocity dispersions for velocity_kick written: " << filename << "\n";
+                    return;
+                }
+                const auto r = ANALYSIS::apply_velocity_kick(part, npart, id_of, s, options.fof_settings, context,
+                                                             options.particle_allocation_factor);
+                r.before.write(output_path("velocity_kick_before_z" + redshift_label() + ".txt"),
+                               source + ", before the velocity kick\n");
+                r.after.write(output_path("velocity_kick_after_z" + redshift_label() + ".txt"),
+                              source + ", after the velocity kick with " + s.table + "\n");
+                if (FML::ThisTask == 0) {
+                    std::cout << "Velocity kick: " << r.nhalo << " halos with " << 100.0 * r.fraction_in_halos
+                              << "% of the particles; factors on the dispersion^2 of the table for the cosmology: halos "
+                              << r.halo_scaling << ", field " << r.field_scaling << "\n";
+                    for (const auto & w : r.warnings)
+                        std::cout << "WARNING: velocity_kick: " << w << "\n";
+                }
             }
 
             /// P_ell with the velocities of the halos or a smoothed velocity field (FML/Analysis/BulkVelocities.h)

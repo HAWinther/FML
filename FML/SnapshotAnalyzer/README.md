@@ -188,6 +188,19 @@ pofk_multipole_ellmax = 4 -- even; P_0, P_2, ..., P_ellmax
 pofk_multipole_density_assignment_method = "CIC"
 pofk_multipole_nbins = 0
 pofk_multipole_log_binning = false
+pgd = false -- potential gradient descent of the particles before all analyses, with the parameters pgd_* of SimulationCode (FML/Analysis/PGDCorrection.h)
+velocity_kick = false -- velocity correction of PM halos before all analyses (after pgd), with the halos of the fof_ settings (FML/Analysis/VelocityKick.h):
+velocity_kick_mode = "apply" -- or "measure": write velocity_kick_table_z<z>.txt, the dispersion profiles of this (converged) simulation
+velocity_kick_table = "" -- the table to use (apply)
+velocity_kick_sigma8 = 0.0 -- sigma8 at z = 0 of this simulation; needed in both runs to scale the field part to another cosmology
+velocity_kick_nparticle_edges = {20, 50, 100, 300, 1000, 2000, 4000, 8000, 16000, 32000, 64000} -- halo-size bins (measure)
+velocity_kick_min_halos = 10 -- bins with fewer halos in the table use the next smaller one
+velocity_kick_max_sigma_ratio = 2.0 -- halos hotter than this times the expected dispersion are left out of the mean profiles; 0: use all
+velocity_kick_correlation_length = 0.1 -- of the random velocities in a halo, in R200m; 0: independent particles
+velocity_kick_field = true -- also the particles outside halos
+velocity_kick_field_nmesh = 0 -- grid of the local density and velocity; 0: one cell per particle
+velocity_kick_thin = 1 -- measure: every thin-th particle of the lattice per dimension (IDs), for a table at thin times the mean particle separation
+velocity_kick_seed = 1234
 bulkvelocity = false -- P_ell without virial motions, with the settings of pofk_multipole (FML/Analysis/BulkVelocities.h):
 bulkvelocity_halo_mass_min = {0.0} -- pofk_multipole_halo<i>_z<z>.txt: particles in FoF halos (settings fof_) above this mass (Msun/h) get the velocity of the halo (relaxed FoF with fof_relaxed = true); {}: not done
 bulkvelocity_smoothing_mpch = {} -- pofk_multipole_smooth<i>_z<z>.txt: all particles get the mass-weighted velocity field smoothed over this radius (Mpc/h)

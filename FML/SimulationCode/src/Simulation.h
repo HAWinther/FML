@@ -282,6 +282,8 @@ class NBodySimulation {
     std::shared_ptr<Cosmology> get_cosmology() const { return cosmo; }
     std::shared_ptr<GravityModel<NDIM>> get_gravity_model() const { return grav; }
     std::shared_ptr<GravityModel<NDIM>> get_gravity_model_ic() const { return grav_ic; }
+    /// The linear sigma8 at z = 0 (from the initial power spectrum)
+    double get_sigma8_linear_today() const { return sigma8_linear_today; }
     std::shared_ptr<TransferProvider> get_transfers() const { return transfers; }
     const Spline & get_power_initial_spline() const { return power_initial_spline; }
     /// The linear CDM+baryon P(k, a) (k in h/Mpc, P in (Mpc/h)^3): P(k, zini) (D(k, a) / D(k, aini))^2 with the

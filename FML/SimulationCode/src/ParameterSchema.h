@@ -274,6 +274,10 @@ namespace SIMCODE {
             PofkMultipoleSettings{}.fields(fields);
             b.section("Bispectrum");
             BispectrumSettings{}.fields(fields);
+            b.section("Potential gradient descent (PGD)");
+            PGDSettings{}.fields(fields);
+            b.section("Velocity correction");
+            VelocityKickSettings{}.fields(fields);
             b.section("Hybrid bias spectra");
             HybridBiasSettings{}.fields(fields);
             b.section("Images");

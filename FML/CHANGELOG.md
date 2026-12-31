@@ -5,6 +5,14 @@ The entries below are relative to upstream commit `f9f666a` (April 2026).
 
 ## [Unreleased]
 
+### Velocity correction of PM halos
+- `velocity_kick = true` in `SnapshotAnalyzer`: random velocities that give the particles in PM halos (and outside) the velocity
+  dispersion of a converged simulation, from a table measured with `velocity_kick_mode = "measure"`, scaled to the cosmology.
+  Works with relaxed FoF, MPI and OpenMP. Library: `FML/Analysis/VelocityKick.h`.
+- `velocity_kick = true` in `SimulationCode`: the same at every output on a copy of the particles, after PGD.
+- `pgd = true` in `SnapshotAnalyzer`: PGD of the particles before the analyses. Library: `FML/Analysis/PGDCorrection.h`.
+- `pgd = true` in `SimulationCode`: PGD at every output on a copy of the particles (`pofk_pgd_z<z>.txt`, `gadget_pgd_z<z>`).
+
 ### `SimulationCode`: the force from one mesh (`force_one_mesh`)
 - `force_one_mesh = true`: the density mesh becomes the potential and the finite differences (2, 4 or 6 points) are taken at
   the particles: one mesh and two Fourier transforms per step instead of four and four. Order 4 is the force of

@@ -1,9 +1,22 @@
-# Redshift space: the halo velocity-dispersion correction (not implemented yet)
+# Redshift space: the halo velocity-dispersion correction
 
 Coarse PM/COLA runs get the redshift-space power spectrum wrong on small scales, because their halos are too cold.
-This note records what was found in the PM-settings and halo studies (backlog item 59 and follow-ups, November 2026):
-which correction works, which does not, and how to add it to SimulationCode. **The correction is not in the code
-yet.**
+
+**The correction is in the code** as `velocity_kick` (`FML/Analysis/VelocityKick.h`), in `SnapshotAnalyzer` (changes the
+particles before the analyses) and in `SimulationCode` (at every output, on a copy of the particles after PGD). It takes the
+dispersion as function of the distance from the centre and of the number of particles from a converged simulation, instead of
+the constant `c` of the notes below:
+
+1. `velocity_kick = true`, `velocity_kick_mode = "measure"` in `SnapshotAnalyzer` on the converged simulation, with the same
+   mean particle separation (`velocity_kick_thin` thins a finer one) and the same `fof_` settings: writes
+   `velocity_kick_table_z<z>.txt`.
+2. `velocity_kick = true`, `velocity_kick_table = "velocity_kick_table_z<z>.txt"` for the PM runs. `<z>` is replaced by the
+   redshift of the output. With `velocity_kick_sigma8` the table is scaled to other cosmologies.
+
+For 256^3 particles in 250 Mpc/h (COLA, 40 steps, PGD, z = 0) the rms errors of P0, P2, P4 over 0.1 < k < 1 h/Mpc go from
+19.8, 10.7, 7.7% to 0.5, 0.6, 0.9% of P0 (three realisations not used in the table).
+
+The rest of this note is what was found in the PM-settings and halo studies (November 2026), before the correction was added.
 
 ## The problem
 

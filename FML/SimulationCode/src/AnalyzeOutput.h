@@ -993,9 +993,14 @@ void compute_hybrid_bias_spectra(NBodySimulation<NDIM, T> & sim, double redshift
 }
 
 /// Returns P_ell(k) for ell = 0,1,...,ellmax (also written to file)
-template <int NDIM, class T>
+/// particles: those of the simulation or a corrected copy, whose files have the tag
+template <int NDIM, class T, class P>
 std::vector<FML::CORRELATIONFUNCTIONS::PowerSpectrumBinning<NDIM>>
-compute_power_spectrum_multipoles(NBodySimulation<NDIM, T> & sim, double redshift, std::string snapshot_folder) {
+compute_power_spectrum_multipoles(NBodySimulation<NDIM, T> & sim,
+                                  FML::PARTICLE::MPIParticles<P> & part,
+                                  double redshift,
+                                  std::string snapshot_folder,
+                                  const std::string & tag) {
 
     const std::string redshiftstring = redshift_to_string(redshift);
     const auto & settings = sim.get_parameters().pofk_multipole;
@@ -1008,7 +1013,6 @@ compute_power_spectrum_multipoles(NBodySimulation<NDIM, T> & sim, double redshif
     const auto transfers = sim.get_transfers();
     const auto grav = sim.get_gravity_model();
     const auto cosmo = sim.get_cosmology();
-    auto & part = sim.get_particles();
 
     const double a = 1.0 / (1.0 + redshift);
     const double velocity_to_displacement = 1.0 / (a * a * cosmo->HoverH0_of_a(a));
@@ -1028,7 +1032,7 @@ compute_power_spectrum_multipoles(NBodySimulation<NDIM, T> & sim, double redshif
     std::vector<FML::CORRELATIONFUNCTIONS::PowerSpectrumBinning<NDIM>> Pells(pofk_multipole_ellmax + 1,
                                                                              pofk_multipole_nmesh / 2);
     Pells[0].subtract_shotnoise = pofk_multipole_subtract_shotnoise;
-    FML::CORRELATIONFUNCTIONS::compute_power_spectrum_multipoles<NDIM, T, SimulationGrid>(pofk_multipole_nmesh,
+    FML::CORRELATIONFUNCTIONS::compute_power_spectrum_multipoles<NDIM, P, SimulationGrid>(pofk_multipole_nmesh,
                                                                           part,
                                                                           velocity_to_displacement,
                                                                           Pells,
@@ -1050,7 +1054,7 @@ compute_power_spectrum_multipoles(NBodySimulation<NDIM, T> & sim, double redshif
 
     // Output to file
     if (FML::ThisTask == 0) {
-        std::string filename = snapshot_folder + "/pofk_multipole_z" + redshiftstring + ".txt";
+        std::string filename = snapshot_folder + "/pofk_multipole_" + tag + "z" + redshiftstring + ".txt";
         std::ofstream fp(filename.c_str());
         if (not fp.is_open()) {
             std::cout << "Warning: Cannot write power-spectrum multipoles to file, failed to open [" << filename
@@ -1076,6 +1080,12 @@ compute_power_spectrum_multipoles(NBodySimulation<NDIM, T> & sim, double redshif
     }
 
     return Pells;
+}
+
+template <int NDIM, class T>
+std::vector<FML::CORRELATIONFUNCTIONS::PowerSpectrumBinning<NDIM>>
+compute_power_spectrum_multipoles(NBodySimulation<NDIM, T> & sim, double redshift, std::string snapshot_folder) {
+    return compute_power_spectrum_multipoles<NDIM, T, T>(sim, sim.get_particles(), redshift, snapshot_folder, "");
 }
 
 /// The P(k) of a particle species (its name, transfer functions for linear theory and the binning)
@@ -1191,7 +1201,8 @@ void write_power_spectra(NBodySimulation<NDIM, T> & sim,
                          double redshift,
                          const std::string & snapshot_folder,
                          const FML::CORRELATIONFUNCTIONS::PowerSpectrumBinning<NDIM> & pofk_cb_binning,
-                         const std::vector<SpeciesPofk<NDIM>> & pofk_species) {
+                         const std::vector<SpeciesPofk<NDIM>> & pofk_species,
+                         const std::string & tag = "") {
     const std::string redshiftstring = redshift_to_string(redshift);
     const double simulation_boxsize = sim.get_parameters().simulation.boxsize;
     const bool pofk_subtract_shotnoise = sim.get_parameters().pofk.subtract_shotnoise;
@@ -1223,7 +1234,7 @@ void write_power_spectra(NBodySimulation<NDIM, T> & sim,
         // and w0waCDM, with the e-MANTIS boost over GR for f(R) (n = 1)
         const auto non_linear_boost_of_k = sim.nonlinear_over_linear_prediction(redshift);
 
-        std::string filename = snapshot_folder + "/pofk_z" + redshiftstring + ".txt";
+        std::string filename = snapshot_folder + "/pofk_" + tag + "z" + redshiftstring + ".txt";
         std::ofstream fp(filename.c_str());
         if (not fp.is_open()) {
             std::cout << "Warning: Cannot write power-spectrum to file, failed to open [" << filename << "]\n";
@@ -1308,5 +1319,9 @@ compute_power_spectrum(NBodySimulation<NDIM, T> & sim, double redshift, std::str
 #include "HaloFinding.h"
 // The images (output_images)
 #include "OutputImages.h"
+// Potential gradient descent on a copy of the particles (compute_pgd_output)
+#include "PGDOutput.h"
+// The velocity correction of PM halos on a copy of the particles (compute_velocity_kick_output)
+#include "VelocityKickOutput.h"
 
 #endif

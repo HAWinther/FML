@@ -22,6 +22,7 @@ a spherical hole of radius 15 Mpc/h (a void). Checks:
   - the Newtonian-gauge positions and densities against linear theory (newtonian_gauge_check)
   - galaxies placed in halos (HOD): counts, masses, satellites and spectra (galaxy_mock_check)
   - multipoles with the velocity of the halo or a smoothed velocity field (bulk_velocity_check)
+  - the velocity kick of PM halos: tables against numpy, dispersions, mean velocities (velocity_kick_check)
   - halos matched with those of a reference: counts, mass ratios and offset put in by hand (halo_matching_check)
   - the odd and even parts of the motion of two simulations with opposite phases, against numpy (phase_pair_check)
   - comparison with a reference snapshot (compare = true): spectra, 1 - r^2, lattice offsets and matched particles
@@ -591,6 +592,130 @@ def bulk_velocity_check(r, tasks):
     got = [float(l.split('=')[1].split()[0]) for l in text if l.startswith('# Fraction')]
     want = number[number >= 51].sum() / len(x)
     check(len(got) == 1 and abs(got[0] - want) < 1e-6, 'bulkvelocity: the fraction of particles in the halos above the mass')
+
+
+def velocity_kick_check(r, tasks):
+    """velocity_kick: the table of a 'converged' snapshot against numpy, and a 'PM' snapshot with colder halos and field
+    that gets its dispersions back, with the mean velocities of the halos unchanged"""
+    rng = np.random.default_rng(21)
+    box, nmin = 100.0, 1000
+    # Halos of 1000-1520 particles in a Gaussian of 0.3 Mpc/h (one across a corner), loose particles on a lattice
+    grid = np.stack(np.meshgrid(*[np.arange(3)] * 3, indexing='ij'), axis=-1).reshape(-1, 3)
+    center = (grid * 100 / 3 + 0.02) % box
+    number = 1000 + 20 * np.arange(27)
+    halo = np.repeat(np.arange(27), number)
+    r3 = 0.3 * rng.standard_normal((len(halo), 3))
+    r3 *= np.minimum(1.0, 0.7 / np.linalg.norm(r3, axis=1))[:, None]
+    loose = (np.stack(np.meshgrid(*[np.arange(20)] * 3, indexing='ij'), axis=-1).reshape(-1, 3) + 0.5) * 100 / 20 + 0.3
+    d = loose[:, None] - center[None]
+    loose = loose[np.linalg.norm(d - box * np.round(d / box), axis=2).min(1) > 4.0]
+    x = np.concatenate([center[halo] + r3, loose]) % box
+    n = len(x)
+    halo = np.concatenate([halo, np.full(n - len(halo), -1)])
+    m = OMEGA_M * RHO_CRIT * box**3 / n
+    inside = halo >= 0
+    expected = 1082.9 * (number * m / 1e15)**0.3361
+    bulk = 400 * rng.standard_normal((27, 3))
+    random = rng.standard_normal(x.shape)
+    v = np.empty_like(x)
+    rhat = r3 / np.linalg.norm(r3, axis=1)[:, None]
+    # Radial and tangential dispersion 0.9 and 0.6 of the expected one, and half of it in the PM snapshot
+    u = random[inside]
+    ur = (u * rhat).sum(1)[:, None] * rhat
+    u = (0.9 * ur + 0.6 * (u - ur)) * expected[halo[inside]][:, None]
+    for h in range(27):
+        u[halo[inside] == h] -= u[halo[inside] == h].mean(0)
+    v_loose = 100 * random[~inside]
+    x = x.astype(np.float32)
+    x[x >= box] = 0
+    order = rng.permutation(n)
+    def write(name, factor):
+        v[inside] = bulk[halo[inside]] + factor * u
+        v[~inside] = factor * v_loose
+        write_gadget(str(r.workdir / name), x[order], v[order].astype(np.float32), order.astype(np.uint32), m / 1e10)
+    write('vk_ref', 1.0)
+    write('vk_pm', 0.5)
+    base = {'pofk': False, 'fof': True, 'fof_linking_length': 0.2, 'fof_nmin_per_halo': 100, 'fof_buffer_length_mpch': 4.0,
+            'velocity_kick': True, 'velocity_kick_nparticle_edges': [100, 500], 'velocity_kick_sigma8': 0.8,
+            'velocity_kick_field_nmesh': 8}
+    def read(path):
+        rows = [l.split() for l in path.read_text().splitlines()]
+        return (np.array([l[1:] for l in rows if l[0] == 'H'], float), np.array([l[1:] for l in rows if l[0] == 'F'], float))
+    halos = lambda name: (lambda h: h[np.argsort(h[:, 0])])(table(r.workdir / name / 'halos_z0.000.txt'))
+    tables, after, cat = {}, {}, {}
+    for t in tasks:
+        code, out = r.run(f'vk_ref{t}', {**base, 'snapshot_input': 'vk_ref', 'velocity_kick_mode': 'measure',
+                                         'output_folder': f'vk_ref{t}'}, t)
+        if not check(code == 0, f'velocity_kick (measure) on {t} task(s): runs'):
+            print(out[-3000:])
+            return
+        tables[t] = read(r.workdir / f'vk_ref{t}' / 'velocity_kick_table_z0.000.txt')
+        code, out = r.run(f'vk_pm{t}', {**base, 'snapshot_input': 'vk_pm', 'output_folder': f'vk_pm{t}',
+                                        'velocity_kick_table': f'vk_ref{t}/velocity_kick_table_z0.000.txt'}, t)
+        if not check(code == 0, f'velocity_kick (apply) on {t} task(s): runs'):
+            print(out[-3000:])
+            return
+        after[t] = read(r.workdir / f'vk_pm{t}' / 'velocity_kick_after_z0.000.txt')
+        cat[t] = halos(f'vk_pm{t}')
+    one = tasks[0]
+    check(all(np.allclose(a, b, rtol=1e-4, atol=1e-5) for res in (tables, after) for t in tasks for a, b in zip(res[t], res[one])),
+          f'velocity_kick: the same tables on {tasks} tasks')
+    check(all(np.allclose(cat[t], cat[one], rtol=1e-3, atol=0.05) for t in tasks),
+          f'velocity_kick: the same velocities on {tasks} tasks')
+    H, F = tables[one]
+    H = H[H[:, 0] == 500]
+    # All members, in units of the expected dispersion: sum of v^2
+    want = ((u / expected[halo[inside]][:, None])**2).sum()
+    got = (H[:, 5] * (H[:, 7] + 2 * H[:, 8])).sum()
+    check(np.all(H[:, 2] == 27) and H[:, 5].sum() == inside.sum() and abs(got / want - 1) < 1e-4,
+          f'velocity_kick: the table has the energy of the halos ({got / want - 1:.1e})')
+    mid = H[(H[:, 5] > 2000)]
+    check(np.all(abs(np.sqrt(mid[:, 7]) - 0.9) < 0.03) and np.all(abs(np.sqrt(mid[:, 8]) - 0.6) < 0.03),
+          'velocity_kick: the radial and tangential dispersions put in')
+    # Independent velocities: every bin. Correlated ones have few independent patches in a bin: only the total
+    code, out = r.run('vk_indep', {**base, 'snapshot_input': 'vk_pm', 'output_folder': 'vk_indep', 'velocity_kick_correlation_length': 0.0,
+                                   'velocity_kick_table': f'vk_ref{one}/velocity_kick_table_z0.000.txt'}, max(tasks))
+    big = H[:, 5] > 2000
+    A = read(r.workdir / 'vk_indep' / 'velocity_kick_after_z0.000.txt')[0] if code == 0 else H * np.nan
+    A = A[A[:, 0] == 500]
+    got = np.sqrt(A[big][:, 7:9] / H[big][:, 7:9])
+    check(np.all(abs(got - 1) < 0.03), f'velocity_kick: independent velocities give the dispersions of the table (ratios '
+                                       f'{got.min():.3f}-{got.max():.3f}, 0.5 before)')
+    A = after[one][0]
+    A = A[A[:, 0] == 500]
+    energy = lambda h: (h[:, 5] * (h[:, 7] + 2 * h[:, 8])).sum()
+    got = np.sqrt(energy(A) / energy(H))
+    check(abs(got - 1) < 0.03, f'velocity_kick: correlated velocities give the total dispersion ({got:.3f} of the table)')
+    fb = F[:, 2] > 500
+    got = np.sqrt(after[one][1][fb][:, 3] / F[fb][:, 3])
+    check(fb.any() and np.all(abs(got - 1) < 0.05), 'velocity_kick: the particles outside halos get the dispersion of the table')
+    ref = halos(f'vk_ref{one}')
+    check(len(ref) == 27 and np.allclose(cat[one][:, 5:8], ref[:, 5:8], atol=0.05), 'velocity_kick: the mean velocities of the halos are unchanged')
+    # Its own table: nothing is missing
+    code, out = r.run('vk_self', {**base, 'snapshot_input': 'vk_ref', 'output_folder': 'vk_self',
+                                  'velocity_kick_table': f'vk_ref{one}/velocity_kick_table_z0.000.txt'}, max(tasks))
+    check(code == 0 and np.allclose(halos('vk_self'), ref, rtol=1e-3, atol=0.3), 'velocity_kick: nothing changes with the own table')
+    code, out = r.run('vk_s8', {**base, 'snapshot_input': 'vk_pm', 'output_folder': 'vk_s8', 'velocity_kick_sigma8': 0.4,
+                                'velocity_kick_table': f'vk_ref{one}/velocity_kick_table_z0.000.txt'}, 1)
+    check(code == 0 and 'halos 1, field 0.25' in out, 'velocity_kick: the field part scales with sigma8^2')
+    code, out = r.run('vk_fof', {**base, 'snapshot_input': 'vk_pm', 'output_folder': 'vk_fof', 'fof_linking_length': 0.19,
+                                 'velocity_kick_table': f'vk_ref{one}/velocity_kick_table_z0.000.txt'}, max(tasks), timeout=120)
+    check(code not in (0, 'timeout') and 'defined differently' in out, 'velocity_kick: a table with other halos stops with an error')
+    # Thinning of a lattice: that of the snapshot with only these particles
+    N = 24
+    i = np.stack(np.meshgrid(*[np.arange(N)] * 3, indexing='ij'), axis=-1).reshape(-1, 3)
+    xl = ((i + 0.5 + 0.8 * rng.uniform(-1, 1, i.shape)) / N * box).astype(np.float32) % np.float32(box)
+    vl = (300 * rng.standard_normal(xl.shape)).astype(np.float32)
+    keep = np.flatnonzero((i % 3 == 0).all(1))
+    ml = OMEGA_M * RHO_CRIT * box**3 / N**3 / 1e10
+    write_gadget(str(r.workdir / 'vk_all'), xl, vl, np.arange(1, N**3 + 1, dtype=np.uint32), ml)
+    write_gadget(str(r.workdir / 'vk_thin'), xl[keep], vl[keep], np.arange(len(keep), dtype=np.uint32), 27 * ml)
+    res = []
+    for name, thin in (('vk_all', 3), ('vk_thin', 1)):
+        code, out = r.run(name + '_t', {**base, 'fof': False, 'fof_linking_length': 0.4, 'fof_nmin_per_halo': 2, 'snapshot_input': name, 'velocity_kick_thin': thin,
+                                        'velocity_kick_mode': 'measure', 'output_folder': name + '_t'}, max(tasks))
+        res.append(read(r.workdir / (name + '_t') / 'velocity_kick_table_z0.000.txt') if code == 0 else None)
+    check(None not in res and all(np.allclose(a, b, rtol=1e-4, atol=1e-5) for a, b in zip(*res)), 'velocity_kick_thin: the table of the thinned snapshot')
 
 
 def halo_matching_check(r, tasks):
@@ -1358,6 +1483,7 @@ def main():
     halo_matching_check(r, tasks)
     galaxy_mock_check(r, tasks)
     bulk_velocity_check(r, tasks)
+    velocity_kick_check(r, tasks)
     phase_pair_check(r, tasks)
     hybrid_bias_check(r, tasks)
     hybrid_bias_bulk_velocity_check(r, tasks)
