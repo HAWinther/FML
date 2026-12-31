@@ -1191,6 +1191,8 @@ namespace SIMCODE {
         bool interlacing;                      // Use interlacing for alias reduction?
         bool subtract_shotnoise;               // Subtract shotnoise?
         bool shell_overlap_weights;            // Weight the cells by their overlap with the k-shells?
+        double kmin;                           // Lower edge of the first bin (h/Mpc)
+        double kmax;                           // Upper edge of the last bin (h/Mpc); 0: the Nyquist frequency
 
         /// The parameters (see ParameterFields.h)
         template <class F>
@@ -1215,6 +1217,17 @@ namespace SIMCODE {
                                   false,
                                   "Weight the Fourier cells by their volume overlap with the k-shells (continuous "
                                   "shells, as in CONCEPT) instead of 0/1 from the cell centre");
+                f.always_optional("bispectrum_kmin",
+                                  kmin,
+                                  0.0,
+                                  "Lower edge of the first k-bin (h/Mpc). If this or bispectrum_kmax is > 0 all bins have "
+                                  "the same width; else the first and the last bin are half as wide as the others",
+                                  check::non_negative());
+                f.always_optional("bispectrum_kmax",
+                                  kmax,
+                                  0.0,
+                                  "Upper edge of the last k-bin (h/Mpc). 0: the Nyquist frequency of the grid",
+                                  check::non_negative());
             });
         }
     };

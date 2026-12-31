@@ -364,6 +364,8 @@ Parameters marked *optional* take the default value if they are not in the param
 | `bispectrum_interlacing` | bool | `true` | bispectrum = true | Use interlaced grids to reduce aliasing |
 | `bispectrum_subtract_shotnoise` | bool | `false` | bispectrum = true | Subtract shot-noise |
 | `bispectrum_shell_overlap_weights` | bool | `false` | bispectrum = true | Weight the Fourier cells by their volume overlap with the k-shells (continuous shells, as in CONCEPT) instead of 0/1 from the cell centre |
+| `bispectrum_kmin` | double | `0` | bispectrum = true | Lower edge of the first k-bin (h/Mpc). If this or bispectrum_kmax is > 0 all bins have the same width; else the first and the last bin are half as wide as the others |
+| `bispectrum_kmax` | double | `0` | bispectrum = true | Upper edge of the last k-bin (h/Mpc). 0: the Nyquist frequency of the grid |
 
 ## Potential gradient descent (PGD)
 

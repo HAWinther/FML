@@ -238,10 +238,24 @@ void compute_bispectrum(NBodySimulation<NDIM, T> & sim, double redshift, std::st
     const bool bispectrum_subtract_shotnoise = settings.subtract_shotnoise;
     auto & part = sim.get_particles();
 
-    const double kmin = 0.0;
-    const double kmax = 2.0 * M_PI * bispectrum_nmesh / 2;
+    // The bins in units of 1/boxsize
+    const double knyquist = 2.0 * M_PI * bispectrum_nmesh / 2;
+    const double kmin = settings.kmin * simulation_boxsize;
+    const double kmax = settings.kmax > 0.0 ? settings.kmax * simulation_boxsize : knyquist;
+    FML::assert_mpi(kmin < kmax and kmax <= knyquist * (1.0 + 1e-10),
+                    "compute_bispectrum: we need bispectrum_kmin < bispectrum_kmax <= the Nyquist frequency of the grid\n");
     const auto bin_type = FML::CORRELATIONFUNCTIONS::BispectrumBinning<NDIM>::LINEAR_SPACING;
     FML::CORRELATIONFUNCTIONS::BispectrumBinning<NDIM> bofk(kmin, kmax, bispectrum_nbins, bin_type);
+    if (settings.kmin > 0.0 or settings.kmax > 0.0) {
+        // Bins of equal width between the edges kmin and kmax. (By default the first and last bin are half as wide:
+        // BispectrumBinning takes the range as the centers of these bins)
+        const double dk = (kmax - kmin) / bispectrum_nbins;
+        for (int i = 0; i < bispectrum_nbins; i++) {
+            bofk.klow[i] = kmin + i * dk;
+            bofk.khigh[i] = kmin + (i + 1) * dk;
+            bofk.kbin[i] = kmin + (i + 0.5) * dk;
+        }
+    }
     bofk.subtract_shotnoise = bispectrum_subtract_shotnoise;
     bofk.shell_overlap_weights = settings.shell_overlap_weights;
 
@@ -263,9 +277,9 @@ void compute_bispectrum(NBodySimulation<NDIM, T> & sim, double redshift, std::st
 
     // The bin counts N123 depend only on the mesh and the bins, not on the particles: computed at the first output
     // and reused at the others (half the work of an output)
-    static std::map<std::tuple<int, int, bool, bool>, std::vector<double>> bincount_cache;
+    static std::map<std::tuple<int, int, double, double, bool, bool>, std::vector<double>> bincount_cache;
     const auto bincount_key =
-        std::make_tuple(bispectrum_nmesh, bispectrum_nbins, bool(bofk.shell_overlap_weights), bool(bofk.dealias));
+        std::make_tuple(bispectrum_nmesh, bispectrum_nbins, kmin, kmax, bool(bofk.shell_overlap_weights), bool(bofk.dealias));
     if (auto cached = bincount_cache.find(bincount_key); cached != bincount_cache.end())
         bofk.set_bincount(cached->second, bispectrum_nmesh);
 

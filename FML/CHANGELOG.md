@@ -5,6 +5,10 @@ The entries below are relative to upstream commit `f9f666a` (April 2026).
 
 ## [Unreleased]
 
+### The k-range of the bispectrum
+- `bispectrum_kmin` and `bispectrum_kmax` (h/Mpc) in `SimulationCode` and `SnapshotAnalyzer`: `bispectrum_nbins` bins of equal
+  width between these edges, e.g. the shells of the Quijote bispectra. Default: as before.
+
 ### Cheap initial conditions with the phases of other codes
 - `ic_ngenic_nmesh` in `SimulationCode` and `RandomFieldOptions::nmesh_random`: the random numbers of an N-GenIC / 2LPTic run
   with a larger Nmesh on a smaller IC mesh. E.g. the Quijote phases (Nmesh = 1024) for 256^3 particles with `ic_nmesh = 512`.
