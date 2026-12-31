@@ -5,6 +5,12 @@ The entries below are relative to upstream commit `f9f666a` (April 2026).
 
 ## [Unreleased]
 
+### Simulations in the Newtonian gauge
+- `ic_newtonian_gauge = true` and `force_newtonian_gauge = true` in `SimulationCode` (use both): the initial particles are
+  displaced to the Newtonian gauge and the Poisson equation is screened, -1/k^2 -> -1/(k^2 + k_s^2) (arXiv:1602.07699). The
+  same positions as from displacing the output of a standard run.
+- `newtonian_gauge_first = true` in `SnapshotAnalyzer`: displace the particles before the other analyses.
+
 ### `SnapshotAnalyzer`: matched halos with two mass definitions
 - `halomatch_reference_mass_definition` (`fof` or `so`): the mass of the reference halos, e.g. FoF masses against M_200m. Empty: as
   `halomatch_mass_definition`.

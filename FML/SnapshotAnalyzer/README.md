@@ -150,7 +150,8 @@ and output files as SimulationCode, so the two give the same result for the same
   those of the N-body gauge) are moved to their positions in the Newtonian gauge; P(k) before, of the counts after, and
   of the density in the Newtonian gauge, delta_counts + 3 Phi. Late times (radiation neglected in the displacement);
   matters for k < 0.01 h/Mpc only. Not together with baryonification: both move the particles. See
-  FML/Analysis/NewtonianGauge.h.
+  FML/Analysis/NewtonianGauge.h. `newtonian_gauge_first = true`: displace before the other analyses, which then see the
+  Newtonian-gauge positions.
 
 The files are written to `output_folder` with SimulationCode's names (z with three decimals). The reader currently
 loads Gadget binary and HDF5 snapshots.
@@ -408,6 +409,7 @@ newtonian_gauge_density_assignment_method = "PCS"
 newtonian_gauge_nbins = 0
 newtonian_gauge_log_binning = false
 newtonian_gauge_growth_rate = 0.0 -- f = dlnD/dlna; 0: Omega_m(a)^0.55
+newtonian_gauge_first = false -- Before the other analyses
 
 baryonification = false -- uses the pofk_* settings for P(k) before/after
 baryonification_baryon_fraction = 0.157 -- Omega_b / Omega_m; illustrative, set to the intended model value

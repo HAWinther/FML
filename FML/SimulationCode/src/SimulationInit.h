@@ -172,6 +172,8 @@ void NBodySimulation<NDIM, T>::init() {
     setup_initial_power_spectrum();
 
     generate_initial_conditions();
+    if (params.ic.newtonian_gauge)
+        displace_to_newtonian_gauge();
 
     // The N-body gauge source needs the initial density field of the particles
     if (params.force.nbody_gauge)
@@ -188,6 +190,28 @@ void NBodySimulation<NDIM, T>::init() {
     lightcone = std::make_shared<Lightcone<NDIM, T>>(cosmo);
     lightcone->set_parameters(params);
     lightcone->init(particle_types_lightcone);
+}
+
+/// ic_newtonian_gauge: move the initial particles from the N-body gauge to the Newtonian gauge (NewtonianGauge.h). The
+/// displacement follows from the comoving curvature perturbation, constant in time without pressure: same velocities
+template <int NDIM, class T>
+void NBodySimulation<NDIM, T>::displace_to_newtonian_gauge() {
+    if constexpr (NDIM == 3) {
+        FML::ANALYSIS::AnalysisContext context;
+        context.boxsize = params.simulation.boxsize;
+        context.scale_factor = params.ic.a_initial();
+        context.background.Omega_m0 = cosmo->get_OmegaM();
+        context.background.E_of_a = [this](double a) { return cosmo->HoverH0_of_a(a); };
+        context.velocity_to_kms = context.mass_to_msunh = 1.0; // (not used)
+        FML::ANALYSIS::NewtonianGaugeSettings settings;
+        settings.nmesh = params.particle.Npart_1D;
+        settings.growth_rate = grav->get_f_1LPT(context.scale_factor);
+        const auto r = FML::ANALYSIS::to_newtonian_gauge(part, settings, context);
+        if (FML::ThisTask == 0)
+            std::cout << "Initial particles displaced to the Newtonian gauge: rms " << r.rms_displacement_mpch
+                      << " Mpc/h per component\n";
+    } else
+        throw std::runtime_error("ic_newtonian_gauge needs three dimensions");
 }
 
 template <int NDIM, class T>

@@ -82,6 +82,15 @@ Checks that the source changes P(k) on the largest scales as linear theory predi
 reproduced to 0.01%) and that the run then follows the CLASS growth as well as the standard run follows its
 own linear theory (the PM force resolution slows the growth by about 0.5% at this k in both).
 
+## Newtonian gauge (`check_newtonian_gauge.py`)
+
+```
+python3 tests/check_newtonian_gauge.py ./nbody /tmp/newtonian   # a few seconds, needs numpy
+```
+
+With `ic_newtonian_gauge` and `force_newtonian_gauge` every particle differs from the standard run by the same displacement
+at all times; with only one of them it does not.
+
 ## Linear sources with the early-time force (`check_early_force.py`)
 
 ```bash

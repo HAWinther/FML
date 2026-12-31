@@ -432,6 +432,8 @@ namespace FML {
                     ANALYSIS::apply_pgd(mpiparticles, options.pgd_settings, context);
                 if (options.velocity_kick)
                     velocity_kick();
+                if (options.newtonian_gauge and options.newtonian_gauge_settings.first)
+                    convert_to_newtonian_gauge();
                 if (options.pofk)
                     measure_pofk();
                 if (options.pofk_multipole)
@@ -468,7 +470,7 @@ namespace FML {
                 if (options.images)
                     make_images();
                 // Last: they move the particles
-                if (options.newtonian_gauge)
+                if (options.newtonian_gauge and not options.newtonian_gauge_settings.first)
                     convert_to_newtonian_gauge();
                 if (options.baryonification)
                     baryonify_snapshot();

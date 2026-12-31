@@ -4,6 +4,7 @@
 #include "ParameterDefaults.h"
 
 #include "TransferInput.h"
+#include <FML/Analysis/NewtonianGauge.h>
 #include <FML/ComputePowerSpectra/ComputePowerSpectrum.h>
 #include "SimulationGrid.h"
 #include <FML/Global/Global.h>
@@ -364,6 +365,7 @@ class NBodySimulation {
     void output_background_and_growth_functions();
     void setup_initial_power_spectrum();
     void generate_initial_conditions();
+    void displace_to_newtonian_gauge();
     FFTWGrid<NDIM> make_initial_density_field();
     void generate_neutrino_particles(const FFTWGrid<NDIM> & delta_ini_fourier);
     void generate_initial_conditions_one_species(const FFTWGrid<NDIM> & delta_cb_fourier);

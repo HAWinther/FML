@@ -19,6 +19,7 @@ INPUT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)),
 
 BASE = dict(
     all_parameters_must_be_in_file=True,
+    pgd=False,
     simulation_name="Reg",
     simulation_boxsize=256.0,
     simulation_use_cola=True,

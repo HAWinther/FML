@@ -346,3 +346,11 @@ masses and velocities against high-resolution simulations. For the matter power 
 make sure the scales you use are below about half the Nyquist frequency of the grid and of the particles. The number
 of steps and their distribution matter for getting accurate results at the smallest cost; see e.g. Izard, Crocce &
 Fosalba 2016 (arXiv:1509.04685) for settings.
+
+## Positions in the Newtonian gauge
+The positions of a standard run are those of the N-body gauge. With `ic_newtonian_gauge = true` and
+`force_newtonian_gauge = true` they are those of the Newtonian gauge: the initial particles are displaced (by the same amount
+at all times, so the velocities do not change) and the Green's function is -1/(k^2 + k_s^2) with
+k_s^2 = (aH)^2 (9/2 Omega_m(a) + 3 f). The two belong together. It matters for k < 0.01 h/Mpc, neglects radiation in k_s and
+the displacement, and gives the same as `newtonian_gauge = true` in SnapshotAnalyzer on the output of a standard run. Not
+with COLA, several particle species or a lightcone. The outputs P(k) are those of the counts.

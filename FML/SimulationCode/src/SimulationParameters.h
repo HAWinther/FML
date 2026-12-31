@@ -277,6 +277,7 @@ namespace SIMCODE {
         // Empirical small-scale boost of the force (ForceCorrection.h)
         bool correction_filter;
         double correction_amplitude, correction_amplitude_power, correction_scale, correction_scale_power;
+        bool newtonian_gauge{false}; // Positions in the Newtonian gauge: the screened Poisson equation
         double correction_sigma8; // The linear sigma8 today; 0: from the initial power spectrum
 
         /// The parameters (see ParameterFields.h)
@@ -383,6 +384,13 @@ namespace SIMCODE {
                            0.0,
                            "The linear sigma8 at z = 0 of the simulation. 0: from the initial power spectrum");
             });
+            f.always_optional("force_newtonian_gauge",
+                              newtonian_gauge,
+                              false,
+                              "The positions are those of the Newtonian gauge (use with ic_newtonian_gauge = true): the "
+                              "Poisson equation is (nabla^2 - k_s^2) Phi = 4 pi G a^2 rho delta with k_s^2 = (aH)^2 "
+                              "(9/2 Omega_m(a) + 3 f) (Hahn & Paranjape 2016). Matters for k < 0.01 h/Mpc. For late "
+                              "times: radiation is neglected in k_s");
             f.always_optional("force_early_method",
                               early_method,
                               "none",
@@ -514,6 +522,7 @@ namespace SIMCODE {
 
         // Amplitude fixed / paired IC
         bool fix_amplitude;  // Fix amplitude of delta(k,zini) to that of P(k)
+        bool newtonian_gauge{false}; // Displace the initial particles to the Newtonian gauge
         bool reverse_phases; // Set delta(k,zini) -> -delta(k,zini) (with fNL: the Gaussian field, fNL unchanged)
 
         // Non-gaussianity (random_field_type = nongaussian)
@@ -693,6 +702,12 @@ namespace SIMCODE {
                        fix_amplitude,
                        true,
                        "Fix the amplitude of the modes when generating the random field");
+            f.always_optional("ic_newtonian_gauge",
+                              newtonian_gauge,
+                              false,
+                              "Displace the initial particles from the N-body gauge to the Newtonian gauge (use with "
+                              "force_newtonian_gauge = true). The displacement -grad L, nabla^2 L = -3 R, is constant in "
+                              "time, so the velocities do not change");
             f.optional("ic_reverse_phases",
                        reverse_phases,
                        false,
@@ -1969,6 +1984,15 @@ namespace SIMCODE {
                         std::cout << "NB: force_linear_massive_neutrinos is ignored with force_nbody_gauge = true "
                                      "(the N-body gauge source already includes the massive neutrinos)\n";
                 }
+            }
+            if (force.newtonian_gauge or ic.newtonian_gauge) {
+                if (simulation.use_cola or particle.baryons or particle.neutrinos or lightcone.enabled or
+                    force.linear_massive_neutrinos)
+                    fail("ic_newtonian_gauge and force_newtonian_gauge do not work with COLA, several particle species, "
+                         "a lightcone or force_linear_massive_neutrinos");
+                if (force.newtonian_gauge != ic.newtonian_gauge and FML::ThisTask == 0)
+                    std::cout << "WARNING: ic_newtonian_gauge and force_newtonian_gauge belong together: with one of them "
+                                 "the growth is wrong at k < 0.01 h/Mpc\n";
             }
             if (timestep.algorithm != TimestepAlgorithm::KDK) {
                 if (timestep.method != TimestepMethod::Quinn and timestep.method != TimestepMethod::FastPM)

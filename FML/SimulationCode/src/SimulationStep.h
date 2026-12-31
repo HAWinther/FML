@@ -302,10 +302,24 @@ void NBodySimulation<NDIM, T>::release_pm_workspace() {
         lightcone->release_potential_memory();
 }
 
-/// The empirical small-scale boost of the force (ForceCorrection.h)
+/// Changes of the density that sources the force: the screening of the Newtonian gauge (force_newtonian_gauge:
+/// -1/k^2 -> -1/(k^2 + k_s^2), FML/Analysis/NewtonianGauge.h) and the empirical small-scale boost (ForceCorrection.h)
 template <int NDIM, class T>
 void NBodySimulation<NDIM, T>::apply_force_correction(FFTWGrid<NDIM> & density_fourier, double a) const {
     const auto & f = params.force;
+    if (f.newtonian_gauge) {
+        const double E = cosmo->HoverH0_of_a(a), Omega_m = cosmo->get_OmegaM() / (a * a * a * E * E);
+        const double ks2 = FML::ANALYSIS::newtonian_gauge_screening(a, E, Omega_m, grav->get_f_1LPT(a)) *
+                           std::pow(params.simulation.boxsize / FML::UTILS::SI::c_over_H0_mpch, 2);
+        double k2;
+        std::array<double, NDIM> k;
+        for (auto && index : density_fourier.get_fourier_range()) {
+            density_fourier.get_fourier_wavevector_and_norm2_by_index(index, k, k2);
+            density_fourier.set_fourier_from_index(index,
+                                                   density_fourier.get_fourier_from_index(index) *
+                                                       FML::GRID::FloatType(k2 / (k2 + ks2)));
+        }
+    }
     if (not f.correction_filter)
         return;
     const double sigma8 = f.correction_sigma8 > 0.0 ? f.correction_sigma8 : sigma8_linear_today;

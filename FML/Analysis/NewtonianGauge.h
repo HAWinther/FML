@@ -29,6 +29,7 @@ namespace FML {
             int nbins;
             bool log_binning;
             double growth_rate;
+            bool first;
 
             NewtonianGaugeSettings() {
                 parameters([](const char *, auto & value, const auto & default_value, const char *) {
@@ -47,6 +48,10 @@ namespace FML {
                 f("nbins", nbins, 0, "Number of k-bins (0: nmesh/2 linear bins of width 2pi/Box from 2pi/Box)");
                 f("log_binning", log_binning, false, "Logarithmic bins (nbins > 0) from 2pi/Box to the Nyquist k");
                 f("growth_rate", growth_rate, 0.0, "f = dlnD/dlna (0: Omega_m(a)^0.55)");
+                f("first",
+                  first,
+                  false,
+                  "Displace the particles before the other analyses (false: after them, they see the simulation's gauge)");
             }
 
             void validate() const {
@@ -55,6 +60,13 @@ namespace FML {
                     throw std::runtime_error("newtonian_gauge_growth_rate must be >= 0");
             }
         };
+
+        /// k_s^2 in units of (H0/c)^2: the density of the counts is delta (1 + k_s^2 / k^2), so with positions in the
+        /// Newtonian gauge Poisson's equation becomes (nabla^2 - k_s^2) Phi = 4 pi G a^2 rho delta_counts (the
+        /// screening of Hahn & Paranjape 2016, arXiv:1602.07699)
+        inline double newtonian_gauge_screening(double a, double E, double Omega_m, double growth_rate) {
+            return a * a * E * E * (4.5 * Omega_m + 3.0 * growth_rate);
+        }
 
         struct NewtonianGaugeResult {
             FML::CORRELATIONFUNCTIONS::PowerSpectrumBinning<3> pofk{1}, pofk_counts{1}, pofk_newtonian{1};
@@ -77,7 +89,8 @@ namespace FML {
             r.growth_rate = settings.growth_rate > 0.0 ? settings.growth_rate : std::pow(r.Omega_m, 0.55);
             r.hubble_scale_hmpc = a * context.background.E(a) / FML::UTILS::SI::c_over_H0_mpch;
             const double aH2 = std::pow(r.hubble_scale_hmpc * context.boxsize, 2); // box units, as k
-            const double A = aH2 * (4.5 * r.Omega_m + 3.0 * r.growth_rate);
+            const double A = newtonian_gauge_screening(a, context.background.E(a), r.Omega_m, r.growth_rate) *
+                             std::pow(context.boxsize / FML::UTILS::SI::c_over_H0_mpch, 2);
             const double B = -4.5 * r.Omega_m * aH2; // 3 Phi = B delta / k^2
             const double knyquist = M_PI * settings.nmesh * (1.0 - 1e-10);
 

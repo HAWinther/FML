@@ -175,6 +175,7 @@ Parameters marked *optional* take the default value if they are not in the param
 | `ic_axion_switch_mH` | double | `0` | ic_type_of_input = internal or tables | The switch of the axion to its oscillation-averaged fluid (the solver's ax_switch_mH; with ic_axion_fraction > 0): 0 = once it oscillates fast (m/H ~ 125), 3 = at m = 3H as axionCAMB |
 | `ic_input_redshift` | double | *required* | always | The redshift of the input P(k) / T(k) |
 | `ic_fix_amplitude` | bool | `true` | always | Fix the amplitude of the modes when generating the random field |
+| `ic_newtonian_gauge` | bool | `false` | always | Displace the initial particles from the N-body gauge to the Newtonian gauge (use with force_newtonian_gauge = true). The displacement -grad L, nabla^2 L = -3 R, is constant in time, so the velocities do not change |
 | `ic_reverse_phases` | bool | `false` | always | Reverse the phases (for paired simulations; with fNL those of the Gaussian field, fNL is the same) |
 | `ic_random_field_type` | string | `"gaussian"` | always | Type of IC: gaussian, nongaussian, read_particles (read a GADGET file and use that, reconstructing the LPT fields if COLA) or read_phases (take the phases from a GADGET file). Options: `gaussian`, `nongaussian`, `read_particles`, `read_phases` |
 | `ic_LPT_order` | int | `2` | always | The LPT order used to make the IC |
@@ -214,6 +215,7 @@ Parameters marked *optional* take the default value if they are not in the param
 | `force_correction_scale` | double | *required* | force_correction_filter = true | u_s = this (sigma8(a)/0.8)^power |
 | `force_correction_scale_power` | double | `0` | force_correction_filter = true | The power for u_s |
 | `force_correction_sigma8` | double | `0` | force_correction_filter = true | The linear sigma8 at z = 0 of the simulation. 0: from the initial power spectrum |
+| `force_newtonian_gauge` | bool | `false` | always | The positions are those of the Newtonian gauge (use with ic_newtonian_gauge = true): the Poisson equation is (nabla^2 - k_s^2) Phi = 4 pi G a^2 rho delta with k_s^2 = (aH)^2 (9/2 Omega_m(a) + 3 f) (Hahn & Paranjape 2016). Matters for k < 0.01 h/Mpc. For late times: radiation is neglected in k_s |
 | `force_early_method` | string | `"none"` | always | A more accurate force at early times (when the particles are still close to the lattice and CIC is inaccurate): nufft (NUFFT density and interpolation) or interlaced (force_early_interlacing_order shifted grids with force_early_density_assignment_method and window deconvolution) for steps at z > force_early_until_redshift, then the normal force settings. none: off. Options: `none`, `nufft`, `interlaced` |
 | `force_early_until_redshift` | double | `10` | force_early_method in {nufft, interlaced} | Use the early force for z > this |
 | `force_early_interlacing_order` | int | `2` | force_early_method = interlaced | Number of shifted grids at early times |
