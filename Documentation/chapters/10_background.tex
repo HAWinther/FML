@@ -1,5 +1,5 @@
 \chapter{The background cosmology}\label{ch:background}
-\chapterstatus{written}{2026-11-17}
+\chapterstatus{written}{2026-12-31}
 
 The expansion history of a homogeneous and isotropic universe is the input of almost everything else in the library:
 the recombination rates compete with the expansion rate, the perturbation equations contain $\Hp$ and its derivatives,
@@ -489,7 +489,9 @@ Name & Background & Parameters \\
 All models share \cls{BackgroundParameters}: \code{h}, \code{Omega_b}, \code{Omega_cdm}, \code{Omega_k},
 \code{T_CMB}, \code{N_eff}, \code{m_nu_eV} (one entry per massive species, degenerate masses repeated),
 \code{T_ncdm_over_TCMB} and \code{model_file}, and a \cls{BackgroundRange} (default $a\in[10^{-10},10]$, 200 points
-per unit $x$). Radiation is always included.
+per unit $x$). Radiation is always included. A universe that recollapses in the future (closed, with dark energy that decays:
+\code{w0wa} with $\Om_K<0$ and $w_a<0$) has $E^2<0$ after its turnaround; the range then ends shortly before it (\code{x_max()},
+\code{x_turnaround()}). $E^2\le0$ before today, a bounce without a Big Bang, is an error.
 
 \section{Tabulated and functional backgrounds}
 

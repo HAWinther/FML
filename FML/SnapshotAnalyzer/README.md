@@ -70,15 +70,20 @@ and output files as SimulationCode, so the two give the same result for the same
   `halomatch_abundance_z<z>.txt`: the masses of both at the same number density (the mass calibration). The reference is
   a catalogue `halos_z<z>.txt`. The offset between the particle lattices of the two codes is measured from the pairs and
   subtracted (`halomatch_remove_offset`): otherwise many pairs are lost. See FML/Analysis/HaloMatching.h.
-  `hod = true` places galaxies in the halos (Zheng et al. 2007, FML/HOD) and measures their spectra in real and redshift
-  space (`galaxypofk_z<z>.txt`), with the masses found or by abundance matching (`hod_reference_catalogue`). See
+- Galaxies (`hod = true`, `galaxypofk_z<z>.txt`): placed in the halos (Zheng et al. 2007, FML/HOD), and their spectra in
+  real and redshift space, with the masses found or by abundance matching (`hod_reference_catalogue`). See
   FML/Analysis/GalaxyMocks.h.
-  All these use the halos of `fof = true`, or of a catalogue written earlier (`halo_catalogue`): e.g. with
+  The halo spectra, profiles, matching and galaxies use the halos of `fof = true`, or of a catalogue written earlier (`halo_catalogue`): e.g. with
   `particle_types = {3}` the neutrinos around the halos of the cold matter.
 - Shot noise of particles from a lattice (`shotnoise = true`, `shotnoise_z<z>.txt`): the noise of the sublattice of every
   `shotnoise_step`-th particle, <|delta_sub - delta|^2>, and the estimate <|delta_A - delta_B|^2>/4 from the halves of a
   checkerboard, for the sublattice and for all the particles. It is far below 1/n at early times. Not
   for a glass, whose parts are noisy. See FML/Analysis/LatticeNoise.h.
+- Redshift-space multipoles without virial motions (`bulkvelocity = true`): the particles in halos get the velocity of the
+  halo, or all particles the smoothed velocity field. See FML/Analysis/BulkVelocities.h.
+- Corrections of PM runs before all analyses: potential gradient descent (`pgd = true`, FML/Analysis/PGDCorrection.h) and the
+  missing velocity dispersion of the halos (`velocity_kick = true`, FML/Analysis/VelocityKick.h;
+  [VELOCITY_DISPERSION.md](../SimulationCode/VELOCITY_DISPERSION.md)).
 - Hybrid bias spectra (Modi, Chen & White 2020; Kokron et al. 2021): the 15 cross spectra P_ab(k) of the Lagrangian
   bias operators 1, delta_L, delta_L^2 - <delta_L^2>, s^2 - <s^2>, nabla^2 delta_L, evaluated on the particle lattice
   and advected with the particles (`hybridbias_z<z>.txt`, SimulationCode's columns plus `Plinear(k)`, the linear

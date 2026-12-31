@@ -1,9 +1,9 @@
 \chapter{Particle--mesh gravity, time stepping and COLA}\label{ch:nbody-pm}
-\chapterstatus{written}{2026-11-26}
+\chapterstatus{written}{2026-12-31}
 
 This chapter describes how \fml{} moves particles under their own gravity: the comoving equations of motion and their
 units, the particle--mesh (PM) force with its choices of Green's function, gradient, assignment and anti-aliasing,
-the four time integrators (Quinn, Tassev, FastPM and BullFrog), including velocity friction and several species, and
+the time integrators (Quinn, Tassev, FastPM, BullFrog and PowerFrog), including velocity friction and several species, and
 the COLA method, in its scale-independent and scale-dependent forms. Short-range corrections to the PM force are in
 \cref{ch:short-range}; the complete simulation program in \cref{ch:simulation-code}.
 
@@ -205,6 +205,26 @@ but with a finer force grid set
 \code{options.gradient_kernel = FML::NBODY::DISCRETE_TWO_POINT_GRADIENT}, as \file{NBody/example} does
 (details in \file{NBody/ForceOptions.md}).
 
+\subsection{The force from one mesh}
+
+A step with Fourier-space gradients needs four grids and four transforms: the density and three force components. With
+\param{force_one_mesh} the density mesh becomes the potential, and the finite differences of the potential (2, 4 or 6 points,
+\param{force_finite_difference_stencil_order}) are taken at the particles (\code{KickParticlesFromPotential}): one grid and two transforms. Order 4 is the force of the kernel
+\code{discrete_4pt}, and gives the same $P(k)$ with FastPM, COLA and linear massive neutrinos. It is for GR in 3D, without interlaced or NUFFT forces and without
+neutrino particles.
+
+\subsection{An empirical correction on small scales}
+
+\param{force_correction_filter} multiplies the density of the force by
+\begin{equation}
+1+\frac{A\,t^4}{1+t^4},\qquad t=\frac{u}{u_s},\qquad u=\frac{k}{\sqrt3\,k_{\rm Ny}},\qquad
+A=A_0s^{p_A},\qquad u_s=u_0s^{p_u},\qquad s=\frac{\sigma_8(a)}{0.8},
+\end{equation}
+to make up for what a coarse grid and few steps miss, in the spirit of the learned filters of \arxiv{2207.05509} but with a
+fixed form of four numbers (\param{force_correction_amplitude}, \param{force_correction_amplitude_power},
+\param{force_correction_scale}, \param{force_correction_scale_power}). They are fitted to a better simulation from the same initial conditions and hold for one
+particle separation, force grid and number of steps. Large scales are untouched.
+
 \subsection{Accurate forces on a grid equal to the particle grid}
 
 With $N_{\rm mesh}^3$ equal to the number of particles, CIC smooths the force twice and aliases it, so $P(k)$ is low on
@@ -265,7 +285,10 @@ $\ln a$, $a^n$ (\code{powerlaw}) or the linear growth factor $D(a)$ (\code{growt
 with a velocity factor $s$ (1 without friction), a kick factor $\Delta_K$ and a drift factor $\Delta_D$, from
 $(a_{\rm pos},a_{\rm vel})$ to $(a_{\rm pos}^{\rm new},a_{\rm vel}^{\rm new})$; $F$ is the force with the prefactor $C(a)$ of the
 caller. Quinn, Tassev and FastPM are kick--drift--kick sequences (a staggering kick first, a synchronising kick last);
-BullFrog is drift--kick--drift. A sequence has \code{nsteps + 1} entries.
+BullFrog and PowerFrog are drift--kick--drift. A sequence has \code{nsteps + 1} entries. For tests Quinn and FastPM can also be run as
+drift--kick--drift or as Yoshida's fourth-order composition \cite{Yoshida1990} (\param{timestep_algorithm} \code{= DKD},
+\code{Yoshida}). The latter is three leapfrogs per step, of which the second goes back in time ($3n+1$ entries), so it needs small or logarithmic steps; in PM runs it is
+less accurate than FastPM for the same number of forces.
 
 \paragraph*{Quinn} \cite{Quinn1997}: the standard leapfrog with
 \begin{equation}
@@ -302,7 +325,10 @@ growth equation of the model ($S$: the source factor of massive neutrinos and in
 linear mode is followed exactly for any step size. In SimulationCode this is the experimental option
 \param{timestep_scaledependent_kick}, implemented in \file{SimulationCode/src/ScaleDependentKick.h}. For f(R) with $|f_{R0}|=10^{-5}$ (linear, $z=49\to0$) one step is
 within $0.015\%$ for $k\le0.4\hMpc$, where five plain FastPM steps are off by up to $6\%$; with $0.1$\,eV neutrinos
-from $z=10^7$ one step is exact, where ten plain steps are off by 2--7\%.
+from $z=10^7$ one step is exact, where ten plain steps are off by 2--7\%. The option also works for BullFrog and PowerFrog, where the
+velocities at an output are those of the growing mode from two steps before it. BullFrog keeps the 2LPT coefficients of the
+$k=0$ growth: with 5 steps from $z=19$ the second-order displacement at $k=0.04$--$0.12\hMpc$ is off by $+0.2\%$ in $\Lambda$CDM, $-0.2\%$ in f(R) with
+$|f_{R0}|=10^{-5}$ (unscreened) and $+1.0\%$ with 0.4\,eV neutrinos (FastPM: $-17\%$).
 
 \paragraph*{BullFrog} \cite{Rampf2025}: a drift--kick--drift step in growth-factor time that follows the 2LPT growing
 mode exactly after every step. With $\bm w=\dd\vx/\dd D=\bm v/G_p$ and $\bm g=\bm F/G_f$ (normalised so that
@@ -328,12 +354,27 @@ Nyquist frequency, which more steps do not remove. With massive neutrinos one Bu
 depends on $k$ while the large modes cross the horizon); one FastPM step with the scale-dependent kick to $z\approx100$
 and then one BullFrog step comes within 2\% of the converged beyond-Zel'dovich displacement.
 
+The factor $\alpha$ assumes that $D$ and $E$ solve growth equations with the same source, so that the kicks add up to the force
+when the steps go to zero. With massive neutrinos (a source $1-f_\nu$ at second order but $\approx1$ for the large-scale $D$) and in models with a
+nonlinear 2LPT source (DGP, Galileons, Horndeski) the physical second-order growth factor breaks this and $P(k)$ converges to a wrong
+answer ($-6\%$ at $k=0.8\hMpc$ for 0.4\,eV, whatever the number of steps). SimulationCode therefore gives BullFrog an $E$ solved with the
+source of $D$, with which the same run is $+0.03\%$ off with 40 steps.
+
+\paragraph*{PowerFrog} \cite{ListHahn2024}: the same step as BullFrog with another momentum factor,
+\begin{equation}
+\alpha\;\to\;p=\frac{\hat\alpha D_n^{\epsilon}+\hat\beta D_{n+1}^{\epsilon}}{D_{n+1/2}^{\epsilon}}+\hat\gamma,\qquad
+\hat\gamma=1-\hat\alpha-\hat\beta,
+\end{equation}
+whose coefficients make it second-order accurate and give it the 2LPT limit for $D_n\to0$; in EdS $\hat\alpha=0.6122$,
+$\hat\beta=-0.0498$, $\hat\gamma=0.4376$, $\epsilon=4.531$. It follows the Zel'dovich solution exactly for any step and needs only $D$. Like BullFrog it is not combined
+with COLA.
+
 \paragraph*{Velocity friction and several species.} With $\dd\bm v/\dd\ln a=-\Gamma\bm v+\bm F$, the steps are those
 of the friction-free $\bm u=e^{I}\bm v$, $I(a)=\int\Gamma\,\dd\ln a$, converted back: $s=e^{-[I(a_{\rm vel}^{\rm new})-
 I(a_{\rm vel})]}$ and the kick and drift integrands are weighted by the corresponding exponentials (FastPM: the kick that
 keeps the linear mode exact, with the growth history of the equations with the same friction). Species that feel the
 same force but different frictions (e.g.\ CDM and baryons with dark scattering) take the same scale factors with
-their own factors (\code{restep}); BullFrog, a one-fluid scheme, does not support this.
+their own factors (\code{restep}); BullFrog and PowerFrog, one-fluid schemes, do not support this.
 
 \begin{cppcode}[Time-step coefficients]
 #include <FML/NBody/TimeStepping.h>

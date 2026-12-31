@@ -44,7 +44,7 @@ Page counts change as features are documented; `main.pdf` is the local build out
 | III Linear theory | 10 Background, 11 Recombination, 12 Linear perturbations, 13 CMB and matter spectra, 14 Extended models, 15 Growth and transfer functions |
 | IV Nonlinear models | 16 Perturbation theory, 17 Spherical collapse, 18 Halo model, 19 Fitting functions and emulators |
 | V Initial conditions | 20 Random fields, 21 LPT and initial conditions |
-| VI Simulations | 22 PM/COLA, 23 Short-range forces, 24 SimulationCode, 25 Modified gravity and dark sector, 26 Gas and wave dark matter, 27 PGD and baryonification |
+| VI Simulations | 22 PM/COLA, 23 Short-range forces, 24 SimulationCode, 25 Modified gravity and dark sector, 26 Gas and wave dark matter, 27 PGD, velocity correction and baryonification |
 | VII Structures | 28 Halo finding, 29 Cosmic web, 30 Voids and tessellations |
 | VIII Statistics | 31 Power spectra, 32 Configuration space, 33 Four-point and ensembles, 34 Galaxy mocks |
 | IX Surveys and inference | 35 Surveys, 36 Weak lensing, 37 Field-level inference, 38 Sampling and fitting |

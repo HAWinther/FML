@@ -1,5 +1,5 @@
 \chapter{SimulationCode}\label{ch:simulation-code}
-\chapterstatus{written}{2026-12-02}
+\chapterstatus{written}{2026-12-31}
 
 SimulationCode is the complete particle--mesh and COLA simulation program of \fml{}: one parameter file sets up the
 initial conditions, the evolution and the analysis during the run. It uses the slab decomposition, so it is not meant
@@ -49,7 +49,7 @@ A run proceeds as follows.
       box).
 \item \textbf{Evolution}: fixed steps between the output redshifts (\param{timestep_nsteps},
       \param{timestep_method}; uniform in $a^p$ with \param{timestep_spacing_power} for the \code{powerlaw} spacing,
-      \cref{sec:nbody-timestepping}; kick--drift--kick, \param{timestep_algorithm}, the only ordering implemented); in each
+      \cref{sec:nbody-timestepping}; kick--drift--kick unless \param{timestep_algorithm} says otherwise); in each
       step the density (and its $P(k)$, almost free since it is already in Fourier
       space), the force of the gravity model, the kick and the drift, with COLA if enabled (with
       \param{simulation_enforce_LPT_trajectories} the PM force is skipped and the particles follow their LPT trajectories,
@@ -186,6 +186,15 @@ $10^{-5}$), and for CAMB input \file{scripts/make_nbody_gauge_transfer.py} makes
 (the table $T_{\rm extra}(k,z)$ given as \param{force_nbody_gauge_filename}). For a start at $z=49$
 the effect on $P(k,z=0)$ is $\approx2\%$ at $k=10^{-3}\hMpc$ and $\ll0.1\%$ above $0.01\hMpc$.
 
+\paragraph*{The Newtonian gauge} (\param{ic_newtonian_gauge} and \param{force_newtonian_gauge}, used together). The positions of a standard run are those of the $N$-body gauge.
+Those of the Newtonian gauge are $\vx-\nabla L$ with $\nabla^2L=-3\mathcal R$, a displacement that is constant in time at late times. With these options the initial
+particles are displaced and the Poisson equation is screened \cite{HahnParanjape2016},
+\begin{equation}
+-\frac1{k^2}\to-\frac1{k^2+k_s^2},\qquad k_s^2=(aH)^2\left[\tfrac92\Om_m(a)+3f\right],
+\end{equation}
+which gives the same positions as displacing the output of a standard run (\param{newtonian_gauge} in \file{SnapshotAnalyzer}, \cref{sec:sa-program}).
+Radiation is neglected, and it matters for $k<0.01\hMpc$ only. Not with COLA, several species or a lightcone.
+
 \paragraph*{Ultralight axions in the initial conditions.} With \param{ic_axion_fraction} the initial conditions come
 from the solver's mixed CDM + axion model (\param{ic_axion_log10_m}, \param{ic_axion_switch_mH}) with the particles
 all the dark matter (\code{axion_as_cdm}, \cref{sec:transfer}); the evolution is that of CDM.
@@ -202,7 +211,8 @@ all the dark matter (\code{axion_as_cdm}, \cref{sec:transfer}); the evolution is
       \param{pofk_multipole_density_assignment_method}, \param{pofk_multipole_interlacing},
       \param{pofk_multipole_subtract_shotnoise} for the monopole) and \textbf{bispectra}
       (\param{bispectrum_density_assignment_method}, \param{bispectrum_interlacing}, \param{bispectrum_subtract_shotnoise};
-      \cref{sec:pk-multipoles,sec:pk-polyspectra}).
+      \cref{sec:pk-multipoles,sec:pk-polyspectra}), the latter in bins from 0 to the Nyquist frequency or of equal width between
+      \param{bispectrum_kmin} and \param{bispectrum_kmax}.
 \item \textbf{Hybrid bias spectra} (\code{hybridbias}): the 15 cross spectra of the Lagrangian operators $1$,
       $\delta_L$, $\delta_L^2-\langle\delta_L^2\rangle$, $s^2-\langle s^2\rangle$, $\nabla^2\delta_L$ advected with the
       particles \cite{Modi2020,Kokron2021} (\cref{sec:pk-hybrid}), with Zel'dovich and one-loop predictions
@@ -213,6 +223,9 @@ all the dark matter (\code{axion_as_cdm}, \cref{sec:transfer}); the evolution is
       With PM forces haloes are smoothed on the scale of a force cell, so SO masses are biased low unless $R_\Delta$ is
       several force cells (at $1\Mpch$ cells the 200m mass function is 0.56 of the Tinker fit), while FoF masses are much
       less sensitive.
+\item \textbf{PGD and the velocity correction of PM haloes} (\param{pgd}, \param{velocity_kick}; \cref{ch:pgd-baryonification}), on a copy
+      of the particles at each output: the spectra \file{pofk_pgd_z<z>.txt}, \file{pofk_kick_z<z>.txt} and
+      \file{pofk_multipole_kick_z<z>.txt}, and the corrected particles as separate snapshots.
 \item \textbf{Baryonification} of a copy of the particles at each output (\cref{ch:pgd-baryonification}).
 \item \textbf{Images} (\param{images}): PNG pictures (and optionally \code{.npy} values) of a slab of fields projected
       along an axis at every output, \file{image_<field>_z<z>.png}, made with \file{Visualization}
@@ -239,13 +252,15 @@ all the dark matter (\code{axion_as_cdm}, \cref{sec:transfer}); the evolution is
       near the shell of the step (within \param{plc_boundary_mpch}, in any replica and across the faces of the box), with
       the linking length \param{plc_halos_linking_length}, at least \param{plc_halos_nmin_per_halo} particles and the
       buffer \param{plc_halos_buffer_mpch} from the neighbouring tasks;
+      the haloes are found with the particles in the middle of the step (\param{plc_halos_midstep}, default; at its start on average half a
+      step of growth is missing, 1--3\% of the haloes with $\geq20$ particles and 3--8\% of those with $\geq300$ for 40 steps to $z=0$);
       each halo moves with the mean velocity of its particles and is recorded once, where its centre of mass crosses the
       lightcone, with the same crossing code as the particles (\file{halos_lightcone.txt}: position, velocity, redshift,
       $N$, FoF mass, velocity dispersion). The shell restriction (\param{plc_halos_shell_only}, default) gives the same
       catalogue as linking all the particles.
       Against FoF run afterwards on the particle lightcone ($64^3$ in $128\Mpch$, an octant to $z=0.12$) the halo counts
       per radial shell agree to 2\% and 99.9\% of the haloes with $\geq50$ particles are matched, with 1\% lower masses
-      (the haloes are found at the start of the step). In a $192^3$, $1\,h^{-1}$Gpc run with an octant to $z=1$ the haloes
+      (measured with the haloes found at the start of the step). In a $192^3$, $1\,h^{-1}$Gpc run with an octant to $z=1$ the haloes
       cost 16\,s of 132\,s.
 \end{itemize}
 The same analysis layer is available for snapshots of any simulation through SnapshotAnalyzer (\cref{ch:snapshot-analyzer}).

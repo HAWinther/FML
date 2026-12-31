@@ -194,6 +194,21 @@ The entries below are relative to upstream commit `f9f666a` (April 2026).
   second or third order than at first; `growth_from_LPTGrowthFactors` now solves them with `source_1`. `lpt3` refuses a
   second-order source N != 1 (its third order is that of GR). `test_sfbb sources`: 5 checks (4 fail on the old code).
 
+### Time stepping: PowerFrog
+- `timestep_method = "PowerFrog"` in `SimulationCode` and `TimestepMethod::PowerFrog` in `FML/NBody/TimeStepping.h` (List & Hahn
+  2024, arXiv:2301.09655): the step of BullFrog with another kick, Zel'dovich consistent, second-order accurate and with the 2LPT
+  limit at early times. Needs only D1. Not with COLA or several species.
+
+### SO halos: small halos next to big ones
+- `fof_so_grow_radius_factor` (2) in `SimulationCode` and `SnapshotAnalyzer`: the outermost crossing of the density threshold is
+  searched within this times the initial radius (doubled while the density inside is above the threshold). Before, a small halo next
+  to a big one often got more than the mass of the big one: n(> 1e14 Msun/h) was 76% too high for M_200m in a 512^3
+  Gadget-4 snapshot. 0: as before.
+
+### Friends-of-friends: threads and large messages
+- `FoFDomain`: the linking, packing and ID write-back run with OpenMP, and the boundary particles are exchanged in pieces of
+  ~256 MB, without the limit of 2 GB per message. `FML_FOF_PROFILE` in the environment prints the time and memory of each phase.
+
 ### `coupled_quintessence_general`: coupled quintessence with V and the CDM coupling given as expressions
 - `Cosmology`: V = V0 u(phi) coupled to the CDM through m ~ A(phi), with u and A expressions in phi and p0 ... p9
   (`cq_V`, `cq_A`, `cqg_p0` ...; Background/Expression.h), beta(phi) = -dlnA/dphi and its derivative in the

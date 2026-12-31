@@ -1,5 +1,5 @@
 \chapter{Halo finding and merger histories}\label{ch:halo-finding}
-\chapterstatus{written}{2026-11-26}
+\chapterstatus{written}{2026-12-31}
 
 Halos are found with friends-of-friends (standard and relaxed), their spherical-overdensity properties measured around
 the FoF centres, substructure resolved with a phase-space finder, and halos followed between snapshots by particle
@@ -31,7 +31,8 @@ are sorted by one coordinate first (20--30\% faster).
 particle domain, \code{FriendsOfFriends(domain, part, ...)} with a given one): each task receives copies of the particles within a buffer
 of its slab (2 neighbours) or pencil (up to 8) from the neighbouring tasks, links its particles and the copies, and keeps the groups
 whose centre it owns; the FoF IDs of the
-copies are sent back to their owners, and IDs are unique across tasks. The buffer must exceed the largest halo
+copies are sent back to their owners, and IDs are unique across tasks. The linking and the packing of the messages run with OpenMP threads, the
+boundary is exchanged in pieces of $\sim256$\,MB, and \code{FML_FOF_PROFILE} in the environment prints the time and memory of each phase. The buffer must exceed the largest halo
 (\param{fof_buffer_length_mpch}, default $3\Mpch$); groups that reach its edge are counted and reported, as they might be cut and found
 twice. Tasks without particles take part normally.
 
@@ -98,6 +99,11 @@ modes and at several redshifts; one bin without the velocity cut is standard FoF
       defined at simulation resolution: the innermost particles are Poisson noise around a centre that is not on a particle;
 \item mass-weighted mean velocity and dispersion inside the first radius.
 \end{enumerate}
+The outermost crossing can lie beyond a massive neighbour, which gives a small halo next to it more than the neighbour's mass. The search is therefore limited to a
+growth sphere of \param{fof_so_grow_radius_factor} (default 2) times the initial radius, doubled while the mean density inside is still above the
+lowest threshold. If two FoF haloes end up on the same centre the one with more FoF particles is kept and the other flagged
+as overlapping. For low overdensities (\code{100m}) \param{fof_so_clean_definitions} in \file{SnapshotAnalyzer} replaces the mass of a halo inside the radius of a more
+massive one by the median of haloes with the same first mass.
 The definitions in \file{SimulationCode} (\param{fof_so_definitions}) are $\Delta$ times the mean (\code{200m}), the critical density
 (\code{500c}) or the virial overdensity of Bryan and Norman (\code{vir}) \cite{BryanNorman1998}. The search radius is the same on all tasks
 so results do not depend on the decomposition; particles come from every slab that intersects the search spheres, the buffer is refreshed

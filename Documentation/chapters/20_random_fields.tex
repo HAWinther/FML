@@ -1,5 +1,5 @@
 \chapter{Gaussian and non-Gaussian random fields}\label{ch:random-fields}
-\chapterstatus{written}{2026-11-14}
+\chapterstatus{written}{2026-12-31}
 
 The initial conditions of a simulation, mock fields for testing estimators and the prior draws of field-level
 inference all start from a realisation of a random field with a given power spectrum. This chapter describes how \fml{}
@@ -148,7 +148,7 @@ needs $\phi_{-1/3}$ even when $c_1=0$, term 3 needs $\phi_{-1/3}$ and $\phi_{-2/
 orthogonal shapes with $u=0$ this is five simultaneous grids and six transforms; at most six grids and eight
 transforms. The DC mode is set to zero after each step and finished buffers are moved into the output. Kernel
 parameters must agree on all ranks (the transforms are collective). The same \cls{RandomFieldOptions} select the
-backend.
+backend. The Gaussian generator \code{generate_gaussian_random_field_fourier} also evaluates $P(k)$ exactly in every cell.
 \end{implementation}
 
 \paragraph*{Density field and conventions.}
@@ -159,7 +159,9 @@ depends on the sign convention relating the Bardeen and gravitational potentials
 (\param{ic_random_field_type} \code{= nongaussian}, \param{ic_fnl_type}, \param{ic_fnl}) the non-Gaussianity is
 added to $\Phi=\frac35g(z)\zeta$ at \param{ic_fnl_redshift}, with $g=D/a$ the linear suppression of the potential:
 $z=0$ is the usual large-scale-structure convention and a matter-era redshift (e.g.\ 30) the CMB convention, with
-$f_{\rm NL}^{\rm LSS}=f_{\rm NL}^{\rm CMB}/g(0)\approx1.27f_{\rm NL}^{\rm CMB}$ for $\Om_m=0.32$.
+$f_{\rm NL}^{\rm LSS}=f_{\rm NL}^{\rm CMB}/g(0)\approx1.27f_{\rm NL}^{\rm CMB}$ for $\Om_m=0.32$. For paired simulations
+\param{ic_reverse_phases} reverses the phases of the Gaussian field and keeps $f_{\rm NL}$; reversing the whole field would give the pair
+$-f_{\rm NL}$.
 
 \begin{validation}[Validation (\file{tests/test_random_fields.cpp})]
 \begin{itemize}

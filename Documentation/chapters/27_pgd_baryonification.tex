@@ -1,15 +1,15 @@
-\chapter{Potential gradient descent and baryonification}\label{ch:pgd-baryonification}
-\chapterstatus{written}{2026-11-20}
+\chapter[PGD, velocity correction and baryonification]{Potential gradient descent, velocity correction and baryonification}\label{ch:pgd-baryonification}
+\chapterstatus{written}{2026-12-31}
 
-Two post-processing methods move the particles of a gravity-only simulation to mimic physics it does not resolve or
-contain: potential gradient descent (PGD) sharpens the haloes of low-resolution PM simulations, and baryonification
-displaces particles around haloes to mimic the effect of gas, stars and feedback on the matter distribution.
+Three post-processing methods change the particles of a gravity-only simulation to mimic physics it does not resolve or
+contain: potential gradient descent (PGD) sharpens the haloes of low-resolution PM simulations, the velocity correction gives their
+particles the velocity dispersion they lack, and baryonification displaces particles around haloes to mimic the effect of gas, stars and feedback on the matter distribution.
 
-\begin{modulebox}{PGD and Baryonification}
-\file{PGD/PotentialGradientDecent.h} (example \file{PGD/example}); \file{Baryonification/Baryonification.h},
+\begin{modulebox}{PGD, VelocityKick and Baryonification}
+\file{PGD/PotentialGradientDecent.h} (example \file{PGD/example}), \file{Analysis/PGDCorrection.h}; \file{Analysis/VelocityKick.h}; \file{Baryonification/Baryonification.h},
 \file{Baryonification/Profiles.h} (namespace \nsp{FML::BARYONIFICATION}); SimulationCode integration
 \file{src/BaryonificationOutput.h/.cpp}.\par
-Documentation: \file{Baryonification/README.md}, \file{SimulationCode/ANALYSIS.md}.
+Documentation: \file{Baryonification/README.md}, \file{SimulationCode/ANALYSIS.md}, \file{SimulationCode/VELOCITY_DISPERSION.md}.
 \end{modulebox}
 
 \section{Potential gradient descent}\label{sec:pgd}
@@ -26,7 +26,32 @@ $\mathcal N=4\pi G\bar\rho/H_0^2=\frac32\Om_m$ (with $\bar\rho$ the comoving mea
 particles towards overdensities. The density is assigned to a grid, filtered and differentiated in Fourier space, and
 the displacement interpolated back to the particles. The function is collective; the \cls{MPIParticles} overload
 communicates the moved particles. Parameters: $k_l$, $k_s$ (in box units) and $\alpha$, calibrated by the paper's
-fitting formulae (\code{pgd_fitting_formula_*}).
+fitting formulae (\code{pgd_fitting_formula_*}). \param{pgd} applies it at every output of SimulationCode (to a copy of the
+particles) and in SnapshotAnalyzer before the analyses. Find haloes before applying PGD.
+
+\section{Velocity correction of PM haloes}\label{sec:velocity-kick}
+
+The internal motions of haloes are not resolved by a PM force with cells of $0.5$--$1\Mpch$: at $z=0$ the 1D velocity dispersion of
+haloes of 20--50 particles is 0.37 of the relation of Evrard et al.\ \cite{Evrard2008}, and 0.61 above 1000 particles. The fingers of God
+are too weak, and the redshift-space power is too high on small scales although the real-space power is too low. PGD does not help, as it only moves positions.
+\param{velocity_kick} adds the missing dispersion as random velocities:
+\begin{itemize}
+\item particles in FoF (or relaxed FoF) haloes get a Gaussian velocity whose radial and tangential variances are $T(N,x)-S(N,x)$ in
+      units of the expected dispersion squared of the halo, with $x=r/R_{200m}$ and $N$ the number of particles. $T$ is a table measured in a converged
+      simulation and $S$ the stacked profile of the simulation itself. The velocities are correlated over
+      \param{velocity_kick_correlation_length} $R_{200m}$ within a halo, and its mean velocity is unchanged;
+\item particles outside haloes get independent velocities that raise the dispersion about the local mean velocity, as a function
+      of $1+\delta$, to that of the table (\param{velocity_kick_field}).
+\end{itemize}
+The table is written by the same code from the converged simulation (\param{velocity_kick_mode} \code{= "measure"}), with the same halo settings and mean
+particle separation (\param{velocity_kick_thin} thins a finer lattice), and is read with \param{velocity_kick_table}. For another cosmology (\param{velocity_kick_sigma8}) the halo part scales
+with $V_{200m}^2$ and the field part with $(aHf\sigma_8)^2$. The positions do not change, so it can follow PGD.
+
+\begin{validation}[Validation: velocity correction]
+$256^3$ particles in $250\Mpch$, COLA with 40 steps and PGD, $z=0$, three realisations not used in the table: the rms errors of $P_0$, $P_2$, $P_4$ over
+$0.1<k<1\hMpc$ go from $19.8$, $10.7$, $7.7\%$ to $0.5$, $0.6$, $0.9\%$ of $P_0$. SimulationCode and SnapshotAnalyzer agree to
+$2\times10^{-4}$ of $P_0$ on the same particles.
+\end{validation}
 
 \section{Baryonification}\label{sec:baryonification}
 

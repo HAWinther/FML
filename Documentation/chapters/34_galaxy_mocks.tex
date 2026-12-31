@@ -1,5 +1,5 @@
 \chapter{Galaxy mocks}\label{ch:galaxy-mocks}
-\chapterstatus{written}{2026-11-14}
+\chapterstatus{written}{2026-12-31}
 
 Galaxy catalogues are made from halo catalogues with a halo occupation distribution (HOD): occupation numbers from the halo
 mass, positions and velocities from an NFW profile or from member particles, and optionally assembly bias from a secondary halo
@@ -58,6 +58,11 @@ f\,p_{\rm low}+h\,p_{\rm high}=p,\qquad f\,\mu_{\rm low}+h\,\mu_{\rm high}=\mu,
 interpolating linearly in $|A|$ between the baseline and the extremal allocation (for $A>0$ centrals fill the high population first, $(p_{\rm low},p_{\rm high})=(0,p/h)$
 if $p\le h$, else $((p-h)/f,1)$; satellites $(0,\mu/h)$). Satellites are decorated as marginal means so their mean is kept when the central probability
 changes. Conservation holds for the population first moments if the percentiles are calibrated at fixed mass; the percentile calibration is the user's.
+
+\paragraph*{From a snapshot.} \param{hod} in \file{SnapshotAnalyzer} (\file{Analysis/GalaxyMocks.h}, \cref{ch:snapshot-analyzer}) makes mocks from its own halo catalogue
+and measures $P(k)$ and the redshift-space multipoles, averaged over \param{hod_nrealizations}. Satellites follow an NFW profile or are
+placed on random particles of the halo (\param{hod_satellites} \code{= "particles"}), \param{hod_number_density} shifts the mass parameters together to a
+given number density, and \param{hod_reference_catalogue} takes the halo masses from a reference simulation by abundance matching.
 
 \begin{validation}[Validation: HOD]
 16\,000 decorated-HOD cases against an independent 80-digit Decimal implementation to $10^{-16}$, and against the original Halotools \code{HeavisideAssembias}

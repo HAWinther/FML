@@ -57,6 +57,8 @@ Every parameter of SimulationCode (\cref{ch:simulation-code}), as the code defin
 \param{cosmology_JBD_density_parameter_definition}\newline{\footnotesize string, \code{"hi-class"}} & \code{cosmology_model} = JBD & Definition of the density parameters Omega = 8pi \code{G_}\emph{ rho / 3H0\textasciicircum{}2 (which G\_} to use). Options: \code{Gbare}, \code{Gnewton}, \code{Gtoday}, \code{hi-class} \\[2pt]
 \param{cosmology_w0}\newline{\footnotesize double, \emph{required}} & \code{cosmology_model} = w0waCDM & Dark energy equation of state w(a) = w0 + wa(1-a): w0 \\[2pt]
 \param{cosmology_wa}\newline{\footnotesize double, \emph{required}} & \code{cosmology_model} = w0waCDM & Dark energy equation of state w(a) = w0 + wa(1-a): wa \\[2pt]
+\param{cosmology_w0wa_perturbations}\newline{\footnotesize int, \code{1}} & \code{cosmology_model} = w0waCDM & The dark-energy perturbations: 1 PPF (any w(a)), 2 fluid (w must not reach -1), 0 none (smooth) (only for the IC and the N-body gauge source from the internal Einstein-Boltzmann solver) \\[2pt]
+\param{cosmology_w0wa_cs2}\newline{\footnotesize double, \code{1}} & \code{cosmology_model} = w0waCDM & The rest-frame sound speed squared of the dark energy (as \code{cosmology_w0wa_perturbations}) \\[2pt]
 \param{cosmology_quintessence_potential}\newline{\footnotesize string, \emph{required}} & \code{cosmology_model} = Quintessence & The potential V = V0 u(phi), phi in units of Mpl: exponential u = exp(-lambda phi), \code{inverse_power_law} u = phi\textasciicircum{}-alpha, pngb u = 1 + cos(phi/f), hilltop u = (1 - (phi/mu)\textasciicircum{}p)\textasciicircum{}2. V0 is found so that OmegaDE today = 1 - OmegaM - OmegaR - OmegaK. Options: \code{exponential}, \code{inverse_power_law}, \code{pngb}, \code{hilltop} \\[2pt]
 \param{cosmology_quintessence_phi_ini}\newline{\footnotesize double, \code{0}} & \code{cosmology_model} = Quintessence & The initial value of the field (units of Mpl; deep in the radiation era) \\[2pt]
 \param{cosmology_quintessence_dphidlna_ini}\newline{\footnotesize double, \code{0}} & \code{cosmology_model} = Quintessence & The initial dphi/dlna (0: frozen) \\[2pt]
@@ -186,12 +188,12 @@ Every parameter of SimulationCode (\cref{ch:simulation-code}), as the code defin
 \bottomrule
 \endlastfoot
 \param{timestep_nsteps}\newline{\footnotesize int list, \emph{required}} & always & Number of steps between the outputs (one per output redshift). If only one number it is the total number of steps \\[2pt]
-\param{timestep_algorithm}\newline{\footnotesize string, \code{"KDK"}} & always & The time-stepping algorithm (only KDK is implemented). Options: \code{KDK} \\[2pt]
-\param{timestep_method}\newline{\footnotesize string, \code{"Quinn"}} & always & The time-stepping method. Quinn: standard leapfrog. Tassev: modified leapfrog for COLA. FastPM: leapfrog that follows linear growth exactly (Feng et al. 2016). BullFrog: follows 2LPT growth after every step (Rampf, List \& Hahn 2024), not for COLA. Options: \code{Quinn}, \code{Tassev}, \code{FastPM}, \code{BullFrog} \\[2pt]
+\param{timestep_algorithm}\newline{\footnotesize string, \code{"KDK"}} & always & The order of the operations for \code{timestep_method} = Quinn and FastPM (BullFrog and PowerFrog are always DKD). KDK: kick-drift-kick. DKD: drift-kick-drift. Yoshida: 4th-order symplectic (Yoshida 1990), for tests: three KDK substeps and forces per step, one of them back in time (needs small or logarithmic steps); less accurate than FastPM at the same cost in a PM code. Options: \code{KDK}, \code{DKD}, \code{Yoshida} \\[2pt]
+\param{timestep_method}\newline{\footnotesize string, \code{"Quinn"}} & always & The time-stepping method. Quinn: standard leapfrog. Tassev: modified leapfrog for COLA. FastPM: leapfrog that follows linear growth exactly (Feng et al. 2016). BullFrog: follows 2LPT growth after every step (Rampf, List \& Hahn 2024), not for COLA. PowerFrog: Zel'dovich-consistent DKD with the 2LPT asymptote (List \& Hahn 2024), not for COLA. Options: \code{Quinn}, \code{Tassev}, \code{FastPM}, \code{BullFrog}, \code{PowerFrog} \\[2pt]
 \param{timestep_cola_nLPT}\newline{\footnotesize double, \code{-2.5}} & always & The nLPT parameter of the Tassev time-stepping \\[2pt]
 \param{timestep_scalefactor_spacing}\newline{\footnotesize string, \code{"linear"}} & always & Spacing of the steps in the scale factor (powerlaw: uniform in a\textasciicircum{}\code{timestep_spacing_power}, growthfactor: uniform in the linear growth factor D(a), as in Rampf, List \& Hahn 2024). Options: \code{linear}, \code{logarithmic}, \code{powerlaw}, \code{growthfactor} \\[2pt]
 \param{timestep_spacing_power}\newline{\footnotesize double, \code{1}} & \code{timestep_scalefactor_spacing} = powerlaw & The steps are uniform in a\textasciicircum{}power \\[2pt]
-\param{timestep_scaledependent_kick}\newline{\footnotesize bool, \code{false}} & \code{timestep_method} = FastPM & Experimental: multiply the force of each kick by a factor per k such that the linear growing mode of a scale-dependent growth D(k, a) (\code{G_eff}(k, a), massive neutrinos) is followed exactly for any step size (Zel'dovich-consistent at every k; the drift is unchanged and the velocities between the kicks are effective ones). Nothing changes without scale-dependent growth (see ScaleDependentKick.h) \\[2pt]
+\param{timestep_scaledependent_kick}\newline{\footnotesize bool, \code{false}} & \code{timestep_method} = FastPM, BullFrog, PowerFrog & Experimental: multiply the force of each kick by a factor per k such that the linear growing mode of a scale-dependent growth D(k, a) (\code{G_eff}(k, a), massive neutrinos) is followed exactly for any step size (Zel'dovich-consistent at every k; the drift is unchanged and the velocities between the kicks are effective ones). BullFrog and PowerFrog need at least two steps before every output for exact linear velocities there. Nothing changes without scale-dependent growth (see ScaleDependentKick.h) \\[2pt]
 \end{longtable}}
 
 \section{Initial conditions}
@@ -219,7 +221,8 @@ Every parameter of SimulationCode (\cref{ch:simulation-code}), as the code defin
 \param{ic_axion_switch_mH}\newline{\footnotesize double, \code{0}} & \code{ic_type_of_input} = internal or tables & The switch of the axion to its oscillation-averaged fluid (the solver's \code{ax_switch_mH}; with \code{ic_axion_fraction} > 0): 0 = once it oscillates fast (m/H \textasciitilde{} 125), 3 = at m = 3H as axionCAMB \\[2pt]
 \param{ic_input_redshift}\newline{\footnotesize double, \emph{required}} & always & The redshift of the input P(k) / T(k) \\[2pt]
 \param{ic_fix_amplitude}\newline{\footnotesize bool, \code{true}} & always & Fix the amplitude of the modes when generating the random field \\[2pt]
-\param{ic_reverse_phases}\newline{\footnotesize bool, \code{false}} & always & Reverse the phases (for paired simulations) \\[2pt]
+\param{ic_newtonian_gauge}\newline{\footnotesize bool, \code{false}} & always & Displace the initial particles from the N-body gauge to the Newtonian gauge (use with \code{force_newtonian_gauge} = true). The displacement -grad L, nabla\textasciicircum{}2 L = -3 R, is constant in time, so the velocities do not change \\[2pt]
+\param{ic_reverse_phases}\newline{\footnotesize bool, \code{false}} & always & Reverse the phases (for paired simulations; with fNL those of the Gaussian field, fNL is the same) \\[2pt]
 \param{ic_random_field_type}\newline{\footnotesize string, \code{"gaussian"}} & always & Type of IC: gaussian, nongaussian, \code{read_particles} (read a GADGET file and use that, reconstructing the LPT fields if COLA) or \code{read_phases} (take the phases from a GADGET file). Options: \code{gaussian}, \code{nongaussian}, \code{read_particles}, \code{read_phases} \\[2pt]
 \param{ic_LPT_order}\newline{\footnotesize int, \code{2}} & always & The LPT order used to make the IC \\[2pt]
 \param{ic_LPT_dealiasing}\newline{\footnotesize bool, \code{false}} & always & Dealias the nonlinear 2LPT and 3LPT sources: compute them on a 3N/2 (2LPT) or 2N (3LPT) mesh so that the products of the modes do not alias onto the grid (LPT/Dealiasing.h). Costs (3/2)\textasciicircum{}3 or 8 times the memory of an IC grid while the IC are made \\[2pt]
@@ -258,6 +261,13 @@ Every parameter of SimulationCode (\cref{ch:simulation-code}), as the code defin
 \param{force_lattice_greens_until_redshift}\newline{\footnotesize double, \code{-1}} & \code{force_lattice_greens_function} = true & Use the lattice-calibrated Green's function for steps with z > this (-1: always) \\[2pt]
 \param{force_lattice_greens_taper_kmin}\newline{\footnotesize double, \code{-1}} & \code{force_lattice_greens_function} = true & The factor is applied fully below this wavenumber of the particle mode (units of the particle Nyquist frequency) and tapered to 1 at the particle Nyquist frequency. -1: fiducial (1, no taper, if \code{force_nmesh} = \code{particle_Npart_1D}, otherwise 0.7: on a finer grid the untapered factor is unstable over many steps) \\[2pt]
 \param{force_lattice_greens_cap}\newline{\footnotesize double, \code{-1}} & \code{force_lattice_greens_function} = true & Clip the factor to [1/cap, cap]. -1: fiducial (no clipping if \code{force_nmesh} = \code{particle_Npart_1D}, otherwise 3) \\[2pt]
+\param{force_correction_filter}\newline{\footnotesize bool, \code{false}} & always & Multiply the density of the force by 1 + A t\textasciicircum{}4/(1+t\textasciicircum{}4), t = \code{u/u_s}, u = k/(sqrt(3) \code{k_Ny},force grid), an empirical boost on small scales fitted to a better simulation (ForceCorrection.h) \\[2pt]
+\param{force_correction_amplitude}\newline{\footnotesize double, \emph{required}} & \code{force_correction_filter} = true & A = this (sigma8(a)/0.8)\textasciicircum{}power \\[2pt]
+\param{force_correction_amplitude_power}\newline{\footnotesize double, \code{0}} & \code{force_correction_filter} = true & The power for A \\[2pt]
+\param{force_correction_scale}\newline{\footnotesize double, \emph{required}} & \code{force_correction_filter} = true & \code{u_s} = this (sigma8(a)/0.8)\textasciicircum{}power \\[2pt]
+\param{force_correction_scale_power}\newline{\footnotesize double, \code{0}} & \code{force_correction_filter} = true & The power for \code{u_s} \\[2pt]
+\param{force_correction_sigma8}\newline{\footnotesize double, \code{0}} & \code{force_correction_filter} = true & The linear sigma8 at z = 0 of the simulation. 0: from the initial power spectrum \\[2pt]
+\param{force_newtonian_gauge}\newline{\footnotesize bool, \code{false}} & always & The positions are those of the Newtonian gauge (use with \code{ic_newtonian_gauge} = true): the Poisson equation is (nabla\textasciicircum{}2 - \code{k_s}\textasciicircum{}2) Phi = 4 pi G a\textasciicircum{}2 rho delta with \code{k_s}\textasciicircum{}2 = (aH)\textasciicircum{}2 (9/2 \code{Omega_m}(a) + 3 f) (Hahn \& Paranjape 2016). Matters for k < 0.01 h/Mpc. For late times: radiation is neglected in \code{k_s} \\[2pt]
 \param{force_early_method}\newline{\footnotesize string, \code{"none"}} & always & A more accurate force at early times (when the particles are still close to the lattice and CIC is inaccurate): nufft (NUFFT density and interpolation) or interlaced (\code{force_early_interlacing_order} shifted grids with \code{force_early_density_assignment_method} and window deconvolution) for steps at z > \code{force_early_until_redshift}, then the normal force settings. none: off. Options: \code{none}, \code{nufft}, \code{interlaced} \\[2pt]
 \param{force_early_until_redshift}\newline{\footnotesize double, \code{10}} & \code{force_early_method} in \{nufft, interlaced\} & Use the early force for z > this \\[2pt]
 \param{force_early_interlacing_order}\newline{\footnotesize int, \code{2}} & \code{force_early_method} = interlaced & Number of shifted grids at early times \\[2pt]
@@ -272,6 +282,7 @@ Every parameter of SimulationCode (\cref{ch:simulation-code}), as the code defin
 \param{force_nbody_gauge_filename}\newline{\footnotesize string, \emph{required}} & \code{force_nbody_gauge} = true and \code{ic_type_of_input} = camb & The table \code{T_extra}(k,z) (\code{nbgauge_extra.txt} from \code{scripts/make_nbody_gauge_transfer.py}) \\[2pt]
 \param{force_use_finite_difference_force}\newline{\footnotesize bool, \code{false}} & always & Experimental: compute forces with finite differences of the potential \\[2pt]
 \param{force_finite_difference_stencil_order}\newline{\footnotesize int, \code{4}} & always & Experimental: order of the finite difference stencil \\[2pt]
+\param{force_one_mesh}\newline{\footnotesize bool, \code{false}} & always & One mesh and two Fourier transforms per step instead of four and four: the density mesh becomes the potential, and the finite differences (\code{force_finite_difference_stencil_order}: 2, 4 or 6 points) are taken at the particles. Order 4 gives the same force as \code{force_gradient_kernel} = \code{discrete_4pt.} 3D, \code{gravity_model} = GR, no force interlacing, no nufft, no neutrino particles \\[2pt]
 \end{longtable}}
 
 \section{Lightcone}
@@ -300,6 +311,7 @@ Every parameter of SimulationCode (\cref{ch:simulation-code}), as the code defin
 \param{plc_halos_linking_length}\newline{\footnotesize double, \code{0.2}} & lightcone = true and \code{plc_halos} = true & Linking length of the lightcone halos in units of the mean particle separation \\[2pt]
 \param{plc_halos_buffer_mpch}\newline{\footnotesize double, \code{0}} & lightcone = true and \code{plc_halos} = true & FoF buffer region from neighbor tasks for the lightcone halos (Mpc/h; larger than the largest halo). 0: the larger of 3 Mpc/h and 10 linking lengths \\[2pt]
 \param{plc_halos_shell_only}\newline{\footnotesize bool, \code{true}} & lightcone = true and \code{plc_halos} = true & Link only the particles within \code{plc_boundary_mpch} (plus the largest displacement of the step) of the lightcone shell of the step (in any replica). false: all the particles every step (for tests; the same halos) \\[2pt]
+\param{plc_halos_midstep}\newline{\footnotesize bool, \code{true}} & lightcone = true and \code{plc_halos} = true & Find the lightcone halos in the middle of the step they cross in. false: at the start of the step (the masses then lack half a step of growth on average) \\[2pt]
 \param{plc_make_onion_density_maps}\newline{\footnotesize bool, \code{false}} & lightcone = true & Make (Healpix) density maps delta(z, theta) \\[2pt]
 \param{plc_nside}\newline{\footnotesize int, \code{256}} & lightcone = true and \code{plc_make_onion_density_maps} = true & Healpix nside of the maps (npix = 12 nside\textasciicircum{}2; at most 8192) \\[2pt]
 \param{plc_da_maps}\newline{\footnotesize double, \code{0.02}} & lightcone = true and \code{plc_make_onion_density_maps} = true & Roughly the size of the bins in a for the maps \\[2pt]
@@ -380,6 +392,7 @@ Every parameter of SimulationCode (\cref{ch:simulation-code}), as the code defin
 \param{fof_massfunction_Mmin}\newline{\footnotesize double, \code{1e+10}} & fof = true & fof: smallest mass of the mass function (Msun/h) \\[2pt]
 \param{fof_massfunction_Mmax}\newline{\footnotesize double, \code{1e+16}} & fof = true & fof: largest mass of the mass function (Msun/h) \\[2pt]
 \param{fof_so_definitions}\newline{\footnotesize string list, \texttt{\{\}}} & fof = true & fof: spherical overdensity masses around the FoF halos, e.g. \{"200m", "500c", "vir"\} (<Delta>m: Delta times the mean CDM+baryon density, <Delta>c: the critical density, vir: Bryan \& Norman 1998). Empty: none. The spheres must fit in \code{fof_buffer_length_mpch} \\[2pt]
+\param{fof_so_grow_radius_factor}\newline{\footnotesize double, \code{2}} & fof = true & fof: Spherical overdensity: grow each sphere to this factor times its starting radius (1.5 \code{R_200m} of the FoF mass), doubled while the mean density inside is still above Delta, up to \code{fof_buffer_length_mpch}, and take the outermost crossing within it. 0: the whole buffer (then a small halo next to a cluster can get a mass larger than the cluster's, and it is much slower) \\[2pt]
 \param{fof_relaxed}\newline{\footnotesize bool, \code{false}} & fof = true & fof: relaxed FoF instead of standard FoF (Dai et al. 2019; FastPM's RFOF; see FriendsOfFriends/RelaxedFoF.md): a linking length that is longer for small halos, and rejection of fake halos by their velocity dispersion. \code{fof_linking_length} and \code{fof_nmin_per_halo} are then not used \\[2pt]
 \param{fof_relaxed_mode}\newline{\footnotesize string, \code{"fastpm"}} & fof = true and \code{fof_relaxed} = true & fastpm: the halo bins only, as FastPM (its parameters were fitted for this); paper: then shorter linking lengths (x 0.9 per pass) for the particles of rejected halos, as Algorithm 1 of the paper. Options: \code{fastpm}, \code{paper} \\[2pt]
 \param{fof_relaxed_l1}\newline{\footnotesize double, \code{0.25}} & fof = true and \code{fof_relaxed} = true & Linking length of the smallest halos: l1 - a1 / (1 + z) (units of the mean particle separation; FastPM's defaults are fitted to TNG300-2-Dark for FastPM with a mean separation of 0.3 Mpc/h and 40 steps) \\[2pt]
@@ -445,6 +458,49 @@ Every parameter of SimulationCode (\cref{ch:simulation-code}), as the code defin
 \param{bispectrum_interlacing}\newline{\footnotesize bool, \code{true}} & bispectrum = true & Use interlaced grids to reduce aliasing \\[2pt]
 \param{bispectrum_subtract_shotnoise}\newline{\footnotesize bool, \code{false}} & bispectrum = true & Subtract shot-noise \\[2pt]
 \param{bispectrum_shell_overlap_weights}\newline{\footnotesize bool, \code{false}} & bispectrum = true & Weight the Fourier cells by their volume overlap with the k-shells (continuous shells, as in CONCEPT) instead of 0/1 from the cell centre \\[2pt]
+\param{bispectrum_kmin}\newline{\footnotesize double, \code{0}} & bispectrum = true & Lower edge of the first k-bin (h/Mpc). If this or \code{bispectrum_kmax} is > 0 all bins have the same width; else the first and the last bin are half as wide as the others \\[2pt]
+\param{bispectrum_kmax}\newline{\footnotesize double, \code{0}} & bispectrum = true & Upper edge of the last k-bin (h/Mpc). 0: the Nyquist frequency of the grid \\[2pt]
+\end{longtable}}
+
+\section{Potential gradient descent (PGD)}
+
+{\small\begin{longtable}{@{}>{\raggedright\arraybackslash}p{4.3cm}>{\raggedright\arraybackslash}p{2.8cm}>{\raggedright\arraybackslash}p{8.1cm}@{}}
+\toprule Parameter (type, default) & Used when & Description \\ \midrule
+\endfirsthead
+\toprule Parameter (type, default) & Used when & Description \\ \midrule
+\endhead
+\bottomrule
+\endlastfoot
+\param{pgd}\newline{\footnotesize bool, \code{false}} & always & Potential gradient descent (Dai, Feng \& Seljak 2018) at every output, on a copy of the particles: P(k) of the displaced particles in \code{pofk_pgd_z<z>.txt} (with pofk = true, the same settings) and their snapshot \code{gadget_pgd_z<z>} (with \code{output_particles} = true). The halos and the other outputs use the particles without PGD \\[2pt]
+\param{pgd_alpha}\newline{\footnotesize double, \code{0}} & pgd = true & The strength alpha at z = 0 (the normalisation 1.5 OmegaM of the paper); 0: calibrated against EuclidEmulator2 for COLA with a 2x CIC force grid and 40 steps (runs/pgd): 0.0044 (Delta / 0.977 Mpc/h)\textasciicircum{}2.69 with Delta the mean particle separation, fitted at Delta = 1 and 2 Mpc/h (rms of \code{P/P_EE2} - 1 up to \code{k_Ny} 1.1-2.7\% at z <= 1). The paper's fitting formula is for Delta <= 1 Mpc/h and FastPM \\[2pt]
+\param{pgd_alpha_a_power}\newline{\footnotesize double, \code{-1.25}} & pgd = true & alpha(a) = \code{pgd_alpha} a\textasciicircum{}\code{pgd_alpha_a_power} (-1.25: fitted with the calibrated \code{pgd_alpha}) \\[2pt]
+\param{pgd_klowpass}\newline{\footnotesize double, \code{1.5}} & pgd = true & \code{k_l} (h/Mpc) of the filter exp(-\code{k_l}\textasciicircum{}2/k\textasciicircum{}2) that removes the large scales \\[2pt]
+\param{pgd_khighpass}\newline{\footnotesize double, \code{0}} & pgd = true & \code{k_s} (h/Mpc) of the filter exp(-k\textasciicircum{}\code{4/k_s}\textasciicircum{}4) that removes the small scales; 0: 6 / Delta with Delta the mean particle separation in Mpc/h (fitted: 6 at 1 Mpc/h, 3 at 2 Mpc/h) \\[2pt]
+\param{pgd_nmesh}\newline{\footnotesize int, \code{0}} & pgd = true & Grid size of the PGD force; 0: 2 \code{particle_Npart_1D} (as fitted) \\[2pt]
+\param{pgd_density_assignment_method}\newline{\footnotesize string, \code{"CIC"}} & pgd = true & Density assignment method of the PGD force. Options: \code{NGP}, \code{CIC}, \code{TSC}, \code{PCS}, \code{PQS} \\[2pt]
+\end{longtable}}
+
+\section{Velocity correction}
+
+{\small\begin{longtable}{@{}>{\raggedright\arraybackslash}p{4.3cm}>{\raggedright\arraybackslash}p{2.8cm}>{\raggedright\arraybackslash}p{8.1cm}@{}}
+\toprule Parameter (type, default) & Used when & Description \\ \midrule
+\endfirsthead
+\toprule Parameter (type, default) & Used when & Description \\ \midrule
+\endhead
+\bottomrule
+\endlastfoot
+\param{velocity_kick}\newline{\footnotesize bool, \code{false}} & always & Velocity correction of PM halos (FML/Analysis/VelocityKick.h) at every output, on a copy of the particles and after pgd: P(k), \code{P_ell}(k) and snapshot of the copy (\code{pofk_kick_z<z>.txt}, \code{pofk_multipole_kick_z<z>.txt}, \code{gadget_kick_z<z>}; with the settings of pofk, \code{pofk_multipole} and \code{output_particles}). Needs fof = true, whose halo definition is used \\[2pt]
+\param{velocity_kick_mode}\newline{\footnotesize string, \code{"apply"}} & \code{velocity_kick} = true & apply: change the velocities with the table; measure: write the table of this (converged) simulation \\[2pt]
+\param{velocity_kick_table}\newline{\footnotesize string, \code{""}} & \code{velocity_kick} = true & The table to use (mode = apply), from mode = measure; <z> in the name is replaced by the redshift, e.g. \code{velocity_kick_table_z<z>.txt} \\[2pt]
+\param{velocity_kick_nparticle_edges}\newline{\footnotesize double list, \texttt{\{20, 50, 100, 300, 1000, 2000, 4000, 8000, 16000, 32000, 64000\}}} & \code{velocity_kick} = true & mode = measure: edges of the bins in the number of particles of the halo; the last bin is open \\[2pt]
+\param{velocity_kick_min_halos}\newline{\footnotesize int, \code{10}} & \code{velocity_kick} = true & Bins of the table with fewer halos use the next smaller bin (mode = apply) \\[2pt]
+\param{velocity_kick_max_sigma_ratio}\newline{\footnotesize double, \code{2}} & \code{velocity_kick} = true & Leave halos with a larger dispersion than this times the expected one (unbound groups) out of the mean profiles; 0: use all \\[2pt]
+\param{velocity_kick_correlation_length}\newline{\footnotesize double, \code{0.1}} & \code{velocity_kick} = true & Correlation length of the random velocities in a halo in units of R200m; 0: independent particles \\[2pt]
+\param{velocity_kick_field}\newline{\footnotesize bool, \code{true}} & \code{velocity_kick} = true & Also change the velocities of the particles outside halos \\[2pt]
+\param{velocity_kick_field_nmesh}\newline{\footnotesize int, \code{0}} & \code{velocity_kick} = true & Grid for the local density and mean velocity of the field; 0: one cell per particle \\[2pt]
+\param{velocity_kick_thin}\newline{\footnotesize int, \code{1}} & \code{velocity_kick} = true & mode = measure: use only every thin-th particle of the initial lattice in each direction (from the IDs), to get the table for a simulation with thin times the mean particle separation \\[2pt]
+\param{velocity_kick_seed}\newline{\footnotesize int, \code{1234}} & \code{velocity_kick} = true & Seed of the random velocities \\[2pt]
+\param{velocity_kick_sigma8}\newline{\footnotesize double, \code{0}} & \code{velocity_kick} = true & sigma8 at z = 0 of this simulation: stored in the table, and used to scale the table to this cosmology. 0: the field part of the table is not scaled (SimulationCode: from the initial power spectrum) \\[2pt]
 \end{longtable}}
 
 \section{Hybrid bias spectra}
@@ -524,6 +580,8 @@ Not everything is implemented yet for CDM and baryons as separate particles (\co
 \code{lightcone = false} & yes & yes \\
 \code{pofk_multipole = false} & yes & yes \\
 \code{bispectrum = false} & yes & yes \\
+\code{pgd = false} (PGD is applied to one set of particles) & yes & yes \\
+\code{velocity_kick = false} (applied to one set of particles) & yes & yes \\
 \code{hybridbias = false} & yes &  \\
 \end{longtable}}
 

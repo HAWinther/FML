@@ -72,8 +72,8 @@ cosmological model you add.
   approximated, massive neutrinos, separate CDM and baryons, lightcones, and power spectra, bispectra, halos and
   more computed on the fly.
 - The pieces to build your own: Gaussian and non-Gaussian initial conditions (N-GenIC compatible), 1LPT–3LPT and
-  arbitrary-order LPT, PM forces and time stepping (COLA, FastPM, also with a scale-dependent kick, and BullFrog,
-  which can start from the Big Bang), initial conditions made by stepping from the Big Bang
+  arbitrary-order LPT, PM forces and time stepping (COLA, FastPM, BullFrog and PowerFrog, also with a scale-dependent kick;
+  BullFrog can start from the Big Bang), initial conditions made by stepping from the Big Bang
   ([StepFromBigBang](FML/StepFromBigBang/README.md): BullFrog, a new step exact to third-order LPT, and a
   scale-dependent hybrid for massive neutrinos and modified gravity), short-range forces for P3M/TreePM, and
   modified-gravity solvers.
@@ -95,7 +95,8 @@ cosmological model you add.
   the watershed, ZOBOV and the ORIGAMI halos use it by default; CGAL's tessellation is an option.
 - Summary statistics: counts-in-cells, kNN distributions, density-split and marked statistics, Minkowski functionals,
   weak-lensing maps, and HOD mocks and baryonification.
-- [SnapshotAnalyzer](FML/SnapshotAnalyzer/README.md): all of this on Gadget snapshots from a parameter file.
+- [SnapshotAnalyzer](FML/SnapshotAnalyzer/README.md): all of this on Gadget snapshots from a parameter file, comparisons
+  with a reference simulation (spectra, particles, matched halos), and corrections of PM runs (PGD, halo velocities).
 
 **Theory**
 - An [Einstein–Boltzmann solver](FML/Cosmology/EinsteinBoltzmannSolver/README.md) (background, recombination,

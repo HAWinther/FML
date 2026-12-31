@@ -127,6 +127,13 @@ P(k) is the same to 0.1% for force_nufft_epsilon = 1e-3 to 1e-6, but in a linear
 eps = 1e-3 gives +5% and 1e-4 -0.2%, so the default is 1e-5. The NUFFT needs FFTs on a grid 2x finer than
 force_nmesh.
 
+## The force from one mesh
+
+`force_one_mesh = true`: the density mesh becomes the potential and the finite differences
+(`force_finite_difference_stencil_order` = 2, 4 or 6 points) are taken at the particles: one mesh and two Fourier transforms
+per step instead of four and four. Order 4 is the force of `force_gradient_kernel = discrete_4pt`. GR in 3D only, without force
+interlacing, the NUFFT or neutrino particles.
+
 ## The lattice-calibrated Green's function (experimental)
 
 `force_lattice_greens_function = true` multiplies the Green's function of every force mode q by a factor
@@ -268,14 +275,16 @@ h/Mpc between the starts (z = 1e7 is closest to the z = 49 start; a later start 
 
 ## Time stepping
 
-The integrator is a second-order leapfrog (a fourth-order Yoshida integrator is implemented for testing). The steps
+The integrator is a second-order leapfrog (Quinn and FastPM also as DKD or with the fourth-order method of Yoshida, for tests:
+`timestep_algorithm`). The steps
 are fixed before the run: either the total number of steps or the number between the output redshifts. The methods
 (`timestep_method`) are:
 
 - `Quinn`: standard leapfrog (Quinn et al. 1997).
 - `Tassev`: modified leapfrog for COLA (Tassev et al. 2013).
 - `FastPM`: leapfrog where the kick and drift factors come from the linear growth factor, so the linear growing mode is followed exactly whatever the step size (Feng et al. 2016, [arXiv:1603.00476](https://arxiv.org/abs/1603.00476)).
-- `BullFrog`: drift-kick-drift in growth-factor time with the kick chosen so that 2LPT is followed after every step (Rampf, List & Hahn 2024, [arXiv:2409.19049](https://arxiv.org/abs/2409.19049)). It already does what COLA does, so it cannot be combined with COLA.
+- `BullFrog`: drift-kick-drift in growth-factor time with the kick chosen so that 2LPT is followed after every step (Rampf, List & Hahn 2024, [arXiv:2409.19049](https://arxiv.org/abs/2409.19049)). It already does what COLA does, so it cannot be combined with COLA. Its D2 is solved with the source of D1 (they differ with massive neutrinos and in DGP-type models): with the physical D2 it converges to a wrong P(k).
+- `PowerFrog`: the same step as BullFrog with another kick, Zel'dovich consistent, second-order accurate and with the 2LPT limit at early times (List & Hahn 2024, [arXiv:2301.09655](https://arxiv.org/abs/2301.09655)). Needs only D1. Not with COLA either.
 
 Without COLA, FastPM and BullFrog need far fewer steps than Quinn: with 10 steps from z = 19 they get P(k) at z = 0 to about 0.5% for k < 0.1 h/Mpc and 1-2% up to k = 0.5 h/Mpc, while Quinn is off by 7-12% (see `tests/check_timestepping.py`).
 
@@ -313,7 +322,7 @@ positions). BullFrog keeps the 2LPT coefficients of the k = 0 growth, which is a
 z = 19 to 0 (128^3, 250 Mpc/h) the second-order displacement at k = 0.04 - 0.12 h/Mpc is +0.2% off in LCDM, -0.2% in
 f(R) with |fR0| = 1e-5 without screening and +1.0% with 0.4 eV neutrinos (FastPM: -17%).
 
-The Quinn, Tassev, FastPM and BullFrog coefficients come from the library's
+The Quinn, Tassev, FastPM, BullFrog and PowerFrog coefficients come from the library's
 [NBody/TimeStepping.h](../NBody/TimeStepping.h); see the [interface and growth conventions](../NBody/TimeStepping.md).
 SimulationCode keeps its model adapters, output scheduling and step reporting.
 

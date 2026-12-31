@@ -1,6 +1,6 @@
 # Cosmological timestep coefficients
 
-`FML/NBody/TimeStepping.h` provides Quinn, Tassev, FastPM and BullFrog coefficients
+`FML/NBody/TimeStepping.h` provides Quinn, Tassev, FastPM, BullFrog and PowerFrog coefficients
 without depending on SimulationCode, a particle type, a mesh or a gravity-model class.
 It extracts the existing SimulationCode policies; it does not introduce another force
 solver. GSL/ODESolver is needed for the Quinn/Tassev quadratures.
@@ -36,7 +36,7 @@ x = x + delta_time_drift * v
 and track the new position/velocity epochs `apos_new`/`avel_new`. Quinn, Tassev and
 FastPM use KDK staggering, including a final kick-only synchronization (Quinn and FastPM optionally DKD or
 Yoshida's 4th-order composition, `TimestepOptions::algorithm`; 3 n + 1 steps with the latter). BullFrog
-uses DKD staggering, beginning with a drift-only entry; its adjacent half-drifts
+and PowerFrog (List & Hahn 2024, arXiv:2301.09655: another momentum factor in the same step) use DKD staggering, beginning with a drift-only entry; their adjacent half-drifts
 are combined between kicks. The sequence therefore contains `nsteps + 1` entries.
 An entry with zero kick needs no force evaluation. A zero requested step count
 returns an empty sequence.
@@ -62,7 +62,7 @@ require nonzero linear momentum and force growth factors.
 `FML/LPT/GrowthHistory.h` accepts independent functions for `D1(a)`, `f1(a)`,
 `D2(a)` and `f2(a)`, where `fi = (a/Di) dDi/da`. D2 is signed; its rate does not
 mean taking the real logarithm of a negative amplitude. FastPM only needs D1/f1;
-BullFrog also needs D2/f2. Quinn/Tassev with nongrowth spacing need no growth
+BullFrog also needs D2/f2 (with the same source as D1, or it converges to a wrong answer); PowerFrog only D1/f1. Quinn/Tassev with nongrowth spacing need no growth
 callbacks. Missing functions are reported when requested.
 
 The interface exposes linear momentum `a^2 E f1 D1` and `dD2/dD1 = f2 D2/(f1 D1)`.

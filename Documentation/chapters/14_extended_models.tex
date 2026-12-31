@@ -1,5 +1,5 @@
 \chapter{Dark energy and modified gravity in linear theory}\label{ch:extended-models}
-\chapterstatus{written}{2026-12-15}
+\chapterstatus{written}{2026-12-31}
 
 The Einstein--Boltzmann solver has a library of some twenty models beyond $\Lambda$CDM. Their backgrounds were
 described in \cref{ch:background}; this chapter gives their perturbations. Every model uses the conventions of
@@ -10,9 +10,9 @@ growth factors, the one-loop hybrid bias and SimulationCode.
 
 \begin{modulebox}{Cosmology/Perturbations (models)}
 Species: \file{SpeciesPerturbation_ScalarField.h} (quintessence, EDE, axion), \file{_DarkEnergyFluid.h} (dark
-scattering, IDE), \file{_CoupledQuintessence.h}, \file{_MassiveNeutrinos.h}, \file{_CDM.h},
+scattering, IDE), \file{_FluidDarkEnergy.h} ($w_0w_a$), \file{_CoupledQuintessence.h}, \file{_MassiveNeutrinos.h}, \file{_CDM.h},
 \file{_MasslessNeutrinos.h}.\par
-Field equations: \file{PerturbedFieldEquation_GeneralRelativity.h}, \file{_BransDicke.h}, \file{_MuSigma.h} (with
+Field equations: \file{PerturbedFieldEquation_GeneralRelativity.h}, \file{_PPFDarkEnergy.h}, \file{_BransDicke.h}, \file{_MuSigma.h} (with
 DGP and Hu--Sawicky), \file{_HorndeskiAlpha.h}, \file{_CubicGalileon.h}.\par
 Quasi-static theories: \file{QuasiStaticGravity.h} and \file{QuasiStaticGravity_<name>.h} (MuSigma, HuSawicky,
 DGP, BransDicke, Symmetron, Dilaton, MBeta, CubicGalileon, Horndeski).\par
@@ -150,6 +150,22 @@ u'&=-(1-3\hat c_s^2)u+\frac{ck}{\Hp}\left[\frac{\hat c_s^2\delta_{\rm DE}}{1+w}+
 \end{align}
 with $\delta p_{\rm DE}=\rho_{\rm DE}[\hat c_s^2\delta_{\rm DE}+3(1+w)(\hat c_s^2-w)u/(ck/\Hp)]$. It is evolved in one block
 with the CDM it interacts with.
+
+\paragraph*{$w_0w_a$ dark energy.} The fluid is singular where $w(a)$ crosses $-1$. The model \code{w0wa} therefore uses the
+parameterized post-Friedmann (PPF) description \cite{Hu2008PPF,FangHuLewis2008} by default, with $f_\zeta=0$ and
+$c_\Gamma=0.4\,\hat c_s$ as CAMB, which is regular for any $w(a)$. The dark energy follows from the other species ($T$) and one
+variable $\Gamma$, which is proportional to its density in its own rest frame,
+$\Gamma=-4\pi Ga^2\rho_{\rm DE}\delta_{\rm DE}^{\rm rest}/(c_Kk^2)$ with $c_K=1-3K/k^2$:
+\begin{equation}
+\Gamma'=\frac{S}{1+\beta}-(1+\beta)\Gamma,\qquad
+S=\frac32\frac{X_{\rm DE}}{\Hp^2}\frac{v_T}{ck/\Hp},\qquad \beta=\left(\frac{c_\Gamma ck}{\Hp}\right)^2,\qquad
+X=\frac{H_0^2a^2(\rho+p)}{\rho_{c0}},
+\end{equation}
+from which its density and momentum are those for which both the energy and the momentum constraint hold. For $w=-1$ $S$ vanishes
+and the result is $\Lambda$CDM. Options: \param{w0wa_perturbations} $=1$ (PPF, default), 2 (the fluid; an error if $w$ reaches $-1$) or 0
+(smooth dark energy, the behaviour before December 2026), and \param{w0wa_cs2} $=\hat c_s^2$. $P(k)/P_{\Lambda\rm CDM}$ at $z=0$ agrees with CAMB to $5\times10^{-5}$ for
+$2\times10^{-4}<k<10^{-2}\Mpc^{-1}$, also for a $w(a)$ that crosses $-1$, and $TT$ to $\sim3\times10^{-4}$. Smooth dark energy is wrong by tens of per cent at
+$k=2\times10^{-4}\hMpc$ and by $0.2$--$0.5\%$ at $10^{-3}\hMpc$; nothing changes for $k>0.05\Mpc^{-1}$ (\file{tests/test_w0wa}).
 
 \paragraph*{Dark scattering} \cite{Simpson2010,BaldiSimpson2015} exchanges only momentum:
 \begin{gather}

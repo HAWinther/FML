@@ -33,6 +33,13 @@ using the density-assignment/interpolation kernel supplied there.
 resolve to continuous kernels. Invalid names and invalid enum values are rejected
 before parallel force work.
 
+## The force from one mesh
+
+`density_fourier_to_potential_real_in_place` (delta(k) -> Phi(x) in the same grid) and `KickParticlesFromPotential` (the finite
+differences of 2, 4 or 6 points taken at the particles) give the force of `compute_force_from_potential_real` with one grid and
+two Fourier transforms per step instead of four and four. With 4 points it is the force of the `discrete_4pt` gradient kernel.
+In SimulationCode: `force_one_mesh`.
+
 ## Force grid finer than the particle grid
 
 The defaults (continuous kernels, no deconvolution) are a poor choice when the

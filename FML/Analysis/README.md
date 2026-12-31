@@ -14,6 +14,16 @@ Everything is in `FML::ANALYSIS` and header-only (C++17).
 | `Minkowski.h` | Minkowski functionals of excursion sets of the smoothed density, with the Gaussian-field predictions |
 | `PowerSpectrum.h` | P(k), redshift-space multipoles P_ell(k), the bispectrum B(k1,k2,k3) and their output files |
 | `Halos.h` | FoF (or relaxed FoF, `fof_relaxed`) halos, spherical overdensity (SO) masses, overlap flags, halo catalogue (text/HDF5), mass functions |
+| `HaloStatistics.h` | Halo power spectra P_hh, P_hm (`halopofk_*`) and stacked halo profiles (`haloprofile_*`) |
+| `HaloMatching.h` | Halos matched with those of a reference simulation (`halomatch_*`) |
+| `GalaxyMocks.h` | Galaxies in the halos (FML/HOD) and their spectra (`hod_*`) |
+| `Comparison.h` | Comparison with a reference snapshot, spectra and particle by particle (`compare_*`) |
+| `PhasePairs.h` | First- and second-order motion from two runs with opposite phases (`phasepair_*`) |
+| `LatticeNoise.h` | The shot noise of particles from a lattice (`shotnoise_*`) |
+| `BulkVelocities.h` | P_ell with the velocities of the halos or a smoothed velocity field (`bulkvelocity_*`) |
+| `PGDCorrection.h` | Potential gradient descent of the particles (`pgd_*`, FML/PGD) |
+| `VelocityKick.h` | The missing velocity dispersion of PM halos (`velocity_kick_*`; settings in `VelocityKickSettings.h`) |
+| `NewtonianGauge.h` | From the N-body gauge to the Newtonian gauge (`newtonian_gauge_*`) |
 | `Baryonification.h` | Position-only baryonification (FoF/M200c hosts + FML/Baryonification profiles) |
 | `Voids.h` | Void catalogues: voxel watershed, spherical underdensities, ZOBOV (CGAL or FML's own tessellation, `zobov_tessellation`) |
 | `DTFE.h` | DTFE density and velocity fields and their power spectra (FML's own or CGAL's tessellation, `dtfe_tessellation`) |

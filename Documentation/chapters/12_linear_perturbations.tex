@@ -1,5 +1,5 @@
 \chapter{Linear perturbations}\label{ch:linear-perturbations}
-\chapterstatus{written}{2026-11-14}
+\chapterstatus{written}{2026-12-31}
 
 The primordial fluctuations are small, so their evolution until well after recombination follows from Einstein's
 equations and the Boltzmann equations of every species expanded to first order around the background of
@@ -136,7 +136,13 @@ that hides the synchronous-gauge densities, $\propto(k\eta)^2$, at early times a
 the hierarchy is replaced by the fluid approximation of Lesgourgues and Tram \cite{LesgourguesTram2011} for
 $\delta_\nu,\theta_\nu,\sigma_\nu$, with the adiabatic sound speed $c_a^2=\frac{w}{3(1+w)}(5-\mathfrak p/p)$ and a
 viscosity closure for the shear, as in CLASS. This reduces the system from $\sim190$ to $\sim49$ variables and changes
-$P(k)$ by up to $0.3\%$ at $m_\nu=0.3$\,eV, as CLASS's approximation does. Degenerate species are one hierarchy;
+$P(k)$ by up to $0.3\%$ at $m_\nu=0.3$\,eV, as CLASS's approximation does. It is $P_{cb}$ and $P_m$ that are accurate, not
+$\delta_\nu$ itself: with the adiabatic sound speed $\delta_\nu$ is up to a factor $2.7$ too small at large $k$. With
+\param{ncdm_fluid_k_min} $>0$ (in Mpc$^{-1}$) the full hierarchy is kept below this $k$, and a fluid with the sound speed of
+free-streaming neutrinos is used above it: with 0.2, $\delta_\nu/\delta_{\rm cdm}$ at $k=0.12\Mpc^{-1}$ and $z=0$ agrees with CLASS
+without the fluid, where the default gives 0.53 (0.77) of it for three neutrinos of 0.0335 (0.133)\,eV. The run time is about the same. The
+default is 0 in the solver and 0.2 in SimulationCode, which uses $\delta_\nu$ in its initial conditions and for linear
+neutrinos; the table of the accuracy is in \file{EinsteinBoltzmannSolver/OPTIONS.md}. Degenerate species are one hierarchy;
 different masses (\param{m_nu_list}) each have their own, with outputs \code{delta_ncdm_<i>}, \code{v_ncdm_<i>} and the
 totals \code{delta_ncdm}, \code{v_ncdm}.
 

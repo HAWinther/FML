@@ -1,5 +1,5 @@
 \chapter{Snapshot analysis}\label{ch:snapshot-analyzer}
-\chapterstatus{written}{2026-11-19}
+\chapterstatus{written}{2026-12-31}
 
 The analyses of the previous chapters are collected in an analysis layer that takes N-body particles and a description of the
 cosmology and units, independent of any simulation code or file format. The standalone program \file{SnapshotAnalyzer} uses it to
@@ -7,7 +7,9 @@ post-process GADGET snapshots of any code with the same parameters, algorithms a
 
 \begin{modulebox}{Analysis, SnapshotAnalyzer}
 \nsp{FML::ANALYSIS}: \file{Analysis/AnalysisContext.h} (\cls{AnalysisContext}, \cls{Background}), \file{DensityGrid.h}, \file{PowerSpectrum.h},
-\file{HybridBias.h}, \file{CosmicWeb.h}, \file{Minkowski.h}, \file{Halos.h}, \file{Baryonification.h}, \file{Voids.h}, \file{DTFE.h},
+\file{HybridBias.h}, \file{CosmicWeb.h}, \file{Minkowski.h}, \file{Halos.h}, \file{HaloStatistics.h}, \file{HaloMatching.h}, \file{GalaxyMocks.h},
+\file{Comparison.h}, \file{PhasePairs.h}, \file{LatticeNoise.h}, \file{BulkVelocities.h}, \file{PGDCorrection.h}, \file{VelocityKick.h}, \file{NewtonianGauge.h},
+\file{Baryonification.h}, \file{Voids.h}, \file{DTFE.h}, \file{Images.h},
 \file{ParticleUtils.h}, \file{Output.h}; the program \file{SnapshotAnalyzer/src/Main.cpp}, \file{SnapshotAnalyzer.h}.\par
 Documentation: \file{Analysis/README.md}, \file{SnapshotAnalyzer/README.md}. Tests: \file{Analysis/tests}, \file{SnapshotAnalyzer/tests}.
 \end{modulebox}
@@ -50,6 +52,38 @@ displacements, matched by ID, with the second-order part removed for 2LPT initia
 $D(z)/D(z_L)$ of the analysis cosmology. With \param{hybridbias_rsd} the operators are also assigned at the redshift-space
 positions (the velocities converted as for the multipoles) and the multipoles up to \param{hybridbias_rsd_ellmax} written.
 
+\section{Tests against a reference simulation}\label{sec:sa-reference}
+
+A fast simulation is best judged against a better one from the same initial conditions. \file{SnapshotAnalyzer} has the analyses of
+\cref{tab:sa-reference} for this. Two codes often start their lattices at different offsets, so the offset of each lattice (from the IDs, or from the pairs of haloes) is
+measured and subtracted. The two simulations may have different numbers of particles and file formats.
+
+\begin{table}[ht]
+\centering\small
+\caption{Analyses of \file{SnapshotAnalyzer} for comparisons, haloes and corrections; the switch is the parameter of that name.}
+\label{tab:sa-reference}
+\begin{tabularx}{\textwidth}{@{}lX@{}}
+\toprule
+Switch & What it measures \\
+\midrule
+\param{compare} & $P/P_{\rm ref}-1$, the cross spectrum and $1-r^2$; with \param{compare_particles} the rms differences of the displacements and velocities
+particle by particle. \param{compare_use_reference_velocities} gives every particle the velocity of its partner before all analyses, to separate errors of positions and velocities \\
+\param{phasepair} & half the difference and half the sum of the displacements (velocities) of two runs with opposite initial fields: the odd (first, third)
+and even (second, fourth) orders, also against a reference pair \\
+\param{halomatch} & haloes that are mutual nearest neighbours: counts, median and scatter of the mass ratio, distances, velocity differences, and the mass calibration by
+abundance matching. \param{halomatch_reference_mass_definition} allows e.g.\ FoF masses against $M_{200m}$ \\
+\param{halopofk}, \param{haloprofile} & $P_{hh}$ and $P_{hm}$ of samples in particle number or number density; stacked density, radial velocity and dispersion profiles \\
+\param{hod} & galaxies in the haloes and their spectra (\cref{ch:galaxy-mocks}) \\
+\param{shotnoise} & the shot noise of particles that started on a lattice, far below $1/\bar n$ at early times \\
+\param{bulkvelocity} & redshift-space multipoles without virial motions: the particles of a halo get its velocity, as in the model of
+\arxiv{2109.08699}, or all get the smoothed velocity field; also for the hybrid bias spectra (\param{hybridbias_rsd_bulkvelocity}) \\
+\param{pgd}, \param{velocity_kick} & corrections of PM haloes before all analyses (\cref{ch:pgd-baryonification}) \\
+\param{newtonian_gauge} & $P(k)$ after moving the particles from the $N$-body gauge to the Newtonian gauge; with \param{newtonian_gauge_first} the other analyses see
+the new positions. Agrees with CLASS to 0.3\% for $5\times10^{-4}<k<2\times10^{-3}\hMpc$ (0.45\% for the density at $z=0$) \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
 \section{SnapshotAnalyzer}\label{sec:sa-program}
 
 \file{SnapshotAnalyzer} reads GADGET binary or HDF5 snapshots (\cref{sec:io-snapshots}): each task reads every $N_{\rm tasks}$-th file and the particles are sent to
@@ -77,5 +111,7 @@ cosmicweb_smoothing_scale_mpch = 2.0
 \file{Analysis/tests} on 1, 2 and 4 tasks: units and SO thresholds, FoF/SO/overlaps on particles with known halos, mass functions, particle redistribution, baryonification
 (particles conserved, hosts, $P(k)$ unchanged on large scales), voids around a spherical hole, ZOBOV and DTFE velocity units, the growth ratio, exact hybrid-bias fields of a
 Zel'dovich lattice and ID matching, T-web fractions $(0.08,0.42,0.42,0.08)$ at $\lambda_{\rm th}=0$ for a Gaussian field. On a \file{SimulationCode} snapshot the bispectrum equals the
-in-run one to the float32 precision of the positions ($\sim2\times10^{-6}$) and the hybrid bias spectra from the linear-field file equal the in-run ones to $2\times10^{-5}$.
+in-run one to the float32 precision of the positions ($\sim3\times10^{-6}$) and the hybrid bias spectra from the linear-field file equal the in-run ones to $2\times10^{-5}$.
+\file{SnapshotAnalyzer/tests/check_snapshot_analyzer.py} (250 checks on 1, 2 and 4 tasks) compares the spectra, halo statistics, matching, phase pairs, mocks and corrections with
+independent numpy calculations.
 \end{validation}
