@@ -53,7 +53,8 @@ SimulationCode does not have: `pofk_nbins`, `pofk_log_binning` (and the multipol
 - `measure_power_spectrum` / `measure_power_spectrum_multipoles`: as SimulationCode's (default binning: nmesh/2
   linear bins). The multipoles take the velocity-to-displacement factor from the context.
 - `measure_bispectrum` / `write_bispectrum` (settings `bispectrum_*`): as SimulationCode's (`bispectrum = true`):
-  nbins linear bins in each k from 0 to the Nyquist frequency, and SimulationCode's file columns.
+  nbins linear bins in each k from 0 to the Nyquist frequency (or of equal width between `bispectrum_kmin` and
+  `bispectrum_kmax`), and SimulationCode's file columns.
 - `measure_hybrid_bias` / `write_hybrid_bias` (settings `hybridbias_*`): FML/ComputePowerSpectra/HybridBiasSpectra.h
   with the linear field from `linear_field_from_ic` (the lattice, its offset and delta_L = -div Psi with an optional
   2LPT correction; (ID, lattice) pairs for the matching) or `linear_field_from_file`, the particles' lattice indices

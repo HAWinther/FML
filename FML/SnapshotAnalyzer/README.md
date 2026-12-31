@@ -37,10 +37,11 @@ and output files as SimulationCode, so the two give the same result for the same
 - Redshift-space multipoles (`pofk_multipole_z<z>.txt`): the velocity-to-displacement factor
   `1 / (100 a E(a) B)` comes from the cosmology.
 - Bispectrum B(k1, k2, k3) (`bispectrum_z<z>.txt`, SimulationCode's parameters and columns: the bin indices, the
-  mean k of the bins, B, the reduced bispectrum Q and the number of triangles, for all `bispectrum_nbins`^3 bins;
-  linear bins from 0 to the Nyquist frequency). Memory and time grow as `bispectrum_nbins` grids of
-  `bispectrum_nmesh`^3 and `bispectrum_nbins`^3 integrals. On a SimulationCode snapshot it equals SimulationCode's
-  own bispectrum to the float32 precision of the Gadget positions (~2e-6).
+  mean k of the bins, B, the reduced bispectrum Q and the number of triangles / (2 pi)^3, for all
+  `bispectrum_nbins`^3 bins; linear bins from 0 to the Nyquist frequency, or of equal width from `bispectrum_kmin`
+  to `bispectrum_kmax`). Memory and time grow as `bispectrum_nbins` grids of `bispectrum_nmesh`^3 and
+  `bispectrum_nbins`^3 integrals. On a SimulationCode snapshot it equals SimulationCode's own bispectrum to the
+  float32 precision of the Gadget positions (~2e-6).
 - Cosmic-web classification with the T-web (Hahn et al. 2007; [FML/CosmicWeb](../CosmicWeb/README.md)): the
   eigenvalues of the tidal tensor of the Gaussian-smoothed density (`cosmicweb_smoothing_scale_mpch`) classify the
   cells as voids, sheets, filaments or knots (0-3 eigenvalues above lambda_th). `cosmicweb_z<z>.txt`: the volume and
@@ -215,6 +216,8 @@ bispectrum_density_assignment_method = "CIC"
 bispectrum_interlacing = true
 bispectrum_subtract_shotnoise = false
 bispectrum_shell_overlap_weights = false -- weight the cells by their overlap with the shells
+bispectrum_kmin = 0.0 -- lower edge of the first bin (h/Mpc); with this or bispectrum_kmax > 0 all bins have the same width
+bispectrum_kmax = 0.0 -- upper edge of the last bin (h/Mpc); 0: the Nyquist frequency
 
 images = false
 images_fields = {"density"} -- and "velocity_divergence"

@@ -142,6 +142,7 @@ namespace FML {
             bool interlacing;
             bool subtract_shotnoise;
             bool shell_overlap_weights;
+            double kmin, kmax; // Edges of the first and the last bin (h/Mpc)
 
             BispectrumSettings() {
                 parameters([](const char *, auto & value, const auto & default_value, const char *) {
@@ -167,12 +168,20 @@ namespace FML {
                   shell_overlap_weights,
                   false,
                   "Weight the Fourier cells by their volume overlap with the k-shells instead of 0/1");
+                f("kmin",
+                  kmin,
+                  0.0,
+                  "Lower edge of the first k-bin (h/Mpc). If this or bispectrum_kmax is > 0 all bins have the same width; "
+                  "else the first and the last bin are half as wide as the others");
+                f("kmax", kmax, 0.0, "Upper edge of the last k-bin (h/Mpc). 0: the Nyquist frequency of the grid");
             }
 
             void validate() const {
                 detail::validate_spectrum_settings(prefix, nmesh, nbins, density_assignment_method);
                 if (nbins < 1)
                     throw std::runtime_error("bispectrum_nbins must be >= 1");
+                if (not(kmin >= 0.0) or not(kmax >= 0.0) or (kmax > 0.0 and not(kmin < kmax)))
+                    throw std::runtime_error("bispectrum: need 0 <= bispectrum_kmin < bispectrum_kmax (or bispectrum_kmax = 0)");
             }
         };
 
@@ -206,7 +215,23 @@ namespace FML {
                                                                             const AnalysisContext & context) {
             settings.validate();
             using Binning = FML::CORRELATIONFUNCTIONS::BispectrumBinning<NDIM>;
-            Binning bofk(0.0, 2.0 * M_PI * settings.nmesh / 2, settings.nbins, Binning::LINEAR_SPACING);
+            // The bins in units of 1/boxsize
+            const double knyquist = 2.0 * M_PI * settings.nmesh / 2;
+            const double kmin = settings.kmin * context.boxsize;
+            const double kmax = settings.kmax > 0.0 ? settings.kmax * context.boxsize : knyquist;
+            if (not(kmin < kmax) or kmax > knyquist * (1.0 + 1e-10))
+                throw std::runtime_error(
+                    "bispectrum: need bispectrum_kmin < bispectrum_kmax <= the Nyquist frequency of the grid");
+            Binning bofk(kmin, kmax, settings.nbins, Binning::LINEAR_SPACING);
+            if (settings.kmin > 0.0 or settings.kmax > 0.0) {
+                // Bins of equal width between the edges (as SimulationCode). By default the first and last are half as wide
+                const double dk = (kmax - kmin) / settings.nbins;
+                for (int i = 0; i < settings.nbins; i++) {
+                    bofk.klow[i] = kmin + i * dk;
+                    bofk.khigh[i] = kmin + (i + 1) * dk;
+                    bofk.kbin[i] = kmin + (i + 0.5) * dk;
+                }
+            }
             bofk.subtract_shotnoise = settings.subtract_shotnoise;
             bofk.shell_overlap_weights = settings.shell_overlap_weights;
             FML::CORRELATIONFUNCTIONS::compute_bispectrum<NDIM, P, false, AnalysisGrid>(settings.nmesh,

@@ -27,6 +27,7 @@ a spherical hole of radius 15 Mpc/h (a void). Checks:
   - the odd and even parts of the motion of two simulations with opposite phases, against numpy (phase_pair_check)
   - comparison with a reference snapshot (compare = true): spectra, 1 - r^2, lattice offsets and matched particles
     equal numpy's, for lattices of different size, offset and ID order;
+  - the k-range of the bispectrum: bins, mean k and triangles against a direct count (bispectrum_range_check);
   - errors stop every task with a clear message (no hang): old parameter names, a missing snapshot.
 Requires numpy (and h5py for the HDF5 check).
 """
@@ -235,6 +236,41 @@ def hybrid_bias_bulk_velocity_check(r, tasks):
     n = min(len(p), len(want))
     check(np.abs(p[:n, 1:4] - first['_smooth0'][:n, 2:5]).max() < 1e-3 * p[:, 1].max(),
           'hybrid bias with smoothed velocities: the pair (1,1) is the bulkvelocity measurement')
+
+
+def bispectrum_range_check(r, tasks):
+    """bispectrum_kmin and bispectrum_kmax: bins of equal width between the edges, with the mean k and the number of
+    triangles of a direct count, on every number of tasks; edges that are not possible stop with an error"""
+    nmesh, nbins, kmin, kmax = 32, 4, 0.1, 0.6  # h/Mpc; kmax < 2/3 of the Nyquist frequency (1.005)
+    base = {'snapshot_input': 'snap', 'pofk': False, 'bispectrum': True, 'bispectrum_nmesh': nmesh,
+            'bispectrum_nbins': nbins}
+    res = {}
+    for t in tasks:
+        code, out = r.run(f'bk{t}', {**base, 'output_folder': f'bk{t}', 'bispectrum_kmin': kmin, 'bispectrum_kmax': kmax}, t)
+        if not check(code == 0, f'bispectrum_kmin, bispectrum_kmax on {t} task(s): runs'):
+            print(out[-2000:])
+            return
+        res[t] = table(r.workdir / f'bk{t}' / 'bispectrum_z0.000.txt')
+    b = res[tasks[0]]
+    check(all(same(b, res[t], 1e-6, 1e-6 * np.abs(b[:, 6]).max()) for t in tasks),
+          f'bispectrum_kmin, bispectrum_kmax: the same on {tasks} tasks')
+    n = np.fft.fftfreq(nmesh) * nmesh
+    k = 2 * np.pi / BOX * np.sqrt(n[:, None, None]**2 + n[None, :, None]**2 + n[None, None, :]**2)
+    edges = np.linspace(kmin, kmax, nbins + 1)
+    shells = [(k >= lo) & (k < hi) for lo, hi in zip(edges[:-1], edges[1:])]
+    J = [np.fft.fftn(s.astype(float)).real for s in shells]
+    # The library's count is the number of triangles / (2 pi)^3
+    N = np.array([[[np.mean(x * y * z) for z in J] for y in J] for x in J]) / (2 * np.pi)**3
+    check(np.allclose(b[:, 8], N.ravel(), rtol=1e-6, atol=1e-6) and N[0, 0, 0] > 0,
+          f'bispectrum_kmin, bispectrum_kmax: the number of triangles / (2 pi)^3 of a direct count ({N[0, 0, 0]:.1f} in the first bin)')
+    kmean = np.array([k[s].mean() for s in shells])
+    index = b[:, 0].astype(int) - int(b[0, 0])
+    check(np.allclose(b[:, 3], kmean[index], rtol=1e-5), 'bispectrum_kmin, bispectrum_kmax: the mean k of the bins')
+    for lo, hi in ((0.5, 0.3), (0.0, 5.0), (2.0, 0.0)):
+        code, out = r.run('bk_bad', {**base, 'output_folder': 'bk_bad', 'bispectrum_kmin': lo, 'bispectrum_kmax': hi},
+                          max(tasks), timeout=120)
+        check(code not in (0, 'timeout') and 'bispectrum_kmin < bispectrum_kmax' in out,
+              f'bispectrum_kmin = {lo}, bispectrum_kmax = {hi}: stops with an error')
 
 
 def comparison_check(r, tasks):
@@ -1487,6 +1523,7 @@ def main():
     except ImportError:
         print('scipy not available: skipping the comparison with the independent relaxed FoF')
 
+    bispectrum_range_check(r, tasks)
     comparison_check(r, tasks)
     halo_statistics_check(r, tasks)
     so_statistics_check(r, tasks)
