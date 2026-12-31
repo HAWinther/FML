@@ -5,6 +5,11 @@ The entries below are relative to upstream commit `f9f666a` (April 2026).
 
 ## [Unreleased]
 
+### Reading lightcone particles
+- `GadgetReader::set_periodic_wrap(false)`: read positions outside the box as they are, e.g. lightcones with replicas. By default
+  the reader moves them by one box length: particles between one and two box lengths away were read at the wrong position without
+  an error. Set the fields to `{"POS", "VEL"}` for the lightcone files of `SimulationCode`, which have no IDs.
+
 ### The k-range of the bispectrum
 - `bispectrum_kmin` and `bispectrum_kmax` (h/Mpc) in `SimulationCode` and `SnapshotAnalyzer`: `bispectrum_nbins` bins of equal
   width between these edges, e.g. the shells of the Quijote bispectra. Default: as before.

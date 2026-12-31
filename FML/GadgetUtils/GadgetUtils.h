@@ -149,6 +149,9 @@ namespace FML {
                 // Format 2: every block is preceded by a block with a 4 character label
                 bool format2{false};
 
+                // Wrap the positions into [0, BoxSize)
+                bool periodic_wrap{true};
+
                 // The dimensions of the positions and velocities in the files.
                 int NDIM{3};
 
@@ -196,6 +199,11 @@ namespace FML {
 
                 /// If non-standard file, set the fields that are in the file (POS,VEL,ID,MASS implemented)
                 void set_fields_in_file(std::vector<std::string> fields);
+
+                /// Wrap the positions into the box when reading (the default). Set to false for positions that are
+                /// not in a periodic box, e.g. lightcones with replicas (GadgetWriter::set_periodic_wrap(false)): the
+                /// positions are then as in the file in units of BoxSize, and can be outside [0, 1)
+                void set_periodic_wrap(bool wrap) { periodic_wrap = wrap; }
             };
 
             /// One set of particles (one GADGET particle type) for write_gadget_species. The particles are accessed
@@ -514,12 +522,12 @@ namespace FML {
                         for (size_t i = 0; i < NumPartFileTot; i++) {
                             for (int idim = 0; idim < NDIM; idim++) {
                                 x[idim] = real_value(buffer, size, NDIM * i + idim) * pos_norm;
-                                if (x[idim] >= 1.0)
+                                if (periodic_wrap and x[idim] >= 1.0)
                                     x[idim] -= 1.0;
-                                if (x[idim] < 0.0)
+                                if (periodic_wrap and x[idim] < 0.0)
                                     x[idim] += 1.0;
                             }
-                            assert_mpi(x[0] >= 0.0 and x[0] < 1.0,
+                            assert_mpi(not periodic_wrap or (x[0] >= 0.0 and x[0] < 1.0),
                                        "[read_gadet_single] Particle has x position outside the boxsize even after "
                                        "periodic wrap");
                             const int type = type_of(i);

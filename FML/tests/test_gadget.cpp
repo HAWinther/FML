@@ -704,6 +704,16 @@ int main(int argc, char ** argv) {
         pos = read_raw_positions();
         check(pos.size() == 9 and std::fabs(pos[3] - 1.25 * box) < 1e-4 and std::fabs(pos[6] + 0.25 * box) < 1e-4,
               "set_periodic_wrap(false) writes the positions as they are");
+        // Reading: as in the file with set_periodic_wrap(false) (lightcones with replicas), otherwise moved into the box
+        for (bool wrap : {false, true}) {
+            GadgetReader gr;
+            gr.set_periodic_wrap(wrap);
+            std::vector<Particle> readp;
+            gr.read_gadget_single(filename, readp, false, false);
+            const double x1 = readp.size() == 3 ? readp[1].pos[0] : 0.0, x2 = readp.size() == 3 ? readp[2].pos[0] : 0.0;
+            check(std::fabs(x1 - (wrap ? 0.25 : 1.25)) < 1e-6 and std::fabs(x2 - (wrap ? 0.75 : -0.25)) < 1e-6,
+                  std::string("GadgetReader::set_periodic_wrap(") + (wrap ? "true" : "false") + "): " + num(x1) + " " + num(x2));
+        }
         my_files.push_back(filename);
     }
 
