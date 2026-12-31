@@ -30,6 +30,7 @@ namespace FML {
             static constexpr const char * prefix = "halomatch_";
             std::string reference_catalogue;
             std::string mass_definition;
+            std::string reference_mass_definition;
             double max_distance;
             int npart_min;
             bool remove_offset;
@@ -51,6 +52,10 @@ namespace FML {
                   mass_definition,
                   std::string("fof"),
                   "fof or so (the first SO definition of each catalogue, without overlapping halos)");
+                f("reference_mass_definition",
+                  reference_mass_definition,
+                  std::string(""),
+                  "The same for the reference catalogue (empty: as mass_definition)");
                 f("max_distance", max_distance, 1.0, "The largest distance of a pair (Mpc/h)");
                 f("npart_min", npart_min, 20, "Halos with at least this many FoF particles (of their own simulation)");
                 f("remove_offset",
@@ -69,6 +74,9 @@ namespace FML {
                     throw std::runtime_error("halomatch = true needs halomatch_reference_catalogue");
                 if (mass_definition != "fof" and mass_definition != "so")
                     throw std::runtime_error("halomatch_mass_definition must be fof or so");
+                if (not reference_mass_definition.empty() and reference_mass_definition != "fof" and
+                    reference_mass_definition != "so")
+                    throw std::runtime_error("halomatch_reference_mass_definition must be fof, so or empty");
                 if (not(max_distance > 0.0) or npart_min < 1)
                     throw std::runtime_error("halomatch_max_distance and halomatch_npart_min must be positive");
                 if (log10mass_edges.size() < 2 or
@@ -147,10 +155,13 @@ namespace FML {
                                         const AnalysisContext & context) {
             settings.validate();
             const bool so = settings.mass_definition == "so";
-            if (so and not(points.has_so and reference.has_so))
+            const bool so_ref =
+                settings.reference_mass_definition.empty() ? so : settings.reference_mass_definition == "so";
+            if ((so and not points.has_so) or (so_ref and not reference.has_so))
                 throw std::runtime_error("halomatch_mass_definition = so: a catalogue has no SO masses");
-            auto mass = [&](const HaloPoint & h) { return so ? h.mass_so : h.mass_fof; };
-            auto collect = [&](const HaloPoints & p) {
+            auto mass_of = [](const HaloPoint & h, bool so_mass) { return so_mass ? h.mass_so : h.mass_fof; };
+            auto collect = [&](const HaloPoints & p, bool so) {
+                auto mass = [&](const HaloPoint & h) { return mass_of(h, so); };
                 std::vector<HaloPoint> v;
                 for (const auto & h : p.halos)
                     if (h.np >= settings.npart_min and mass(h) > 0.0 and not(so and h.overlap))
@@ -166,16 +177,16 @@ namespace FML {
                 });
                 return v;
             };
-            auto a = collect(points);
-            const auto b = collect(reference);
+            auto a = collect(points, so);
+            const auto b = collect(reference, so_ref);
             HaloMatching out;
             out.volume = std::pow(context.boxsize, 3);
             if (FML::ThisTask != 0)
                 return out;
             for (const auto & h : a)
-                out.mass.push_back(mass(h));
+                out.mass.push_back(mass_of(h, so));
             for (const auto & h : b)
-                out.mass_ref.push_back(mass(h));
+                out.mass_ref.push_back(mass_of(h, so_ref));
             const double r = settings.max_distance / context.boxsize;
             auto to_b = detail::nearest_within(a, b, r), to_a = detail::nearest_within(b, a, r);
             // The first pairs are cut at max_distance, so the median converges to the offset in a few rounds

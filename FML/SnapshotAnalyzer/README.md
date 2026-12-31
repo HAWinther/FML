@@ -301,6 +301,7 @@ halo_mass_ratio_table = "" -- so_mass_ratio_<def>_z<z>.txt of a converged run (f
 halomatch = false
 halomatch_reference_catalogue = "" -- halos_z<z>.txt of the reference
 halomatch_mass_definition = "fof" -- or so: the first SO definition, without overlapping halos
+halomatch_reference_mass_definition = "" -- the same for the reference; empty: as halomatch_mass_definition
 halomatch_max_distance = 1.0 -- Mpc/h
 halomatch_npart_min = 20
 halomatch_remove_offset = true

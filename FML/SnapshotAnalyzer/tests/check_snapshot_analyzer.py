@@ -781,6 +781,17 @@ def halo_matching_check(r, tasks):
                                          *[c for m in (m1, m2) for c in (m, np.full(nh, 0.5), np.full(nh, 100))]])
     names = 'np SO: truncated  overlap' + ''.join(f'  M_{d} (Msun/h)  R_{d} (Mpc/h)  N_{d}' for d in ('200m', '100m'))
     np.savetxt(r.workdir / 'hm_so2.txt', so(mass, m100), fmt='%.12g', header='100m cleaned: of their M_200m\n' + names)
+    # The FoF mass against another one in the reference (halomatch_reference_mass_definition)
+    np.savetxt(r.workdir / 'hm_so3.txt', so(1.3 * mass, m100), fmt='%.12g', header=names)
+    code, out = r.run('hm_mix', {**base, 'halo_catalogue': 'hm_so2.txt', 'halomatch_reference_catalogue': 'hm_so3.txt',
+                                 'halomatch_reference_mass_definition': 'so', 'output_folder': 'hm_mix'}, 1)
+    ok = code == 0
+    if ok:
+        p = table(r.workdir / 'hm_mix' / 'halomatch_z0.000.txt')
+        lo = np.array(edges[:-1])[:, None]
+        ok = np.allclose(p[:, 7], 1 / 1.3, rtol=1e-6) and (p[:, 5] == (np.log10(1.3 * mass) >= lo).sum(1)).all()
+    check(ok, 'halomatch: FoF masses against the SO masses of the reference')
+
     np.savetxt(r.workdir / 'hm_ratio.txt', [[12.0, -0.1, 50], [14.0, -0.4, 50]], header='ratio')
     base = {**base, 'halo_catalogue': 'hm_so2.txt', 'halomatch_reference_catalogue': 'hm_so2.txt',
             'halomatch_mass_definition': 'so', 'halomatch_remove_offset': False, 'halopofk': True, 'halopofk_nmesh': 16,

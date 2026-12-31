@@ -5,6 +5,10 @@ The entries below are relative to upstream commit `f9f666a` (April 2026).
 
 ## [Unreleased]
 
+### `SnapshotAnalyzer`: matched halos with two mass definitions
+- `halomatch_reference_mass_definition` (`fof` or `so`): the mass of the reference halos, e.g. FoF masses against M_200m. Empty: as
+  `halomatch_mass_definition`.
+
 ### Time stepping: DKD and Yoshida's method for Quinn and FastPM
 - `timestep_algorithm = "DKD"` or `"Yoshida"` (4th order, three forces per step, one substep back in time) in `SimulationCode`
   and `FML/NBody/TimeStepping.h`, for tests. KDK is unchanged. In PM runs Yoshida's method is less accurate than FastPM at the
