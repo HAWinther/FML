@@ -159,42 +159,6 @@ int main() {
                     "explicit N-GenIC backend preserves the GSL/2LPTic path");
 #endif
     }
-    // The random numbers of a larger grid: the modes both grids have are the same
-    for (bool fixed : {false, true}) {
-        const int nbig = 24;
-        RandomGenerator one(1234), two(1234);
-        Grid<3> big(nbig);
-        RandomFieldOptions same_modes;
-        same_modes.nmesh_random = nbig;
-        generate_gaussian_random_field_fourier<3>(big, &one, power, fixed);
-        generate_gaussian_random_field_fourier<3>(a, &two, power, fixed, same_modes);
-        const int n = a.get_nmesh();
-        // All the modes of the small and the large grid by wavevector (index from the signed components)
-        auto modes = [&](Grid<3> & g) {
-            const int m = g.get_nmesh();
-            std::vector<double> v(size_t(2 * n * n * n), 0.0);
-            for (auto && index : g.get_fourier_range()) {
-                auto c = g.get_fourier_coord_from_index(index);
-                int i = int(c[0]) + int(g.get_local_x_start()), j = int(c[1]), k = int(c[2]);
-                i = i > m / 2 ? i - m : i;
-                j = j > m / 2 ? j - m : j;
-                if (std::abs(i) >= n / 2 or std::abs(j) >= n / 2 or k >= n / 2)
-                    continue;
-                const size_t at = size_t(((i + n / 2) * n + j + n / 2) * n + k);
-                v[2 * at] = g.get_fourier_from_index(index).real();
-                v[2 * at + 1] = g.get_fourier_from_index(index).imag();
-            }
-            FML::SumArrayOverTasks(v.data(), v.size());
-            return v;
-        };
-        const auto va = modes(a), vb = modes(big);
-        double err = 0.0, norm = 0.0;
-        for (size_t i = 0; i < va.size(); i++) {
-            err = std::max(err, std::abs(va[i] - vb[i]));
-            norm = std::max(norm, std::abs(vb[i]));
-        }
-        check_local(norm > 0.5 && err == 0.0, "N-GenIC with nmesh_random: the modes of the larger grid");
-    }
     RandomFieldOptions philox;
     philox.backend = RandomFieldBackend::Philox;
     philox.seed = 897;

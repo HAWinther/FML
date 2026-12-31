@@ -508,7 +508,6 @@ namespace SIMCODE {
         std::string lattice_offset;          // Offset of the particle lattice from the force grid nodes
         int random_seed;                     // The random seed
         RandomFieldBackend random_field_backend;
-        int ngenic_nmesh{0}; // N-GenIC/2LPTic Nmesh of the random numbers, if larger than nmesh (0 = nmesh)
         int ngenic_nsample{0}; // N-GenIC/2LPTic Nsample: keep only modes with all |k_i| <= Nsample/2 (0 = all)
         RandomGeneratorType random_generator; // The generator: GSL or MT19937
         int LPT_order;                        // The LPT order to use to make IC (1,2,3)
@@ -601,15 +600,6 @@ namespace SIMCODE {
                      "independent mode counters",
                      {{"ngenic", RandomFieldBackend::NGenIC}, {"philox", RandomFieldBackend::Philox}});
             f.required("ic_nmesh", nmesh, 0, "The grid size used to generate the IC", check::positive());
-            f.always_optional("ic_ngenic_nmesh",
-                              ngenic_nmesh,
-                              0,
-                              "With ic_random_field_backend = ngenic: use the random numbers of a grid of this size (the "
-                              "Nmesh of the code whose IC are wanted) on the smaller grid ic_nmesh. The modes that both "
-                              "have are the same and it is much cheaper. For the IC of N-GenIC / 2LPTic with Nsample "
-                              "< Nmesh: ic_nmesh = 2 Nsample (a multiple of the particles per side, so that they start on nodes). "
-                              "0: ic_nmesh",
-                              check::non_negative());
             f.always_optional("ic_ngenic_nsample",
                               ngenic_nsample,
                               0,
@@ -2014,8 +2004,6 @@ namespace SIMCODE {
                                      "(the N-body gauge source already includes the massive neutrinos)\n";
                 }
             }
-            if (ic.ngenic_nmesh > 0 and (ic.ngenic_nmesh < ic.nmesh or ic.random_field_backend != RandomFieldBackend::NGenIC))
-                fail("ic_ngenic_nmesh needs ic_random_field_backend = ngenic and must not be smaller than ic_nmesh");
             if (force.newtonian_gauge or ic.newtonian_gauge) {
                 if (simulation.use_cola or particle.baryons or particle.neutrinos or lightcone.enabled or
                     force.linear_massive_neutrinos)
