@@ -143,6 +143,10 @@ const bool verbose = true;
 const double buffer_factor = 1.0;
 const bool only_keep_part_in_domain = true;
 
+// Positions outside the box are moved into it by one box length. Lightcones with box
+// replicas: keep the positions as they are
+// g.set_periodic_wrap(false);
+
 // Read all gadget files and fill the data in part
 // If only_keep_part_in_domain then with MPI we only keep particles belonging to local task
 // If buffer_factor &gt; 1 we allocate storage for more particles than needed

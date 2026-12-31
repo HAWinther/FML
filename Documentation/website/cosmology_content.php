@@ -111,7 +111,7 @@ for $XY = TT, EE, TE$, and the matter power spectrum (total matter and CDM+baryo
 $$P(k,x) = \frac{2\pi^2}{k^3}\mathcal{P}_{\mathcal R}(k)\,|\Delta_M(k,x)|^2,\qquad \Delta_M = \frac{c^2k^2\Phi}{\frac{3}{2}\Omega_{M}a^{-1}H_0^2}.$$
 </p>
 <p>
-These expressions sit on the background and Einstein/Boltzmann evolution. For a flat $\Lambda$CDM example, the expansion is $E^2(a)=\Omega_r a^{-4}+\Omega_m a^{-3}+\Omega_\Lambda$; curvature adds $\Omega_Ka^{-2}$ and massive neutrinos use the time-dependent Fermi&ndash;Dirac density integral. For a smooth CPL component, $w(a)=w_0+w_a(1-a)$ and $\rho_{\rm DE}(a)=\rho_{{\rm DE},0}a^{-3(1+w_0+w_a)}e^{-3w_a(1-a)}$. Species exchange density, pressure, velocity and anisotropic-stress moments with the perturbed metric; modified-gravity field equations supply $\Phi$, $\Psi$ and their time derivatives. The detailed model equations and supported domains are summarized in the catalogue below.
+These expressions sit on the background and Einstein/Boltzmann evolution. For a flat $\Lambda$CDM example, the expansion is $E^2(a)=\Omega_r a^{-4}+\Omega_m a^{-3}+\Omega_\Lambda$; curvature adds $\Omega_Ka^{-2}$ and massive neutrinos use the time-dependent Fermi&ndash;Dirac density integral. For a CPL component, $w(a)=w_0+w_a(1-a)$ and $\rho_{\rm DE}(a)=\rho_{{\rm DE},0}a^{-3(1+w_0+w_a)}e^{-3w_a(1-a)}$. Species exchange density, pressure, velocity and anisotropic-stress moments with the perturbed metric; modified-gravity field equations supply $\Phi$, $\Psi$ and their time derivatives. The detailed model equations and supported domains are summarized in the catalogue below.
 </p>
 
 <header class="entry-header text-center">
@@ -172,7 +172,7 @@ A model combines a background/species prescription with linear perturbation equa
 <thead><tr><th>Run name</th><th>Representative parameters</th><th>Background and perturbation physics</th></tr></thead>
 <tbody>
 <tr><td><tt>lcdm</tt></td><td>curvature, neutrino masses</td><td>GR with photons, baryons, CDM, massless/massive neutrinos, curvature and $\Lambda$.</td></tr>
-<tr><td><tt>w0wa</tt></td><td><tt>w0, wa</tt></td><td>Smooth CPL expansion, $w(a)=w_0+w_a(1-a)$; background-only fluid (no DE perturbations).</td></tr>
+<tr><td><tt>w0wa</tt></td><td><tt>w0, wa, w0wa_perturbations, w0wa_cs2</tt></td><td>CPL dark energy, $w(a)=w_0+w_a(1-a)$, with perturbations: PPF as CAMB (default; <a href="https://arxiv.org/abs/0801.2433" style="display: inline">Hu 2008</a>, <a href="https://arxiv.org/abs/0808.3125" style="display: inline">Fang, Hu &amp; Lewis 2008</a>; $w$ may cross $-1$), a fluid (<tt>w0wa_perturbations = 2</tt>) or none (<tt>0</tt>). $P(k)$ relative to $\Lambda$CDM agrees with CAMB to $5\times10^{-5}$; without the perturbations it is off by 0.2&ndash;0.5% at $k = 10^{-3}\,h$/Mpc.</td></tr>
 <tr><td><tt>musigma</tt></td><td><tt>mu0, Sigma0</tt></td><td>Phenomenological growth and lensing: $\mu(a)=1+\mu_0\Omega_{\rm DE}(a)/\Omega_{{\rm DE},0}$ and an independent $\Sigma(a)$.</td></tr>
 <tr><td><tt>dgp</tt></td><td><tt>Omega_rc, dgp_branch</tt></td><td>DGP background and quasi-static perturbations, $\mu=1+1/(3\beta)$, $\Sigma=1$; normal or self-accelerating branch.</td></tr>
 <tr><td><tt>quintessence</tt>, <tt>quintessence_inverse_power_law</tt>, <tt>quintessence_pngb</tt>, <tt>quintessence_hilltop</tt></td><td><tt>quint_*</tt></td><td>Canonical scalar with exponential, inverse-power-law, pseudo-Nambu&ndash;Goldstone or hilltop potential; background and scalar perturbations.</td></tr>
@@ -196,7 +196,7 @@ A model combines a background/species prescription with linear perturbation equa
 <p>
 For the $\mu$&ndash;$\Sigma$ family the scalar Poisson and lensing equations are modified as
 $$-k^2\Psi = 4\pi G a^2\mu(k,a)\bar\rho\Delta,\qquad -k^2(\Psi - \Phi) = 8\pi G a^2\Sigma(k,a)\bar\rho\Delta.$$
-Massive neutrinos use momentum-resolved hierarchies (with a fluid approximation at high momentum); photons/baryons include tight coupling and polarization. Models are checked in their GR/$\Lambda$CDM limits and against unused Einstein constraints, independent integrations and, where available, CLASS, hi_class or CLASS_EDE. The model README contains the full validation map.
+Massive neutrinos use momentum-resolved hierarchies, with a fluid approximation deep inside the horizon ($P(k)$ is accurate, but $\delta_\nu$ itself is up to a factor 2.7 too small at large $k$; <tt>ncdm_fluid_k_min = 0.2</tt> makes it accurate and is the default in SimulationCode); photons/baryons include tight coupling and polarization. Models are checked in their GR/$\Lambda$CDM limits and against unused Einstein constraints, independent integrations and, where available, CLASS, hi_class or CLASS_EDE. A closed universe that recollapses in the future works too: the background then ends shortly before the turnaround. The model README contains the full validation map.
 </p>
 
 <header class="entry-header text-center">

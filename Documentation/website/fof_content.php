@@ -92,6 +92,9 @@ auto so = FML::FOF::SphericalOverdensity&lt;Particle, 3&gt;(
 </pre>
 </div>
 </div>
+<p>
+The outermost crossing can lie beyond a massive neighbour, so SimulationCode and SnapshotAnalyzer limit the search to a sphere of <tt>fof_so_grow_radius_factor</tt> (default 2) times the initial radius, doubled while the density inside is still above the threshold. If two FoF halos end up on the same centre, the one with more FoF particles is kept and the other flagged as overlapping.
+</p>
 
 <header class="entry-header text-center">
   <h1 class="entry-title" id="Subhalos">Subhaloes and merger trees</h1>

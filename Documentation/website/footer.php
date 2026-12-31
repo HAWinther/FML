@@ -12,9 +12,8 @@
           <input type="submit" value="Search this site">
         </form>
 
-        <p><a href="feedback.php?page=<?php echo rawurlencode(substr($_SERVER['REQUEST_URI'] ?? '', 0, 500)); ?>">Feedback or ask a question</a></p>
         <p class="footer-contact">
-          <a href="https://www.wintherscoming.no/"><img src="images/winther.png" alt="Hans A. Winther" width="25" height="25" style="width:25px;height:25px"></a><a href="https://www.wintherscoming.no/">Hans A. Winther</a>, <a href="mailto:h.a.winther@astro.uio.no">h.a.winther@astro.uio.no</a>
+          <a href="https://www.wintherscoming.no/"><img src="images/winther.png" alt="Hans A. Winther" width="25" height="25" style="width:25px;height:25px"></a><a href="https://www.wintherscoming.no/">Hans A. Winther</a> &middot; <a href="feedback.php?page=<?php echo rawurlencode(substr($_SERVER['REQUEST_URI'] ?? '', 0, 500)); ?>">Feedback or ask a question</a>
         </p>
       </div>
     </div>
@@ -47,7 +46,7 @@
       <div class="col-xs-3">
         <h4 class="text-uppercase font-weight-bold">E-mail</h4>
         <p>
-        <a href="mailto:h.a.winther@astro.uio.no">Contact</a></br>
+        <a href="feedback.php">Feedback</a></br>
         </p>
       </div>
     </div>

@@ -25,17 +25,16 @@
 <a href="#Cosmology">16. CosmologyModel</a><br>
 <a href="#CosmologyLCDM">17. CosmologyModel : $\Lambda$CDM</a><br>
 <a href="#CosmologyJBD">18. CosmologyModel : JBD</a><br>
-<a href="#Nongaussianity">19. Non-gaussianity</a><br>
-<a href="#MuGravity">20. GravityModel : $\mu(a,k)$ and $G_{\rm eff}$</a><br>
-<a href="#Species">21. Separate CDM and baryons, neutrino particles</a><br>
-<a href="#EarlyForce">22. Forces, the lattice offset and starting from the Big Bang</a><br>
-<a href="#NbodyGauge">23. The N-body gauge</a><br>
-<a href="#ICs">24. Initial conditions: Philox fields and internal transfer functions</a><br>
-<a href="#Analysis">25. On-the-fly analysis: SO masses, hybrid bias spectra, baryonification, lightcone, images</a><br>
-<a href="#AxionIC">26. Ultralight axions in initial conditions</a><br>
-<a href="#SnapshotAnalysis">27. Post-process snapshots with shared analysis</a><br>
-<a href="#Reports">28. Validation reports (PDF)</a><br>
-<a href="#References">29. Method references and scope</a><br>
+<a href="#MuGravity">19. GravityModel : $\mu(a,k)$ and $G_{\rm eff}$</a><br>
+<a href="#Species">20. Separate CDM and baryons, neutrino particles</a><br>
+<a href="#EarlyForce">21. Forces, the lattice offset and starting from the Big Bang</a><br>
+<a href="#NbodyGauge">22. The N-body gauge and the Newtonian gauge</a><br>
+<a href="#ICs">23. Initial conditions: Philox fields and internal transfer functions</a><br>
+<a href="#Analysis">24. On-the-fly analysis: SO masses, hybrid bias spectra, baryonification, lightcone, images</a><br>
+<a href="#AxionIC">25. Ultralight axions in initial conditions</a><br>
+<a href="#SnapshotAnalysis">26. Post-process snapshots with shared analysis</a><br>
+<a href="#Reports">27. Validation reports (PDF)</a><br>
+<a href="#References">28. Method references and scope</a><br>
 </p>
 
 <header class="entry-header text-center">
@@ -78,7 +77,7 @@ mpirun -np 4 ./nbody parameterfile.lua
 All parameters, defaults, allowed values and model-specific fields are listed in the generated <a href="https://github.com/HAWinther/FML/blob/master/FML/SimulationCode/PARAMETERS.md" style="display: inline">parameter reference</a>; <tt>parameterfile.lua</tt> is a commented example. Unknown names produce a warning with a suggestion. See the <a href="https://github.com/HAWinther/FML/blob/master/FML/SimulationCode/README.md" style="display: inline">SimulationCode README</a> for build, input and validation details.
 </p>
 <p>
-SimulationCode supports generated or supplied initial conditions; scale-independent or scale-dependent 1&ndash;3LPT COLA frames; Quinn, Tassev, FastPM and BullFrog stepping; GR and screened/unscreened modified-gravity forces; linear-grid or particle $\delta f$ neutrinos; separate CDM and baryon particles; snapshot and lightcone output; and on-the-fly power spectra, multipoles, bispectra, halo catalogues and hybrid bias spectra. It can also read transfer functions from the internal Einstein&ndash;Boltzmann solver. The independent arbitrary-order EdS LPT module is a separate library component and is not yet the COLA frame used here.
+SimulationCode supports generated or supplied initial conditions; scale-independent or scale-dependent 1&ndash;3LPT COLA frames; Quinn, Tassev, FastPM, BullFrog and PowerFrog stepping; GR and screened/unscreened modified-gravity forces; linear-grid or particle $\delta f$ neutrinos; separate CDM and baryon particles; snapshot and lightcone output; and on-the-fly power spectra, multipoles, bispectra, halo catalogues and hybrid bias spectra. It can also read transfer functions from the internal Einstein&ndash;Boltzmann solver. The independent arbitrary-order EdS LPT module is a separate library component and is not yet the COLA frame used here.
 </p>
 
 <p>
@@ -96,7 +95,7 @@ SimulationCode supports generated or supplied initial conditions; scale-independ
 <thead><tr><th><tt>cosmology_model</tt></th><th>Background equation / capability</th><th>Important scope</th></tr></thead>
 <tbody>
 <tr><td><tt>LCDM</tt></td><td>$E^2(a)=\Omega_r a^{-4}+\rho_\nu(a)/\rho_{\rm crit,0}+\Omega_m a^{-3}+\Omega_Ka^{-2}+\Omega_\Lambda$.</td><td>Curvature and massive neutrinos are available.</td></tr>
-<tr><td><tt>w0waCDM</tt></td><td>CPL dark energy: $w(a)=w_0+w_a(1-a)$.</td><td>Smooth background component.</td></tr>
+<tr><td><tt>w0waCDM</tt></td><td>CPL dark energy: $w(a)=w_0+w_a(1-a)$.</td><td>Its perturbations (PPF) enter the initial conditions and the N-body gauge source from the internal solver (<tt>cosmology_w0wa_perturbations</tt>); smooth in the force otherwise.</td></tr>
 <tr><td><tt>DGP</tt></td><td>Self-accelerating DGP expansion selected by $\Omega_{rc}$.</td><td>Can be paired with the DGP force model; the separate gravity model can also use a LCDM background.</td></tr>
 <tr><td><tt>JBD</tt></td><td>Jordan&ndash;Brans&ndash;Dicke background and evolving scalar $\phi(a)$.</td><td>Use the matching JBD force model.</td></tr>
 <tr><td><tt>Quintessence</tt> variants</td><td>$V(\phi)=V_0u(\phi)$: exponential, inverse-power, pseudo-Nambu&ndash;Goldstone (axion-like thawing), or hilltop.</td><td>Names: <tt>Quintessence</tt>, <tt>quintessence_inverse_power_law</tt>, <tt>quintessence_pngb</tt>, <tt>quintessence_hilltop</tt>. Smooth in SimulationCode; no dark-energy perturbations.</td></tr>
@@ -190,19 +189,20 @@ since we have an extra explicit factor of $a$ coming from the prefactor to the P
 We also have the option of using the method of Tassev et al. where the integrand for $\Delta\tilde{\tau}_{n}^{n+1}$ is multiplied by $(a / a_{n+1/2})^{\rm nLPT}$ and where $\Delta\tilde{\tau}_{n-1/2}^{n+1/2} = \frac{a_{n+1/2}^{\rm nLPT} - a_{n-1/2}^{\rm nLPT}}{{\rm nLPT}\cdot a_{n}^{\rm nLPT-1}} \frac{1}{a_n^3 E(a_n)}$ where ${\rm nLPT}$ is a free parameter.
 </p>
 <p>
-Two integrators that follow the linear growing mode exactly whatever the step size are also available (<tt>timestep_method</tt>):
+Three integrators that follow the linear growing mode exactly whatever the step size are also available (<tt>timestep_method</tt>):
 </p>
 <ul>
 <li><b>FastPM</b> (Feng et al. 2016): the kick and drift factors are computed from the linear growth factor, $\Delta v \propto \Delta(a^2E\,dD/da)/(\ldots)$, so that a linear field is advanced exactly.</li>
-<li><b>BullFrog</b> (Rampf, List &amp; Hahn 2024): drift&ndash;kick&ndash;drift in growth-factor time with the kick chosen so that the second-order (2LPT) growing mode is followed after every step. It already does what COLA does, so it is not combined with COLA.</li>
+<li><b>BullFrog</b> (Rampf, List &amp; Hahn 2024): drift&ndash;kick&ndash;drift in growth-factor time with the kick chosen so that the second-order (2LPT) growing mode is followed after every step. It already does what COLA does, so it is not combined with COLA. With massive neutrinos and in DGP-type models it uses a second-order growth factor with the source of $D_1$: with the physical one $P(k)$ converges to a wrong answer (&minus;6% at $k = 0.8\,h$/Mpc for 0.4 eV; now +0.03% with 40 steps).</li>
+<li><b>PowerFrog</b> (<a href="https://arxiv.org/abs/2301.09655" style="display: inline">List &amp; Hahn 2024</a>): the same drift&ndash;kick&ndash;drift step with a kick that is second-order accurate and has the 2LPT limit at early times. It needs only $D_1$. Not combined with COLA either.</li>
 </ul>
 <p>
-With 10 steps from $z = 19$, FastPM and BullFrog get $P(k,z=0)$ to about 0.5% for $k &lt; 0.1\,h$/Mpc and 1&ndash;2% up to $k = 0.5\,h$/Mpc, where Quinn steps are off by 7&ndash;12%. Steps can be placed linearly, logarithmically, as a power law in $a$ or uniformly in the growth factor $D(a)$ (which reduces the BullFrog error by 15&ndash;40%).
+With 10 steps from $z = 19$, FastPM and BullFrog get $P(k,z=0)$ to about 0.5% for $k &lt; 0.1\,h$/Mpc and 1&ndash;2% up to $k = 0.5\,h$/Mpc, where Quinn steps are off by 7&ndash;12%. Steps can be placed linearly, logarithmically, as a power law in $a$ or uniformly in the growth factor $D(a)$ (which reduces the BullFrog error by 15&ndash;40%). For tests, Quinn and FastPM can also run as drift&ndash;kick&ndash;drift or with Yoshida's 4th-order method (<tt>timestep_algorithm = "DKD"</tt>, <tt>"Yoshida"</tt>); in PM runs the latter is less accurate than FastPM for the same number of forces.
 </p>
 <p>
-<b>FastPM with a scale-dependent kick</b> (<tt>timestep_scaledependent_kick = true</tt>, experimental). FastPM and BullFrog are exact only for one growth history. With a scale-dependent growth $D(k,a)$ &ndash; a $G_{\rm eff}(k,a)$ or massive neutrinos &ndash; the drift $\vec x \mathrel{+}= d\,\vec v$ cannot be exact, as $d$ is one number per step. The kick can depend on $k$, since the force is computed in Fourier space: with the velocity between two kicks taken as the effective $V(k) = [D(k,a_{n+1}) - D(k,a_n)]/d$, the force of each kick is multiplied by
+<b>The scale-dependent kick</b> for FastPM, BullFrog and PowerFrog (<tt>timestep_scaledependent_kick = true</tt>, experimental). These methods are exact only for one growth history. With a scale-dependent growth $D(k,a)$ &ndash; a $G_{\rm eff}(k,a)$ or massive neutrinos &ndash; the drift $\vec x \mathrel{+}= d\,\vec v$ cannot be exact, as $d$ is one number per step. The kick can depend on $k$, since the force is computed in Fourier space: with the velocity between two kicks taken as the effective $V(k) = [D(k,a_{n+1}) - D(k,a_n)]/d$, the force of each kick is multiplied by
 $$R(k) = \frac{V_{\rm after}(k) - s\,V_{\rm before}(k)}{\Delta_K\,G_f(k,a)},\qquad G_f(k,a) = \tfrac32\,a\,\Omega_m(a)E^2a^3\,\frac{G_{\rm eff}}{G}(a,k)\,S(a,k)\,D(k,a),$$
-where $G_f$ is the right hand side of the model's own growth equation ($S$: the neutrino and interacting-dark-energy source factor), so every linear mode is followed exactly with any number of steps, for any model. It costs one table of $R(k)$ per step and does nothing without scale-dependent growth. For f(R) with $|f_{R0}| = 10^{-5}$ (linear, $z = 49 \to 0$) one step is within 0.015% for $k \le 0.4\,h$/Mpc, where five plain FastPM steps are off by up to 6%; with 0.1 eV neutrinos from $z = 10^7$ one step is exact. Beyond linear order it is FastPM (one step from $a \approx 0$ gives Zel'dovich positions).
+where $G_f$ is the right hand side of the model's own growth equation ($S$: the neutrino and interacting-dark-energy source factor), so every linear mode is followed exactly with any number of steps, for any model. It costs one table of $R(k)$ per step and does nothing without scale-dependent growth. For f(R) with $|f_{R0}| = 10^{-5}$ (linear, $z = 49 \to 0$) one step is within 0.015% for $k \le 0.4\,h$/Mpc, where five plain FastPM steps are off by up to 6%; with 0.1 eV neutrinos from $z = 10^7$ one step is exact. Beyond linear order FastPM is unchanged (one step from $a \approx 0$ gives Zel'dovich positions), and BullFrog keeps the 2LPT coefficients of the $k = 0$ growth.
 </p>
 
 <header class="entry-header text-center">
@@ -410,7 +410,7 @@ where $T_{\nu}$ is the massive neutrino transfer function and $T_{\rm cb}$ is th
 
 The total density field in fourier space is then computed as
 $$\delta_M(k,a) =  \frac{\Omega_M - \Omega_{M\nu}}{\Omega_M}\delta_{\rm cb}(k,a) + \frac{\Omega_{M\nu}}{\Omega_M}\delta_{\nu}(k,a)$$
-wher $\delta_{\rm cb}(k,a)$ comes from binning particles to the grid.
+where $\delta_{\rm cb}(k,a)$ comes from binning particles to the grid. With the internal solver $\delta_\nu$ is accurate also at large $k$ (<tt>ncdm_fluid_k_min</tt>, see the <a href="cosmology.php#Models" style="display: inline">solver</a>); transfer tables made with an older version give a warning and should be remade.
 </p>
 <p>
 <b>Starting at high redshift.</b> Massive neutrinos are radiation while they are relativistic (0.033 eV neutrinos become non-relativistic at $z \approx 60$). If they are relativistic at the start ($\langle E/m\rangle &gt; 3$), the growth factors start from the radiation&ndash;matter growing mode as in $\Lambda$CDM, the neutrinos do not cluster before the transfer tables begin, and back-scaled initial conditions only need the tables from where they become non-relativistic. Use <tt>force_neutrino_energy_density = true</tt> then. Converged runs from $z = 1000$ and $z = 10^7$ agree with a start at $z = 50$ to about 0.1% at $z = 18$.
@@ -538,13 +538,25 @@ With a force grid finer than the particle lattice by an integer factor the parti
 <b>One step from the Big Bang.</b> As in <a href="https://arxiv.org/abs/2309.10865" style="display: inline">List, Hahn &amp; Rampf (2024)</a>, a single BullFrog step from $z = 10^7$ to $z \approx 18$ can replace the initial conditions, with an accurate enough force: sheet interpolation ($R = 2$), PCS, two interlaced grids and deconvolution on a $2\times$ grid. Against dealiased 3LPT its displacement error is 12% of the beyond-Zel'dovich displacement at $128^3$, as close to 3LPT as dealiased 2LPT is and closer below $0.7\,k_{\rm Ny}$; what is left is the particle discreteness near the Nyquist frequency, which more steps do not remove. The step costs about as much as 23 CIC steps. With massive neutrinos one BullFrog step is not enough (the growth depends on $k$ while the large modes cross the horizon: from $z = 10^7$ it is $-18\%$ at $k = 0.008\,h$/Mpc); one scale-dependent FastPM step to $z \approx 100$&ndash;$200$ followed by one BullFrog step comes within 2% of the converged beyond-Zel'dovich displacement.
 </p>
 
+<p>
+<b>The force from one mesh</b> (<tt>force_one_mesh = true</tt>). The density mesh becomes the potential, and the finite differences (2, 4 or 6 points) are taken at the particles: one mesh and two Fourier transforms per step instead of four and four. With 4 points it is the force of <tt>force_gradient_kernel = "discrete_4pt"</tt>. For GR, without interlaced or NUFFT forces and neutrino particles.
+</p>
+<p>
+<b>An empirical boost on small scales</b> (<tt>force_correction_filter = true</tt>). The density of the force is multiplied by $1 + A\,t^4/(1+t^4)$, $t = u/u_s$, $u = k/(\sqrt3 k_{\rm Ny})$, where $A$ and $u_s$ are powers of $\sigma_8(a)$: four numbers fitted to a better simulation from the same initial conditions, for what a coarse grid and few steps miss. They hold for one particle separation, force grid and number of steps.
+</p>
+
 <header class="entry-header text-center">
-  <h1 class="entry-title" id="NbodyGauge">The N-body gauge</h1>
+  <h1 class="entry-title" id="NbodyGauge">The N-body gauge and the Newtonian gauge</h1>
 </header>
 <hr/>
 
 <p>
 On very large scales a Newtonian simulation misses the effect of radiation and massive neutrinos on the growth. In the N-body gauge (Fidler et al. 2015, 2016) the particles follow the Newtonian equations exactly to linear order in GR if the force is sourced by $\rho_{cb}(\delta_{cb} + \delta_{\rm extra})$, where $\delta_{\rm extra}(k,z)$ is a linear field that contains the photons, neutrinos and a metric term. With <tt>force_nbody_gauge = true</tt> this source is added at every force computation and the initial conditions are made from N-body-gauge transfer functions (made with CLASS by <tt>scripts/make_nbody_gauge_transfer.py</tt>). For a start at $z = 49$ the effect on $P(k,z=0)$ is about 2% at $k = 10^{-3}\,h$/Mpc.
+</p>
+<p>
+The positions of a standard run are those of the N-body gauge. With <tt>ic_newtonian_gauge = true</tt> and <tt>force_newtonian_gauge = true</tt> (use both) they are those of the Newtonian gauge: the initial particles are displaced and the Poisson equation is screened (<a href="https://arxiv.org/abs/1602.07699" style="display: inline">Hahn &amp; Paranjape 2016</a>),
+$$-\frac{1}{k^2} \to -\frac{1}{k^2 + k_s^2},\qquad k_s^2 = (aH)^2\left[\tfrac92\Omega_m(a) + 3f\right].$$
+This gives the same positions as displacing the output of a standard run with <a href="snapshotanalyzer.php#Reference" style="display: inline">SnapshotAnalyzer</a>. It matters for $k &lt; 0.01\,h$/Mpc, neglects radiation, and does not work with COLA, several species or a lightcone.
 </p>
 
 <header class="entry-header text-center">
@@ -553,7 +565,7 @@ On very large scales a Newtonian simulation misses the effect of radiation and m
 <hr/>
 
 <p>
-The Gaussian field can be generated with the 2LPTic/N-GenIC generator (the default, to match other codes; <tt>ic_ngenic_nsample</tt> sets their <tt>Nsample</tt>, keeping only the modes with all |k<sub>i</sub>| &le; Nsample/2 of the <tt>ic_nmesh</tt> grid) or with a counter-based Philox generator keyed by the wavevector (<tt>ic_random_field_backend = "philox"</tt>), which gives the same modes for any resolution, MPI decomposition and thread count (see <a href="randomfield.php" style="display: inline">random fields</a>). Non-Gaussian initial conditions (local, equilateral, orthogonal $f_{\rm NL}$) can be imposed at any redshift (LSS or CMB convention), together with fixed amplitudes and paired phases. Besides $P(k)$ and CAMB transfer tables, the initial conditions can come directly from the library's <a href="cosmology.php" style="display: inline">Einstein&ndash;Boltzmann solver</a> (<tt>ic_type_of_input = "internal"</tt> or precomputed <tt>"tables"</tt>), with CDM and baryon transfer functions converted to the CDM-synchronous gauge. Tabulated transfer functions are extrapolated in $k$ only: a redshift outside the tables is an error (tables from <tt>nbody --write-transfers</tt> start at half the initial scale factor of the parameter file they were made with).
+The Gaussian field can be generated with the 2LPTic/N-GenIC generator (the default, to match other codes; <tt>ic_ngenic_nsample</tt> sets their <tt>Nsample</tt>, keeping only the modes with all |k<sub>i</sub>| &le; Nsample/2 of the <tt>ic_nmesh</tt> grid) or with a counter-based Philox generator keyed by the wavevector (<tt>ic_random_field_backend = "philox"</tt>), which gives the same modes for any resolution, MPI decomposition and thread count (see <a href="randomfield.php" style="display: inline">random fields</a>). Non-Gaussian initial conditions (local, equilateral, orthogonal $f_{\rm NL}$) can be imposed at any redshift (LSS or CMB convention), together with fixed amplitudes and paired phases (<tt>ic_reverse_phases</tt> keeps the sign of $f_{\rm NL}$). Besides $P(k)$ and CAMB transfer tables, the initial conditions can come directly from the library's <a href="cosmology.php" style="display: inline">Einstein&ndash;Boltzmann solver</a> (<tt>ic_type_of_input = "internal"</tt> or precomputed <tt>"tables"</tt>), with CDM and baryon transfer functions converted to the CDM-synchronous gauge. Tabulated transfer functions are extrapolated in $k$ only: a redshift outside the tables is an error (tables from <tt>nbody --write-transfers</tt> start at half the initial scale factor of the parameter file they were made with).
 </p>
 
 <header class="entry-header text-center">
@@ -562,11 +574,12 @@ The Gaussian field can be generated with the 2LPTic/N-GenIC generator (the defau
 <hr/>
 
 <ul>
-<li><b>Power spectra</b> every step (CDM+baryon and total matter), and at the outputs $P(k)$ with interlacing, redshift-space multipoles and the bispectrum.</li>
+<li><b>Power spectra</b> every step (CDM+baryon and total matter), and at the outputs $P(k)$ with interlacing, redshift-space multipoles and the bispectrum (in bins between <tt>bispectrum_kmin</tt> and <tt>bispectrum_kmax</tt> if set).</li>
+<li><b>PGD and the velocity correction of PM halos</b> (<tt>pgd</tt>, <tt>velocity_kick</tt>): the spectra and snapshots of a corrected copy of the particles, see <a href="nbody.php#VelocityKick" style="display: inline">the equations and the accuracy</a>.</li>
 <li><b>Halos:</b> FoF catalogues and mass functions (with the Tinker and Watson fits), plus spherical-overdensity masses (200m, 200c, vir, ...) with shrinking-sphere centres.</li>
 <li><b>Hybrid bias spectra</b> (<a href="https://arxiv.org/abs/1910.07097" style="display: inline">Modi, Chen &amp; White 2020</a>; <a href="https://arxiv.org/abs/2101.11014" style="display: inline">Kokron et al. 2021</a>; <a href="https://arxiv.org/abs/2110.05408" style="display: inline">Zennaro et al. 2021</a>): the 15 cross spectra of the Lagrangian bias operators $1, \delta_L, \delta_L^2, s^2, \nabla^2\delta_L$ advected with the particles, with the Zel'dovich and one-loop LPT predictions (EdS or the full scale- and time-dependent kernels of $f(R)$ and nDGP with screening). With <tt>hybridbias_rsd = true</tt> also their redshift-space multipoles $P^\ell_{ab}(k)$ (the operators at the redshift-space positions of the particles, $\ell \le$ <tt>hybridbias_rsd_ellmax</tt>), with the exact Zel'dovich prediction, the Zel'dovich control variate and the one-loop LPT prediction (<a href="https://arxiv.org/abs/2012.04636" style="display: inline">Chen et al. 2021</a>, extended to $\nabla^2\delta_L$).</li>
 <li><b>Snapshot baryonification:</b> the <a href="halomodel.php#Baryons" style="display: inline">baryonification</a> of each output (on a copy of the particles) with the corrected/original $P(k)$ ratio.</li>
-<li><b>Lightcone</b> particles (ascii, GADGET or HDF5, in batches), HEALPix onion-shell density maps and their $C_\ell$; optionally the potential, radial velocity and observed redshift $1 + z_{\rm obs} = (1+z)(1 + v_r/c - \Phi/c^2)$ of each particle. With <tt>plc_halos = true</tt> also friends-of-friends <b>halos on the lightcone</b>: found every step among the particles near the shell of the step and recorded where their center of mass crosses the lightcone (the same catalogue as linking all the particles; halo counts per shell within 2% of FoF on the particle lightcone, at about 10-15% extra run time).</li>
+<li><b>Lightcone</b> particles (ascii, GADGET or HDF5, in batches), HEALPix onion-shell density maps and their $C_\ell$; optionally the potential, radial velocity and observed redshift $1 + z_{\rm obs} = (1+z)(1 + v_r/c - \Phi/c^2)$ of each particle. With <tt>plc_halos = true</tt> also friends-of-friends <b>halos on the lightcone</b>: found every step among the particles near the shell, at their positions in the middle of the step (<tt>plc_halos_midstep</tt>), and recorded where their center of mass crosses the lightcone (the same catalogue as linking all the particles; halo counts per shell within 2% of FoF on the particle lightcone, at about 10-15% extra run time).</li>
 <li>Particles in GADGET binary or HDF5 format.</li>
 <li><b>Images</b> (<tt>images = true</tt>): a PNG (and optionally the values as <tt>.npy</tt>) of a slab of each chosen field projected along an axis, <tt>image_&lt;field&gt;_z&lt;z&gt;.png</tt> in the snapshot folder, made with <a href="other.php#Visualization" style="display: inline">FML/Visualization</a>. The fields (<tt>images_fields</tt>): <tt>density</tt>; <tt>velocity_divergence</tt>, $-\nabla\cdot v/(aH)$, which equals $f\delta$ in linear theory; <tt>baryons_minus_cdm</tt>; <tt>neutrinos</tt>; and <tt>fifth_force</tt>, $|F_5|/|F_N|$, computed with the gravity model's own screening method or exact solver, so screened regions are dark. The images do not change the run.</li>
 </ul>
@@ -610,6 +623,8 @@ Detailed tests of the code, written up as reports (PDF). They give the numbers b
 <tr><td><a href="reports/item59_phase2.pdf" style="display: inline">PM settings 2: speed, memory and scaling</a> (25 November 2026, 3 pages)</td><td>The cost of the settings on whole nodes, accuracy against cost, where the time goes, memory per particle and per cell, and strong and weak scaling with MPI and OpenMP.</td></tr>
 <tr><td><a href="reports/item59_phase3.pdf" style="display: inline">PM settings 3: combinations, and FastPM</a> (25 November 2026, 6 pages)</td><td>Combinations of the best settings, how many steps are needed, and the code against FastPM run from the same initial conditions.</td></tr>
 <tr><td><a href="reports/halos_pgd.pdf" style="display: inline">Halos, relaxed FoF and potential gradient descent</a> (26 November 2026, 11 pages)</td><td>FoF halos of the fiducial COLA runs against Gadget-4, relaxed FoF with linking lengths fitted for PM/COLA resolutions, and PGD for $P(k)$ (calibrated to EuclidEmulator2), with the recommendation to find halos before applying PGD.</td></tr>
+<tr><td><a href="reports/all_results.pdf" style="display: inline">Improving cheap PM/COLA runs: PGD with a velocity kick, and a learned force filter</a> (22 December 2026, 51 pages)</td><td>Two ways to correct 40-step COLA runs, against Gadget-4 runs from the same initial conditions in four cosmologies, with the tested cosmology left out of the fits: PGD plus a calibrated velocity kick applied to the output (redshift-space multipoles), and a force filter trained inside the code and applied at every step ($P(k)$, multipoles and halos). Then accuracy against cost for the force settings, finer force grids, more steps and variants of the filter.</td></tr>
+<tr><td><a href="reports/mf_res.pdf" style="display: inline">FoF mass function versus particle number and time steps</a> (22&ndash;23 December 2026, 49 pages)</td><td>COLA runs with $256^3$ to $2048^3$ particles and 10&ndash;160 steps in a 250 Mpc/$h$ box against Gadget-4 with up to $768^3$ particles: the convergence of FoF and spherical-overdensity masses, halo velocity dispersions and redshift-space multipoles; relaxed FoF, PGD and the force filter at higher resolution; accuracy against cost, halo clustering, the bispectrum and HOD galaxies; and the cost and threading of the FoF finder.</td></tr>
 </tbody>
 </table>
 </div>

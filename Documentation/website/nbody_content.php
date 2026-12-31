@@ -15,6 +15,7 @@
 <a href="#ForceKernels">6. Force kernels</a><br>
 <a href="#ShortRange">7. Short-range forces (P3M / TreePM)</a><br>
 <a href="#PGD">8. Potential gradient descent (PGD)</a><br>
+<a href="#VelocityKick">9. Velocity correction of PM halos</a><br>
 </p>
 
 <header class="entry-header text-center">
@@ -248,6 +249,9 @@ template &lt;int N&gt;
 <p>
 The force routines take an explicit <tt>ForceOptions</tt> argument (no global state): the Laplacian kernel (continuous $-k^2$, or the discrete two- or four-point Green's functions; see <a href="#ForceKernels" style="display: inline">Force kernels</a> for the equations), the gradient kernel (continuous $i\vec k$ or discrete two- or four-point stencils; zero at the Nyquist frequency of an even mesh, where the derivative is ambiguous) and whether to deconvolve the assignment window. The two-point discrete Green function is described in Hockney &amp; Eastwood (1988) and is also used by <a href="https://arxiv.org/abs/1603.00476" style="display: inline">FastPM (Feng et al. 2016)</a>; see also the force-discretization discussion in <a href="https://arxiv.org/abs/astro-ph/0505010" style="display: inline">GADGET-2 (Springel 2005)</a>. <tt>options.lattice_greens</tt> points to a <tt>LatticeGreensFunction</tt> (<tt>NBody/LatticeGreensFunction.h</tt>), which multiplies the Green's function by the closed-form correction that makes the linear force exact for particles close to a cubic lattice (any assignment order, an integer ratio of grid to particle lattice, lattice offset, interlacing shifts and deconvolution); see <tt>NBody/ForceOptions.md</tt>.
 </p>
+<p>
+<tt>density_fourier_to_potential_real_in_place</tt> and <tt>KickParticlesFromPotential</tt> compute the same finite-difference force from one mesh: the potential replaces the density and the differences are taken at the particles, so a step needs one grid and two Fourier transforms instead of four and four.
+</p>
 <div style="text-align: center">
   <div style="width:600px;display: inline-block;text-align: left">
     <pre class="prettyprint">
@@ -260,7 +264,7 @@ FML::NBODY::compute_force_from_density_fourier&lt;3&gt;(density, force, "CIC", n
 </div>
 </div>
 <p>
-<tt>NBody/TimeStepping.h</tt> gives the kick and drift coefficients of the Quinn (<a href="https://arxiv.org/abs/astro-ph/9710043" style="display: inline">1997</a>), Tassev (<a href="https://arxiv.org/abs/1301.0322" style="display: inline">2013</a>), FastPM (<a href="https://arxiv.org/abs/1603.00476" style="display: inline">Feng et al. 2016</a>) and BullFrog (<a href="https://arxiv.org/abs/2409.19049" style="display: inline">Rampf, List &amp; Hahn 2024</a>) schemes for any expansion history and growth factors $D_1$, $D_2$ (independently of the COLA code), with steps linear, logarithmic, power-law or uniform in the growth factor. FastPM and BullFrog follow the linear (and for BullFrog the 2LPT) growing mode exactly whatever the step size; see the <a href="nbodycode.php#TimeStepping" style="display: inline">COLA code</a> for their accuracy.
+<tt>NBody/TimeStepping.h</tt> gives the kick and drift coefficients of the Quinn (<a href="https://arxiv.org/abs/astro-ph/9710043" style="display: inline">1997</a>), Tassev (<a href="https://arxiv.org/abs/1301.0322" style="display: inline">2013</a>), FastPM (<a href="https://arxiv.org/abs/1603.00476" style="display: inline">Feng et al. 2016</a>) and BullFrog (<a href="https://arxiv.org/abs/2409.19049" style="display: inline">Rampf, List &amp; Hahn 2024</a>) and PowerFrog (<a href="https://arxiv.org/abs/2301.09655" style="display: inline">List &amp; Hahn 2024</a>) schemes for any expansion history and growth factors $D_1$, $D_2$ (independently of the COLA code), with steps linear, logarithmic, power-law or uniform in the growth factor. FastPM, BullFrog and PowerFrog follow the linear (and for BullFrog the 2LPT) growing mode exactly whatever the step size; see the <a href="nbodycode.php#TimeStepping" style="display: inline">COLA code</a> for their accuracy.
 </p>
 <div style="text-align: center">
   <div style="width:600px;display: inline-block;text-align: left">
@@ -370,5 +374,19 @@ The building blocks for adding a short-range particle&ndash;particle force to th
 <p>
 PGD (Dai, Feng &amp; Seljak 2018) sharpens the halos of a cheap PM/COLA simulation by moving the particles towards the minima of a filtered potential,
 $$\vec S = -\alpha\,{\rm norm}\,\nabla\hat O_l\hat O_s\nabla^{-2}\delta,\qquad \hat O_l = e^{-k_l^2/k^2},\quad \hat O_s = e^{-k^4/k_s^4},$$
-with the fitted $\alpha(a)$ (<tt>pgd_fitting_formula_alpha</tt>), see <tt>PGD/PotentialGradientDecent.h</tt>. The <a href="nbodycode.php" style="display: inline">SimulationCode</a> validation report on halos and PGD calibrates it against the EuclidEmulator2 and recommends finding halos before applying PGD.
+with the fitted $\alpha(a)$ (<tt>pgd_fitting_formula_alpha</tt>), see <tt>PGD/PotentialGradientDecent.h</tt>. The <a href="nbodycode.php" style="display: inline">SimulationCode</a> validation report on halos and PGD calibrates it against the EuclidEmulator2 and recommends finding halos before applying PGD. <tt>pgd = true</tt> applies it in SimulationCode (at every output, to a copy of the particles) and in <a href="snapshotanalyzer.php" style="display: inline">SnapshotAnalyzer</a> (<tt>Analysis/PGDCorrection.h</tt>).
+</p>
+
+<header class="entry-header text-center">
+  <h1 class="entry-title" id="VelocityKick">Velocity correction of PM halos</h1>
+</header>
+<hr/>
+
+<p>
+A PM force does not resolve the internal motions of halos: at $z = 0$ and a force cell of 0.5&ndash;1 Mpc/$h$ their velocity dispersion is 0.4&ndash;0.6 of what it should be. The fingers of God are then too weak and the redshift-space power too high on small scales, which PGD cannot repair as it only moves positions. <tt>velocity_kick = true</tt> (<tt>Analysis/VelocityKick.h</tt>, in SimulationCode and SnapshotAnalyzer) adds random velocities with the missing variance
+$$\sigma^2_{\rm add} = \left[T(N, x) - S(N, x)\right]\sigma_E^2,\qquad x = r/R_{200m},$$
+to the particles in halos (radial and tangential parts separately, correlated within the halo, the halo's mean velocity unchanged), where $T$ is a table measured in a converged simulation (<tt>velocity_kick_mode = "measure"</tt>), $S$ the profile of the simulation itself, $N$ the number of particles and $\sigma_E$ the dispersion expected for the mass (<a href="https://arxiv.org/abs/astro-ph/0702241" style="display: inline">Evrard et al. 2008</a>). Particles outside halos get the missing dispersion as a function of $1 + \delta$. The table can be scaled to other cosmologies.
+</p>
+<p>
+For $256^3$ particles in 250 Mpc/$h$ (COLA, 40 steps, PGD, $z = 0$) the rms errors of $P_0$, $P_2$, $P_4$ over $0.1 &lt; k &lt; 1\,h$/Mpc go from 19.8, 10.7 and 7.7% to 0.5, 0.6 and 0.9% of $P_0$, in three realisations not used for the table. See <a href="https://github.com/HAWinther/FML/blob/master/FML/SimulationCode/VELOCITY_DISPERSION.md" style="display: inline">VELOCITY_DISPERSION.md</a> and the <a href="nbodycode.php#Reports" style="display: inline">report</a>.
 </p>

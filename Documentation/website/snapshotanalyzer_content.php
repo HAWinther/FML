@@ -9,8 +9,9 @@
 <a href="documentation.php">Back to the documentation</a><br>
 <a href="#Overview">1. Overview</a><br>
 <a href="#Analyses">2. Available analyses</a><br>
-<a href="#Usage">3. Usage</a><br>
-<a href="#HybridBias">4. Hybrid bias input</a><br>
+<a href="#Reference">3. Comparisons with a reference, corrections of PM runs</a><br>
+<a href="#Usage">4. Usage</a><br>
+<a href="#HybridBias">5. Hybrid bias input</a><br>
 </p>
 <header class="entry-header text-center">
   <h1 class="entry-title" id="Overview">SnapshotAnalyzer: analyse existing Gadget snapshots</h1>
@@ -35,14 +36,33 @@ mpirun -np 4 FML/SnapshotAnalyzer/snapshot_analyzer analysis.lua</pre></div></di
 
 <div class="table-responsive"><table class="table table-striped table-condensed">
 <thead><tr><th>Analysis</th><th>Settings / outputs</th></tr></thead><tbody>
-<tr><td>Power, redshift-space multipoles and bispectrum</td><td><tt>pofk_*</tt>, <tt>pofk_multipole_*</tt>, <tt>bispectrum_*</tt>; mass weighting, assignment and interlacing options.</td></tr>
-<tr><td>Standard or relaxed FoF and spherical overdensity</td><td><tt>fof_*</tt>, <tt>fof_relaxed</tt>, <tt>fof_so_definitions</tt>; catalogues, mass functions and overlap flags.</td></tr>
+<tr><td>Power, redshift-space multipoles and bispectrum</td><td><tt>pofk_*</tt>, <tt>pofk_multipole_*</tt>, <tt>bispectrum_*</tt>; mass weighting, assignment and interlacing options; the k-range of the bispectrum with <tt>bispectrum_kmin</tt> and <tt>bispectrum_kmax</tt>.</td></tr>
+<tr><td>Standard or relaxed FoF and spherical overdensity</td><td><tt>fof_*</tt>, <tt>fof_relaxed</tt>, <tt>fof_so_definitions</tt>; catalogues, mass functions, overlap flags and halo counts (<tt>fof_count_npart</tt>). <tt>fof_so_clean_definitions</tt> cleans the masses of a low overdensity (100m) of halos inside a more massive one.</td></tr>
+<tr><td>Halo spectra and profiles</td><td><tt>halopofk</tt>: $P_{hh}$ and $P_{hm}$ of samples in particle number or number density. <tt>haloprofile</tt>: stacked density, radial velocity and dispersion profiles. From the halos of this run or a catalogue (<tt>halo_catalogue</tt>).</td></tr>
+<tr><td>Galaxy mocks</td><td><tt>hod_*</tt>: galaxies in the halos (<a href="halomodel.php#HOD" style="display: inline">HOD</a>), their $P(k)$ and redshift-space multipoles averaged over realisations; NFW or particle satellites, a fixed number density, masses by abundance matching.</td></tr>
 <tr><td>T-web and Minkowski functionals</td><td><tt>cosmicweb_*</tt>, <tt>minkowski_*</tt>; web mass/volume fractions and excursion-set morphology with Gaussian-field predictions.</td></tr>
 <tr><td>Hybrid Lagrangian bias spectra</td><td><tt>hybridbias_*</tt>; 15 advected operator cross-spectra with a supplied or recovered initial linear field, and with <tt>hybridbias_rsd</tt> their redshift-space multipoles.</td></tr>
 <tr><td>Images</td><td><tt>images_*</tt>; PNG (and <tt>.npy</tt>) of a projected slab of the density and the velocity divergence, as in SimulationCode.</td></tr>
 <tr><td>Voids, DTFE and baryonification</td><td>Voxel watershed, spherical underdensity and optional ZOBOV; optional DTFE density/velocity fields and spectra; position-only baryonification and optional corrected Gadget output.</td></tr>
 </tbody></table></div>
 <p>The shared <tt>FML::ANALYSIS</tt> headers provide the context, settings and measurement/output routines. Power, multipoles, bispectrum, FoF/SO and baryonification share algorithms and parameter names with SimulationCode. Extra standalone analyses and their requirements are documented here rather than implying that every option is wired into in-run analysis.</p>
+
+<header class="entry-header text-center">
+  <h1 class="entry-title" id="Reference">Comparisons with a reference, corrections of PM runs</h1>
+</header>
+<hr/>
+
+<p>A fast simulation is best tested against a better one from the same initial conditions. The two may have different particle numbers and file formats; the offset between their particle lattices is measured and subtracted.</p>
+<div class="table-responsive"><table class="table table-striped table-condensed">
+<thead><tr><th>Switch</th><th>What it does</th></tr></thead><tbody>
+<tr><td><tt>compare</tt></td><td>$P/P_{\rm ref} - 1$, the cross spectrum and $1 - r^2$; with <tt>compare_particles</tt> also the displacements and velocities particle by particle. <tt>compare_use_reference_velocities</tt> gives every particle the velocity of its partner before all analyses, to separate errors of positions from those of velocities.</td></tr>
+<tr><td><tt>halomatch</tt></td><td>Halos that are each other's nearest neighbour: counts, mass ratio, distance, velocity difference, and the mass calibration by abundance matching. The two catalogues can use different mass definitions (<tt>halomatch_reference_mass_definition</tt>).</td></tr>
+<tr><td><tt>phasepair</tt></td><td>First- and second-order displacements and velocities from two runs with opposite initial fields, also against a reference pair.</td></tr>
+<tr><td><tt>shotnoise</tt></td><td>The shot noise of particles that started on a lattice (far below $1/\bar n$ at early times).</td></tr>
+<tr><td><tt>bulkvelocity</tt></td><td>$P_0, P_2, P_4$ without virial motions: particles in halos get the velocity of the halo (<a href="https://arxiv.org/abs/2109.08699" style="display: inline">Pellejero-Iba&ntilde;ez et al. 2022</a>), or all particles the smoothed velocity field; also for the hybrid bias spectra (<tt>hybridbias_rsd_bulkvelocity</tt>).</td></tr>
+<tr><td><tt>pgd</tt>, <tt>velocity_kick</tt></td><td>Corrections of PM/COLA runs before all analyses: <a href="nbody.php#PGD" style="display: inline">potential gradient descent</a> and the <a href="nbody.php#VelocityKick" style="display: inline">velocity dispersion of the halos</a>.</td></tr>
+<tr><td><tt>newtonian_gauge</tt></td><td>Moves the particles from the N-body gauge to the Newtonian gauge and measures $P(k)$; agrees with CLASS to 0.3% for $5\times10^{-4} &lt; k &lt; 2\times10^{-3}\,h$/Mpc (0.45% for the density at $z = 0$). With <tt>newtonian_gauge_first</tt> all other analyses see the new positions.</td></tr>
+</tbody></table></div>
 
 <header class="entry-header text-center">
   <h1 class="entry-title" id="Usage">A small Lua parameter file</h1>
