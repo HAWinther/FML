@@ -5,6 +5,10 @@ The entries below are relative to upstream commit `f9f666a` (April 2026).
 
 ## [Unreleased]
 
+### Memory of the Zel'dovich field in redshift space
+- `compute_zeldovich_hybrid_bias_multipoles` (`hybridbias_zeldovich_field` with `hybridbias_rsd`) reserved Nmesh times too much
+  memory for the points: ~350 GB for 256^3 particles, now 19 GB for the whole run. The results are unchanged.
+
 ### Halos on the lightcone found at mid-step
 - `plc_halos_midstep = true` (new default) in `SimulationCode`: the lightcone halos are found with the particles in the middle of
   the step, not at its start, where on average half a step of growth is missing (1-3% fewer halos with >= 20 particles, 3-8%

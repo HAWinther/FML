@@ -404,7 +404,7 @@ namespace FML {
 
                 const auto domain = FML::GRID::particle_domain_of(psi[0]);
                 const double weight = 1.0 / double(los_axes.size());
-                const size_t nlocal = size_t(psi[0].get_local_nrows()) * size_t(std::pow(Nlattice, N - 1));
+                const size_t nlocal = size_t(psi[0].get_local_nrows()) * size_t(Nlattice);
                 std::vector<double> values;
                 size_t NumPartLocal = 0;
                 for (size_t iaxis = 0; iaxis < los_axes.size(); iaxis++) {
