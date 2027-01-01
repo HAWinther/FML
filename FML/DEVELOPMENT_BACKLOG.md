@@ -244,6 +244,12 @@ Item 56 comes from the lattice-calibrated Green's function work (commit `980c532
 
 Item 59 is the plan from 21 November 2026. The workspace there (2 cores, a few GB) is enough for the analysis pipeline, the 1000 and 250 Mpc/h boxes at 256^3 and a 256^3 Gadget-4 reference (~10-30 core hours); the 512^3 reference and the MPI scaling need a larger machine.
 
+## Parallel FFTs
+
+| # | Task | Concrete scope | Effort |
+|---|---|---|---|
+| 66 | Slabs or pencils by default (January 2027) | Slab FFTs (`FFTWGrid`) transpose the mesh twice, pencils once per axis pair; on 4 nodes a 2048^3-mesh SimulationCode run is ~25% faster on pencils, but on one node without threads the default (square) pencils lose to slabs (PencilDomain/README.md, "Slabs or pencils for large runs"). Add `USE_PENCIL_GRID=true` builds of SimulationCode and SnapshotAnalyzer to CI and a short pencil run to the nightly; compare the regression cases on slabs and pencils; choose a default decomposition that does not lose on one node (e.g. P x 1 unless `FML_PENCILS` is set, square above some number of tasks per plane, measured on a cluster); then decide whether pencils become the default (slabs stay for `force_one_mesh` and 2D). Not planned: `FFTW_MPI_TRANSPOSED_OUT` in `FFTWGrid` (every Fourier index changes meaning; a missed one silently swaps kx and ky) | Medium |
+
 ### Item 52: bounded survey calibration follow-up (13 November 2026)
 
 Longer dispersed production chains now have an exact active-mode reference for

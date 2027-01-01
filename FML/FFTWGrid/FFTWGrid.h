@@ -760,6 +760,10 @@ namespace FML {
                 backup = fourier_grid_raw;
 
 #ifdef USE_MPI
+            // NB: no FFTW_MPI_TRANSPOSED_OUT / _IN, so FFTW transposes the mesh twice per transform (the second time only
+            // to give the Fourier field back split along kx). On several nodes a PencilGrid is faster for this reason
+            // (PencilDomain/README.md, "Slabs or pencils for large runs"); the transposed layout would change the
+            // meaning of every Fourier index
             std::vector<ptrdiff_t> NmeshPerDim(N, Nmesh);
             my_fftw_plan plan =
                 r2c ? MAKE_PLAN_R2C(N, NmeshPerDim.data(), get_real_grid(), get_fftw_grid(), FML::communicator, flag) :

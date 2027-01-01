@@ -66,6 +66,16 @@ data preserved during planning. \code{save_fftw_wisdom} and \code{load_fftw_wisd
 measure again (valid for the same FFTW version, precision, machine and threads; collective, with task 0 doing the file I/O). The
 cells of the right extra slices that FFTW may use as scratch space in an in-place transform are backed up and restored.
 
+\paragraph*{Slab FFTs transpose twice.} The MPI plans are made without \code{FFTW_MPI_TRANSPOSED_OUT}/\code{_IN}, so FFTW
+transposes the mesh once among all tasks to transform along $x$ and once more only to return the Fourier field split along
+$k_x$. A \cls{PencilGrid} transposes once within a row and once within a column of tasks and leaves the field transposed. On
+several nodes this makes pencils faster: a $2048^3$ mesh on 4 nodes (January 2027) takes 7.1\,s for a forward plus inverse
+FFT on slabs and 4.4--4.7\,s on pencils, and a SimulationCode run with $1024^3$ particles 93\,s against 71\,s for 5 steps.
+On one node without threads the default (square) pencils can be slower than slabs. For now: pencils
+(\code{USE_PENCIL_GRID=true}, also \code{FML_PENCILS="P 1"}) on several nodes, slabs on one. Which should be the default, and
+the tests that would make the switch safe, are open (\file{PencilDomain/README.md}). Keeping the slab Fourier field transposed
+is not planned: every use of the Fourier index would have to change, and a missed one silently swaps $k_x$ and $k_y$.
+
 \paragraph*{Checkpoints and memory.} \code{dump_to_file} and \code{load_from_file} write a raw copy per task (read back with the
 same decomposition; truncated files and mismatched decompositions abort with a clear message). The memory of a grid can be
 computed without allocating it, and with memory logging every grid carries a label.

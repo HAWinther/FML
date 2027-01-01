@@ -139,6 +139,37 @@ The rules (`FFTWGrid/GridInterface.h` has the full list):
 - `GhostedCells` (`FFTWGrid/GhostedCells.h`) holds per-cell data of any type with ghost layers from the neighbouring
   tasks, on slabs and pencils alike.
 
+## Slabs or pencils for large runs (open issue, January 2027)
+
+A slab FFT in `FFTWGrid` transposes the mesh twice among all tasks: the plans
+(`fftw_mpi_plan_dft_r2c` / `_c2r`, `FFTWGrid.h`) have no `FFTW_MPI_TRANSPOSED_OUT` / `_IN`, so FFTW transposes once
+to do the transform along x and once more only to give the Fourier field back split along kx. A `PencilGrid` of
+P1 x P2 tasks transposes once within a row and once within a column, and leaves the field transposed. So slabs send
+about twice as much between the nodes as they need to.
+
+Measured (January 2027, 128 threads per node, double precision):
+
+- SimulationCode, 1024^3 particles, 2048^3 mesh, 4 nodes, 5 steps: 93 s on slabs and 71 s on pencils with 1 thread
+  per task; pencils are faster at 1, 4, 8 and 16 threads per task.
+- One r2c + one c2r of a 2048^3 mesh on 4 nodes, 1 thread per task: 7.1 s on slabs (`FFTWGrid`), 4.7 s with plain
+  FFTW slabs left transposed, 4.7 s on P x 1 pencils and 4.4 s on the default pencils. Transposing back costs 17-35%
+  of an FFT on 2 and 4 nodes and 9-31% on one node.
+- But on one node without threads the default pencils (as square as possible) can be slower than slabs: 1024^3,
+  1 thread per task, 2.0 s against 1.2 s on slabs (1.3 s on P x 1 pencils).
+- Single-precision meshes (`SINGLE_PRECISION_FFTW`) save more than either layout: 27-44% of the FFT time on 4 nodes,
+  and half the memory.
+
+For now: for runs on several nodes build with `USE_PENCIL_GRID=true` and try both the default pencils and
+`FML_PENCILS="P 1"` (P = the number of tasks: a slab FFT left transposed), preferably with a few threads per task. On
+one node keep the default slab build. `force_one_mesh` only exists for slabs.
+
+Not yet decided (DEVELOPMENT_BACKLOG.md, item 66): build and run the pencil codes in CI and the nightly checks (the
+pencil build of SimulationCode was broken for a while without anything noticing), compare the regression cases on
+slabs and pencils, pick a default decomposition that does not lose on one node (e.g. P x 1 unless `FML_PENCILS` is
+set), and then perhaps make pencils the default of SimulationCode and SnapshotAnalyzer. Leaving the Fourier field of
+`FFTWGrid` transposed is not planned: it changes the meaning of the Fourier index everywhere, and a missed place does
+not crash but swaps kx and ky (P(k) still looks right).
+
 ## Example and tests
 
 `make` builds the example (an FFT round trip); `make -C tests run` runs the tests on 1, 2 and 4 tasks (`NP_LIST`):

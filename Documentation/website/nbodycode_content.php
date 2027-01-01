@@ -81,7 +81,7 @@ SimulationCode supports generated or supplied initial conditions; scale-independ
 </p>
 
 <p>
-<b>Pencils.</b> Compile with <tt>make USE_PENCIL_GRID=true</tt> to run on a <a href="pencilgrid.php" style="display: inline">pencil decomposition</a> instead of slabs (useful when the number of tasks approaches the mesh size, or the mesh is not divisible by it). The pencils are <tt>FML_PENCILS="px py"</tt> from the environment, or as square as possible; the meshes must be divisible by <tt>px</tt> and <tt>py</tt>. Every model, COLA, lightcones, neutrinos, the ICs and every output and analysis work on both; the objects are rebuilt when the flag changes.
+<b>Pencils.</b> Compile with <tt>make USE_PENCIL_GRID=true</tt> to run on a <a href="pencilgrid.php" style="display: inline">pencil decomposition</a> instead of slabs (useful when the number of tasks approaches the mesh size, or the mesh is not divisible by it). The pencils are <tt>FML_PENCILS="px py"</tt> from the environment, or as square as possible; the meshes must be divisible by <tt>px</tt> and <tt>py</tt>. Every model, COLA, lightcones, neutrinos, the ICs and every output and analysis work on both; the objects are rebuilt when the flag changes. On several nodes pencils are also faster, because slab FFTs transpose the mesh twice (about 25% of the step time in a 2048$^3$-mesh run on 4 nodes); on one node slabs can be faster. See <a href="pencilgrid.php#Performance" style="display: inline">slabs or pencils</a> (the choice of the default is still open); <tt>force_one_mesh</tt> needs slabs.
 </p>
 
 <header class="entry-header text-center">
