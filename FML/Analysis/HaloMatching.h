@@ -98,6 +98,8 @@ namespace FML {
                 double velocity_bias{0.0};     // <v . v_ref> / <v_ref^2>
                 double median_sigma_ratio{0.0}; // Median of the ratio of the velocity dispersions
                 double sigma_scatter{0.0};      // Half the 16-84% range of its logarithm
+                double fraction_heavy{0.0};     // Fraction of the pairs with M > 1.3 M_ref (e.g. bridged FoF halos)
+                double fraction_light{0.0};     // Fraction of the pairs with M < M_ref / 1.3
             };
             std::vector<Bin> bins;
             std::vector<double> mass, mass_ref; // Sorted, heaviest first (for the abundance matching)
@@ -256,6 +258,14 @@ namespace FML {
                         };
                         return std::make_pair(std::exp(quantile(0.5)), 0.5 * (quantile(0.84) - quantile(0.16)));
                     };
+                    if (not ratio.empty()) {
+                        bin.fraction_heavy =
+                            double(std::count_if(ratio.begin(), ratio.end(), [](double x) { return x > std::log(1.3); })) /
+                            double(ratio.size());
+                        bin.fraction_light =
+                            double(std::count_if(ratio.begin(), ratio.end(), [](double x) { return x < -std::log(1.3); })) /
+                            double(ratio.size());
+                    }
                     std::tie(bin.median_mass_ratio, bin.scatter) = summary(ratio);
                     if (not sigma_ratio.empty())
                         std::tie(bin.median_sigma_ratio, bin.sigma_scatter) = summary(sigma_ratio);
@@ -276,12 +286,12 @@ namespace FML {
                 fp << "# Offset (subtracted, Mpc/h) = " << r.offset[0] << " " << r.offset[1] << " " << r.offset[2] << "\n";
                 fp << "#  log10M_lo  log10M_hi (reference mass, Msun/h)   N(bin)   N_ref(bin)   N(>lo)   N_ref(>lo)   "
                       "pairs   median M/M_ref   scatter of ln(M/M_ref)   rms distance (Mpc/h)   rms |v - v_ref| (km/s)   "
-                      "<v.v_ref>/<v_ref^2>   median sigma/sigma_ref   scatter of ln(sigma/sigma_ref)\n";
+                      "<v.v_ref>/<v_ref^2>   median sigma/sigma_ref   scatter of ln(sigma/sigma_ref)   fraction M > 1.3 M_ref   fraction M < M_ref / 1.3\n";
                 for (const auto & b : r.bins) {
                     for (double x : {b.log10mass_lo, b.log10mass_hi, double(b.count), double(b.count_ref),
                                      double(b.count_above), double(b.count_above_ref), double(b.pairs),
                                      b.median_mass_ratio, b.scatter, b.rms_distance, b.rms_velocity, b.velocity_bias,
-                                     b.median_sigma_ratio, b.sigma_scatter})
+                                     b.median_sigma_ratio, b.sigma_scatter, b.fraction_heavy, b.fraction_light})
                         fp << std::setw(15) << x << " ";
                     fp << "\n";
                 }
