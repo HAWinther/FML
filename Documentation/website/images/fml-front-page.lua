@@ -896,6 +896,9 @@ pofk_multipole_density_assignment_method = "PCS"
 ------------------------------------------------------------
 -- Bispectrum evaluation
 ------------------------------------------------------------
+-- Potential gradient descent on a copy of the particles at every output (off)
+pgd = false
+
 -- Compute the bispectrum when we output?
 bispectrum = false
 -- Gridsize to use for this

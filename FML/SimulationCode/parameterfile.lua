@@ -824,6 +824,29 @@ if fof_relaxed then
 end
 
 ------------------------------------------------------------
+-- Potential gradient descent (PGD; Dai, Feng & Seljak 2018)
+-- At every output, on a copy of the particles: P(k) of the displaced particles in pofk_pgd_z<z>.txt (with
+-- pofk = true, the same settings) and their snapshot gadget_pgd_z<z> (with output_particles = true).
+-- The halos and the other outputs use the particles without PGD
+------------------------------------------------------------
+pgd = false
+if pgd then
+  -- The strength alpha at z = 0; 0: calibrated against EuclidEmulator2 for COLA with a 2x CIC force grid and
+  -- 40 steps (runs/pgd), 0.0044 (Delta / 0.977 Mpc/h)^2.69 with Delta the mean particle separation
+  pgd_alpha = 0.0
+  -- alpha(a) = pgd_alpha a^pgd_alpha_a_power
+  pgd_alpha_a_power = -1.25
+  -- k_l (h/Mpc) of the filter exp(-k_l^2/k^2) that removes the large scales
+  pgd_klowpass = 1.5
+  -- k_s (h/Mpc) of the filter exp(-k^4/k_s^4) that removes the small scales; 0: 6 / Delta (Delta in Mpc/h)
+  pgd_khighpass = 0.0
+  -- Grid size of the PGD force; 0: 2 particle_Npart_1D
+  pgd_nmesh = 0
+  -- Density assignment method of the PGD force
+  pgd_density_assignment_method = "CIC"
+end
+
+------------------------------------------------------------
 -- Baryonification (snapshot post-processing)
 -- Correct a temporary copy of the snapshot (3D GR, no massive neutrinos, one CDM+baryon species;
 -- needs pofk = true, whose mesh, assignment and shot-noise settings it uses). The defaults are
