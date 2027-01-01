@@ -70,6 +70,7 @@ namespace FML {
             double growth_ratio;
             bool rsd;
             int rsd_ellmax;
+            double rsd_velocity_scale;
             bool rsd_bulkvelocity;
 
             HybridBiasSettings() {
@@ -124,6 +125,11 @@ namespace FML {
                   "Also the redshift-space multipoles P_ab^l(k) (the operators assigned at the redshift-space positions, "
                   "mean over the three axes; ComputePowerSpectra/HybridBiasRedshiftSpace.h): hybridbias_rsd_z<z>.txt");
                 f("rsd_ellmax", rsd_ellmax, 4, "The largest multipole of the redshift-space spectra (even)");
+                f("rsd_velocity_scale",
+                  rsd_velocity_scale,
+                  1.0,
+                  "Multiply all the velocities with this in redshift space (the positions are not changed): the "
+                  "response of the spectra to the growth rate f");
                 f("rsd_bulkvelocity",
                   rsd_bulkvelocity,
                   false,
@@ -631,7 +637,7 @@ namespace FML {
             // The redshift-space multipoles (the same operators at s = x + v_n n velocity_to_displacement)
             if (settings.rsd) {
                 if constexpr (FML::PARTICLE::has_get_vel<P>()) {
-                    result.velocity_to_displacement = context.velocity_to_displacement();
+                    result.velocity_to_displacement = settings.rsd_velocity_scale * context.velocity_to_displacement();
                     HB::compute_hybrid_bias_multipoles<3, P>(part,
                                                              npart,
                                                              ntot,
@@ -739,6 +745,8 @@ namespace FML {
                    << settings.density_assignment_method << (settings.interlacing ? " with interlacing" : "")
                    << ", shot noise subtracted from the monopole: " << std::boolalpha << settings.subtract_shotnoise
                    << ", velocity_to_displacement = " << r.velocity_to_displacement << " box units per velocity unit)\n";
+            if (settings.rsd_velocity_scale != 1.0)
+                header << "# All velocities multiplied with " << settings.rsd_velocity_scale << "\n";
             header << "# Linear field: " << r.source << " at z = " << r.linear_field_redshift
                    << ", scaled with D(z)/D(z_L) = " << r.growth_ratio << "\n";
             header << "# The tracer multipoles are P_tt^l = sum_ab b_a b_b P_ab^l with b = (1, b1, b2, bs, bnabla); "

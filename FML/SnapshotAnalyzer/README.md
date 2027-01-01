@@ -275,6 +275,7 @@ hybridbias_id_offset = 0 -- lattice index = id - offset (file source without an 
 hybridbias_growth_ratio = 0.0 -- D(z)/D(z_L); 0: from the cosmology
 hybridbias_rsd = false -- also the redshift-space multipoles: hybridbias_rsd_z<z>.txt
 hybridbias_rsd_ellmax = 4 -- even
+hybridbias_rsd_velocity_scale = 1.0 -- multiply the velocities in redshift space (response to the growth rate)
 hybridbias_rsd_bulkvelocity = false -- also with the velocities of the halos or smoothed (settings bulkvelocity_, fof_): hybridbias_rsd_<name>_z<z>.txt
 
 cosmicweb = false
