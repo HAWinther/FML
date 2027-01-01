@@ -34,8 +34,9 @@ namespace SIMCODE {
         }
 
         /// Multiply the density in Fourier space by the factor
-        template <int N>
-        void apply(FML::GRID::FFTWGrid<N> & density_fourier, double sigma8_of_a) const {
+        /// (FFTWGrid or PencilGrid)
+        template <int N, template <int> class Grid>
+        void apply(Grid<N> & density_fourier, double sigma8_of_a) const {
             const double kmax = M_PI * density_fourier.get_nmesh() * std::sqrt(3.0);
             FML::GRID::for_each_fourier_mode<N>(density_fourier, [&](size_t fourier_index, double kmag) {
                 density_fourier.set_fourier_from_index(

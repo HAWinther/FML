@@ -379,7 +379,7 @@ void NBodySimulation<NDIM, T>::step(const Step & s) {
             scaledependent_kick->apply(density_grid_fourier, params.simulation.boxsize);
         apply_force_correction(density_grid_fourier, s.apos);
         timer.StartTiming("ComputeForce");
-        if constexpr (NDIM == 3)
+        if constexpr (NDIM == 3 and simulation_grid_is_slab<NDIM>)
             if (force_one_mesh)
                 FML::NBODY::density_fourier_to_potential_real_in_place(
                     density_grid_fourier,
@@ -397,7 +397,7 @@ void NBodySimulation<NDIM, T>::step(const Step & s) {
 
         timer.StartTiming("Kick");
         if (force_one_mesh) {
-            if constexpr (NDIM == 3)
+            if constexpr (NDIM == 3 and simulation_grid_is_slab<NDIM>)
                 for_each_species([&](auto & particles, const SIMCODE::SpeciesInfo & info) {
                     const Step & si = step_of(s, info);
                     FML::NBODY::KickParticlesFromPotential(density_grid_fourier,

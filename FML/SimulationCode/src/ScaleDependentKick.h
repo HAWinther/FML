@@ -121,7 +121,9 @@ namespace SIMCODE {
         }
 
         /// Multiply the density (Fourier space, k in units of 1/boxsize) of the force of the current step by R(k)
-        void apply(FML::GRID::FFTWGrid<NDIM> & density_fourier, double boxsize) const {
+        /// (FFTWGrid or PencilGrid)
+        template <template <int> class Grid>
+        void apply(Grid<NDIM> & density_fourier, double boxsize) const {
             if (not active())
                 return;
             const auto & R = factors.at(istep);

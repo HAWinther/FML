@@ -58,6 +58,8 @@ void NBodySimulation<NDIM, T>::read_parameters(const ParameterMap & param, const
     // The force from one mesh: the potential, with the finite differences at the particles
     force_one_mesh = SIMCODE::get_parameter<bool>(param, "force_one_mesh");
     if (force_one_mesh) {
+        if (not simulation_grid_is_slab<NDIM>)
+            throw std::runtime_error("Parameterfile: force_one_mesh needs slabs (USE_PENCIL_GRID=false)");
         force_one_mesh_stencil_order = SIMCODE::get_parameter<int>(param, "force_finite_difference_stencil_order");
         if (not FML::NBODY::is_valid_finite_difference_stencil_order(force_one_mesh_stencil_order))
             throw std::runtime_error("Parameterfile: force_finite_difference_stencil_order = " +
